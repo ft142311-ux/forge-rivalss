@@ -14,6 +14,9 @@ import { createStandardMarketListingWithDb } from '@/app/lib/market-listing';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { startDailyTrainingWithDb } from '@/app/lib/youth-academy';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { isFoundationSkill } from '@/game/foundation/skills';
+import { readFoundationRoster } from '@/game/foundation/guards';
+import { resolveMatchConsequencePlayerIds } from '@/app/lib/match-consequence-rules';
 
 /**
  * @fileOverview Защищенный слой игровых действий.
@@ -156,19 +159,30 @@ export async function updateTacticsAction(idToken: string, strategy: string, tac
 /** Persist the player's long-term training focus. */
 export async function setTrainingFocusAction(idToken: string, playerId: string, focus: string | null) {
   const { uid: userId } = await requireServerActor(idToken);
-  const db = getAdminDb();
   try {
+    const safePlayerId = typeof playerId === 'string' ? playerId.trim() : '';
+    if (!safePlayerId || safePlayerId.length > 128) throw new Error('INVALID_PLAYER_ID');
+    if (focus !== null && !isFoundationSkill(focus)) throw new Error('TRAINING_FOCUS_INVALID');
+
+    const db = getAdminDb();
     await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
       const ref = db.collection('players_v14').doc(userId);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = snap.data() || {};
-      const players: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
-      const idx = players.findIndex(p => p.id === playerId);
+      const players = [...readFoundationRoster(data.ownedPlayers ?? [])];
+      const idx = players.findIndex(p => p.id === safePlayerId);
       if (idx < 0) throw new Error('UNIT_NOT_FOUND');
       const p: any = players[idx];
-      players[idx] = { ...p, trainingFocus: focus, dailyTrainingFocus: focus, trainingProgress: p.trainingProgress || {}, skillCaps: p.skillCaps || {}, skillInclinations: p.skillInclinations || {} };
+      players[idx] = {
+        ...p,
+        trainingFocus: focus,
+        dailyTrainingFocus: focus,
+        trainingProgress: p.trainingProgress || {},
+        skillCaps: p.skillCaps || {},
+        skillInclinations: p.skillInclinations || {},
+      };
       t.update(ref, { ownedPlayers: players, updatedAt: FieldValue.serverTimestamp() });
     });
     return { success: true };
@@ -288,13 +302,6 @@ export async function applyMatchConsequencesAction(
       if (!Array.isArray(actualRoles) || actualRoles.length === 0) {
         throw new Error('MATCH_LINEUP_SNAPSHOT_MISSING');
       }
-      const actualPlayerIds = [...new Set(actualRoles
-        .map((role: any) => String(role?.playerId || ''))
-        .filter((id: string) => id && !id.startsWith('BOT_') && !id.startsWith('bot_')))];
-      if (requestedIds.some(id => !actualPlayerIds.includes(id))) {
-        throw new Error('MATCH_PLAYER_NOT_USED');
-      }
-
       const games = Array.isArray(match.games) ? match.games : Array.isArray(simulation.games) ? simulation.games : [];
       const minutesPlayed = games.reduce((total: number, game: any) => {
         const duration = String(game?.duration || '');
@@ -310,12 +317,12 @@ export async function applyMatchConsequencesAction(
       const infrastructure = getInfrastructureEffects(data);
       const isUnofficialMatch = ['friendly', 'trial', 'training'].includes(safeMatchType);
       const trainingMultiplier = infrastructure.seniorTrainingMultiplier * (isUnofficialMatch ? infrastructure.unofficialTrainingMultiplier : 1);
-      const players: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
+      const players = readFoundationRoster(data.ownedPlayers ?? []) as unknown as Player[];
       const ownedIds = new Set(players.map(player => String(player.id)));
-      const ids = new Set(requestedIds.length ? requestedIds : actualPlayerIds.filter(id => ownedIds.has(id)));
-      for (const id of ids) {
-        if (!ownedIds.has(id)) throw new Error('MATCH_PLAYER_NOT_OWNED');
-      }
+      // The persisted simulation is authoritative. The legacy client list is
+      // checked for forged IDs, but cannot omit teammates to avoid fatigue or training.
+      const verifiedPlayerIds = resolveMatchConsequencePlayerIds(actualRoles, ownedIds, requestedIds);
+      const ids = new Set(verifiedPlayerIds);
       const now = Date.now();
       const hash = (value: string) => hash32(value) / 4294967296;
 
