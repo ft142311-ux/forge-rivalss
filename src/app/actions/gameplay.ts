@@ -13,6 +13,7 @@ import { placeStandardMarketBidWithDb } from '@/app/lib/auction-bid';
 import { createStandardMarketListingWithDb } from '@/app/lib/market-listing';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { startDailyTrainingWithDb } from '@/app/lib/youth-academy';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 
 /**
  * @fileOverview Защищенный слой игровых действий.
@@ -306,6 +307,9 @@ export async function applyMatchConsequencesAction(
       const verifiedMinutesPlayed = Math.min(120, Math.round(minutesPlayed));
 
       const data = profileSnap.data() || {};
+      const infrastructure = getInfrastructureEffects(data);
+      const isUnofficialMatch = ['friendly', 'trial', 'training'].includes(safeMatchType);
+      const trainingMultiplier = infrastructure.seniorTrainingMultiplier * (isUnofficialMatch ? infrastructure.unofficialTrainingMultiplier : 1);
       const players: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
       const ownedIds = new Set(players.map(player => String(player.id)));
       const ids = new Set(requestedIds.length ? requestedIds : actualPlayerIds.filter(id => ownedIds.has(id)));
@@ -323,7 +327,8 @@ export async function applyMatchConsequencesAction(
         const inclinations = { ...(player.skillInclinations || {}) };
         const stats = { ...(player.proStats || {}) } as Record<string, number>;
         const talents = { ...(player.proTalents || {}) } as Record<string, number>;
-        let nextFatigue = Math.max(0, Number(player.fatigue ?? 100) - (['league', 'cup', 'association'].includes(safeMatchType) ? 16 : 9));
+        const fatigueCost = ['league', 'cup', 'association'].includes(safeMatchType) ? 16 : 9;
+        let nextFatigue = Math.min(100, Math.max(0, Number(player.fatigue ?? 100) - fatigueCost + infrastructure.postMatchFatigueRecovery));
         let nextForm = Math.max(35, Math.min(100, Number(player.form ?? 100) + (verifiedMinutesPlayed >= 45 ? 1 : -1)));
         let tilt = Math.max(0, Number(player.tilt || 0));
 
@@ -338,7 +343,7 @@ export async function applyMatchConsequencesAction(
           const talentFactor = 0.70 + talent / 100;
           const ceilingFactor = current >= cap * 0.90 ? 0.25 : current >= cap * 0.80 ? 0.55 : 1;
           const minutesFactor = Math.max(0, Math.min(1.25, verifiedMinutesPlayed / 90));
-          const gain = 0.35 * ageFactor * talentFactor * ceilingFactor * minutesFactor;
+          const gain = 0.35 * ageFactor * talentFactor * ceilingFactor * minutesFactor * trainingMultiplier;
           const nextProgress = currentProgress + gain;
           if (nextProgress >= 1 && current < cap) {
             stats[focus] = Math.min(cap, current + Math.max(1, Math.floor(nextProgress)));
@@ -367,7 +372,7 @@ export async function applyMatchConsequencesAction(
       t.update(profileRef, {
         ownedPlayers: updated,
         updatedAt: FieldValue.serverTimestamp(),
-        lastMatchConsequences: { matchId: safeMatchId, matchType: safeMatchType, minutesPlayed: verifiedMinutesPlayed },
+        lastMatchConsequences: { matchId: safeMatchId, matchType: safeMatchType, minutesPlayed: verifiedMinutesPlayed, trainingMultiplier, fatigueRecoveryBonus: infrastructure.postMatchFatigueRecovery },
       });
       t.create(receiptRef, {
         userId,
