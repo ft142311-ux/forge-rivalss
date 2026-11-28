@@ -14,6 +14,7 @@ import { getMatchWinnerId } from '@/app/lib/match-winner';
 import { isCanonicalPyramidCupMatchContract, isValidCupParticipantMatchSnapshot } from '@/app/lib/cup-participant-integrity';
 import { getGlobalSeasonInfo } from '@/app/lib/time-utils';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 
 export type UniversalMatchResult = {
@@ -220,10 +221,10 @@ export async function resolveUniversalMatchDocument(
       ? 'pyramid_cup'
       : matchType === 'league' ? 'league' : null;
     const homeManagerXpAttempt = xpCompetition && homeSnap.exists && isEligibleManagerProfile(String(homeId), homeData)
-      ? tryCreateManagerXpAward(homeData, getManagerMatchXp(xpCompetition, winnerId === String(homeId)), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
+      ? tryCreateManagerXpAward(homeData, Math.round(getManagerMatchXp(xpCompetition, winnerId === String(homeId)) * getInfrastructureEffects(homeData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
       : null;
     const awayManagerXpAttempt = xpCompetition && awaySnap.exists && isEligibleManagerProfile(String(awayId), awayData)
-      ? tryCreateManagerXpAward(awayData, getManagerMatchXp(xpCompetition, winnerId === String(awayId)), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
+      ? tryCreateManagerXpAward(awayData, Math.round(getManagerMatchXp(xpCompetition, winnerId === String(awayId)) * getInfrastructureEffects(awayData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
       : null;
     const homeManagerXp = homeManagerXpAttempt?.award ?? null;
     const awayManagerXp = awayManagerXpAttempt?.award ?? null;
