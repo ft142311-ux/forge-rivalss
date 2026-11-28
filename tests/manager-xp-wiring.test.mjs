@@ -22,8 +22,8 @@ test('daily reward claims never award manager XP', () => {
 });
 
 test('official league settlement awards both eligible managers in the match transaction', () => {
-  assert.match(league, /tryCreateManagerXpAward\(homePlayerData, getManagerMatchXp\('league'/);
-  assert.match(league, /tryCreateManagerXpAward\(awayPlayerData, getManagerMatchXp\('league'/);
+  assert.match(league, /tryCreateManagerXpAward\(homePlayerData, Math.round\(getManagerMatchXp\('league'/);
+  assert.match(league, /tryCreateManagerXpAward\(awayPlayerData, Math.round\(getManagerMatchXp\('league'/);
   assert.match(league, /managerXpAwards/);
   assert.match(league, /managerXpSkipped/);
   assert.match(league, /Object\.assign\(homeUpdate, homeManagerXp\.profilePatch\)/);
@@ -45,7 +45,7 @@ test('tournament XP is awarded only after the processing token and profile are v
   const reads = finalize.indexOf('const humanProfileSnaps = await Promise.all');
   const firstWrite = finalize.search(/\bt\.(?:update|set|create|delete)\s*\(/);
   assert.ok(reads >= 0 && firstWrite > reads);
-  assert.match(finalize, /tryCreateManagerXpAward\(profileData, getManagerMatchXp\('tournament'/);
+  assert.match(finalize, /tryCreateManagerXpAward\(profileData, Math.round\(getManagerMatchXp\('tournament'/);
   assert.match(finalize, /managerXpAwards/);
   assert.match(finalize, /managerXpSkipped/);
 });
