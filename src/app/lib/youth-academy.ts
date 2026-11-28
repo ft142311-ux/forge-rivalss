@@ -245,7 +245,7 @@ export async function completeDailyYouthTrainingWithDb(db: any, uid: string, pla
     if (!isFoundationSkill(focus)) throw new Error('YOUTH_TRAINING_FOCUS_INVALID');
     const age = resolveYouthPlayerAge(player, nowMs);
     const infrastructure = getInfrastructureEffects(profile);
-    const trainingMultiplier = isYouth ? infrastructure.youthTrainingMultiplier : infrastructure.seniorTrainingMultiplier;
+    const trainingMultiplier = infrastructure.youthTrainingMultiplier;
     const trainedMinutes = Math.round(YOUTH_TRAINING_MINUTES * trainingMultiplier);
     const trained = applyTraining({ ...player, age }, focus, trainedMinutes);
     const gained = Math.max(0, trained.result.newValue - trained.result.oldValue);
