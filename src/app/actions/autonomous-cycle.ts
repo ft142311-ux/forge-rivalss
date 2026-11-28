@@ -4,6 +4,7 @@ import { clampNumber } from '@/app/lib/numeric-utils';
 import { isPlayerSkillKey } from '@/game/player-skills';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { aggregatePlayerCombatStats } from '@/app/lib/player-combat-stats';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
@@ -790,10 +791,10 @@ export async function resolveDailyMatches() {
         // Manager XP is awarded atomically with the official fixture result.
         // Friendly and trial matches are intentionally excluded from manager progression.
         const homeManagerXpAttempt = homeSnap?.exists && isEligibleManagerProfile(homeId, homePlayerData)
-          ? tryCreateManagerXpAward(homePlayerData, getManagerMatchXp('league', winnerId === homeId), 'league_match')
+          ? tryCreateManagerXpAward(homePlayerData, Math.round(getManagerMatchXp('league', winnerId === homeId) * getInfrastructureEffects(homePlayerData).managerXpMultiplier), 'league_match')
           : null;
         const awayManagerXpAttempt = awaySnap?.exists && isEligibleManagerProfile(awayId, awayPlayerData)
-          ? tryCreateManagerXpAward(awayPlayerData, getManagerMatchXp('league', winnerId === awayId), 'league_match')
+          ? tryCreateManagerXpAward(awayPlayerData, Math.round(getManagerMatchXp('league', winnerId === awayId) * getInfrastructureEffects(awayPlayerData).managerXpMultiplier), 'league_match')
           : null;
         const homeManagerXp = homeManagerXpAttempt?.award ?? null;
         const awayManagerXp = awayManagerXpAttempt?.award ?? null;
