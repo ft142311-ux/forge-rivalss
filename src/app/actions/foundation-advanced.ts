@@ -10,6 +10,7 @@ import { readFoundationRoster } from '@/game/foundation/guards';
 import { applyFoundationDailyTrainingBonus } from '@/game/foundation/training';
 import { assertFoundationDailyEventRecord } from '@/game/foundation/daily-cycle-integrity';
 import { expectedAttendance } from '@/game/foundation/fans';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { chooseGoldenPlayer, scoreGoldenPlayer } from '@/game/foundation/awards';
 import { setFoundationTrainingFocusAction as setFoundationTrainingFocusActionCanonical } from './foundation-management';
 
@@ -86,18 +87,21 @@ export async function foundationFanAction(idToken: string, action: 'free_entry' 
     if (!allowedActions.includes(String(action))) throw new Error('INVALID_FAN_ACTION');
     const db = getAdminDb();
     const ref = getFoundationManagerRef(db, uid);
+    const profileRef = db.collection('players_v14').doc(uid);
     const today = moscowDayKey();
     const actionRef = db.collection(FOUNDATION_COLLECTIONS.fanSnapshots).doc(`${uid}_${today}_${action}`);
     const result = await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
-      const [freshAction, managerSnap] = await Promise.all([t.get(actionRef), t.get(ref)]);
+      const [freshAction, managerSnap, profileSnap] = await Promise.all([t.get(actionRef), t.get(ref), t.get(profileRef)]);
       if (freshAction.exists) throw new Error('FAN_ACTION_ALREADY_USED');
       if (!managerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = managerSnap.data() || {};
       const fans = { mood: 50, communitySize: 1000, attendanceLast3: [], attendance: 0, ...(data.fans || {}) } as any;
+      const infrastructure = getInfrastructureEffects(profileSnap.exists ? profileSnap.data() || {} : {});
+      const addedFans = action === 'fan_groups' ? Math.round(1000 * infrastructure.fanGrowthMultiplier) : 0;
       if (action === 'autograph') fans.mood = Math.min(100, Number(fans.mood) + 5);
       if (action === 'fan_groups') {
-        fans.communitySize = Math.max(0, Number(fans.communitySize) + 1000);
+        fans.communitySize = Math.max(0, Number(fans.communitySize) + addedFans);
         fans.mood = Math.min(100, Number(fans.mood) + 2);
       }
       if (action === 'free_entry') fans.mood = Math.min(100, Number(fans.mood) + 3);
@@ -110,9 +114,11 @@ export async function foundationFanAction(idToken: string, action: 'free_entry' 
         action,
         date: today,
         attendance,
+        addedFans,
+        fanGrowthMultiplier: infrastructure.fanGrowthMultiplier,
         createdAt: FieldValue.serverTimestamp(),
       });
-      return { fans, attendance };
+      return { fans, attendance, addedFans, fanGrowthMultiplier: infrastructure.fanGrowthMultiplier };
     });
     return { success: true, ...result };
   } catch (e) { return fail(e); }
