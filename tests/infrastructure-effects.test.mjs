@@ -163,3 +163,13 @@ test('infrastructure level parsing keeps the shared legacy ceiling', () => {
   const effects = getInfrastructureEffects({ hq: { financeLevel: 9999 } });
   assert.equal(effects.constructionCostMultiplier, 0.8);
 });
+
+test('physiotherapy and the doctor staff bonus stack within injury and healing caps', () => {
+  const doctor = { id: 'doctor-stack', role: 'doctor', salary: 1400 };
+  const effects = getInfrastructureEffects({
+    medical: { physiotherapyLevel: 1000, labLevel: 1000 },
+    staff: { doctor },
+  });
+  assert.equal(effects.injuryRiskMultiplier, 0.44);
+  assert.equal(effects.healingSpeedMultiplier, 1.6);
+});

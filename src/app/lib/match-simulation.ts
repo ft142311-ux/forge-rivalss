@@ -197,8 +197,21 @@ export function calculateTeamStrength(team:MatchTeamSnapshot){const m=calculateT
 
 export function buildMatchTeamSnapshot(club:any,fallbackName:string,id?:string,matchType:string='league'):MatchTeamSnapshot{
   const data=club||{},lineup=data.lineup||{},allowSuspended=['friendly','tournament','trial'].includes(String(matchType).toLowerCase()),ownedRaw=Array.isArray(data.ownedPlayers)?data.ownedPlayers:[];const owned=filterPlayersAvailableForMatch(ownedRaw).filter((p:any)=>allowSuspended||!p?.suspensionUntil||new Date(p.suspensionUntil).getTime()<=Date.now());const roleBySlot:Record<string,MatchRole>={carry:'Carry',mid:'Midlaner',offlane:'Tank',support:'Jungler',full_support:'Support'};const activeIds=new Set<string>();const players:any[]=[];
-  Object.entries(roleBySlot).forEach(([slot,role])=>{const pid=lineup[slot];if(!pid)return;const p=owned.find((x:any)=>String(x?.id)===String(pid));if(!p)return;activeIds.add(String(pid));players.push({...p,currentRole:role});});
-  if(players.length<5)owned.filter((p:any)=>!activeIds.has(String(p?.id))).slice(0,5-players.length).forEach((p:any)=>players.push({...p,currentRole:optimalRole(p)||ROLES[players.length]}));
+  Object.entries(roleBySlot).forEach(([slot,role])=>{
+    const playerId=String(lineup[slot]??'').trim();
+    if(!playerId||activeIds.has(playerId))return;
+    const player=owned.find((candidate:any)=>String(candidate?.id??'').trim()===playerId);
+    if(!player)return;
+    activeIds.add(playerId);
+    players.push({...player,currentRole:role});
+  });
+  for(const player of owned){
+    if(players.length>=5)break;
+    const playerId=String(player?.id??'').trim();
+    if(!playerId||activeIds.has(playerId))continue;
+    activeIds.add(playerId);
+    players.push({...player,currentRole:optimalRole(player)||ROLES[players.length]});
+  }
   const tactics = data.tactics && typeof data.tactics === 'object'
     ? data.tactics
     : data.tacticalSettings && typeof data.tacticalSettings === 'object'

@@ -31,6 +31,22 @@ function finiteNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(number) ? number : fallback;
 }
 
+/**
+ * Replayed idempotent purchases must preserve the original mutation result but
+ * return the manager's current persisted balance, not the historical balance
+ * captured by the first request.
+ */
+export function refreshPlayerCareReceiptBalance(
+  receiptResult: unknown,
+  currency: 'credits' | 'crystals',
+  currentBalance: unknown,
+): Record<string, unknown> {
+  const storedResult = receiptResult && typeof receiptResult === 'object' && !Array.isArray(receiptResult)
+    ? receiptResult as Record<string, unknown>
+    : {};
+  return { ...storedResult, [currency]: finiteNumber(currentBalance) };
+}
+
 export function applyPlayerCareToOwnedPlayers(
   ownedPlayers: any[],
   playerId: string,

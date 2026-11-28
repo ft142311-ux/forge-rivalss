@@ -7,6 +7,7 @@ import {
   applyPlayerCareToOwnedPlayers,
   isSamePlayerCareOperation,
   recoverAssignedSquadPlayers,
+  refreshPlayerCareReceiptBalance,
 } from '@/app/lib/player-care-utils';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
@@ -52,7 +53,12 @@ async function commitCarePurchase(
       })) {
         throw new Error('IDEMPOTENCY_KEY_REUSED');
       }
-      return { success: true, duplicate: true, ...(receipt.result || {}) };
+      const profile = profileSnap.data() || {};
+      return {
+        ...refreshPlayerCareReceiptBalance(receipt.result, currency, profile[currency]),
+        success: true,
+        duplicate: true,
+      };
     }
 
     const profile = profileSnap.data() || {};
