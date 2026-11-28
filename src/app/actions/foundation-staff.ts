@@ -18,11 +18,11 @@ const STAFF_ROLES = ['recruiter', 'coach', 'analyst', 'scout', 'doctor', 'financ
 type StaffRole = typeof STAFF_ROLES[number];
 
 const BUILDING_REQUIREMENTS: Partial<Record<StaffRole, string>> = {
-  coach: 'bootcamp',
-  analyst: 'hq',
-  scout: 'academy',
-  doctor: 'medical',
-  financier: 'hq',
+  coach: 'bootcamp.bootcampLevel',
+  analyst: 'hq.scoutsLevel',
+  scout: 'academy.scoutsLevel',
+  doctor: 'medical.massageLevel',
+  financier: 'hq.financeLevel',
 };
 
 const ROLE_LABELS: Record<StaffRole, string> = {
@@ -54,11 +54,21 @@ function staffCount(staff: Record<string, any>) {
 }
 
 function buildingAvailable(data: any, building: string) {
-  if (building === 'bootcamp') return readFoundationNonNegativeInteger(data.bootcamp?.bootcampLevel, 'FOUNDATION_BUILDING_LEVEL_INVALID') > 0;
-  if (building === 'academy') return readFoundationNonNegativeInteger(data.academy?.scoutsLevel, 'FOUNDATION_BUILDING_LEVEL_INVALID') > 0;
-  if (building === 'medical') return readFoundationNonNegativeInteger(data.medical?.massageLevel, 'FOUNDATION_BUILDING_LEVEL_INVALID') > 0;
-  if (building === 'hq') return readFoundationNonNegativeInteger(data.hq?.hrLevel, 'FOUNDATION_BUILDING_LEVEL_INVALID') > 0;
-  return false;
+  const [section, field] = building.split('.');
+  if (!['hq', 'bootcamp', 'academy', 'medical'].includes(section) || !field) {
+    throw new Error('FOUNDATION_BUILDING_REQUIREMENT_INVALID');
+  }
+  return readFoundationNonNegativeInteger(data?.[section]?.[field], 'FOUNDATION_BUILDING_LEVEL_INVALID') > 0;
+}
+
+function clubInfrastructureData(managerData: any, profileData: any) {
+  return {
+    ...managerData,
+    hq: profileData?.hq || {},
+    bootcamp: profileData?.bootcamp || {},
+    academy: profileData?.academy || {},
+    medical: profileData?.medical || {},
+  };
 }
 
 function errorOf(e: any) {
@@ -71,6 +81,7 @@ export async function getFoundationStaffCandidatesAction(idToken: string, roleVa
     const role = cleanRole(roleValue);
     const db = getAdminDb();
     const managerRef = getFoundationManagerRef(db, uid);
+    const profileRef = db.collection('players_v14').doc(uid);
     const today = dayKey();
     const candidateRef = db.collection(FOUNDATION_COLLECTIONS.staff).doc(`candidate_${uid}_${today}_${role}`);
     // Generate outside the transaction so retries keep the persisted daily
@@ -82,17 +93,18 @@ export async function getFoundationStaffCandidatesAction(idToken: string, roleVa
 
     return await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
-      const [managerSnap, candidateSnap] = await Promise.all([t.get(managerRef), t.get(candidateRef)]);
+      const [managerSnap, candidateSnap, profileSnap] = await Promise.all([t.get(managerRef), t.get(candidateRef), t.get(profileRef)]);
       if (!managerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = managerSnap.data() || {};
+      const clubData = clubInfrastructureData(data, profileSnap.exists ? profileSnap.data() || {} : {});
       const staff = readFoundationStaff(data.staff);
 
       if (role !== 'recruiter' && !staff.recruiter) throw new Error('RECRUITER_REQUIRED');
       if (staff[role]) throw new Error('STAFF_ROLE_OCCUPIED');
 
       const building = BUILDING_REQUIREMENTS[role];
-      if (building && !buildingAvailable(data, building)) throw new Error('REQUIRED_BUILDING_MISSING');
-      if (staffCount(staff) >= staffCapacity(data.hq)) throw new Error('HR_CAPACITY_REACHED');
+      if (building && !buildingAvailable(clubData, building)) throw new Error('REQUIRED_BUILDING_MISSING');
+      if (staffCount(staff) >= staffCapacity(clubData.hq)) throw new Error('HR_CAPACITY_REACHED');
 
       if (candidateSnap.exists) {
         const existing = candidateSnap.data() || {};
@@ -126,23 +138,25 @@ export async function hireFoundationStaffAction(idToken: string, roleValue: stri
     const role = cleanRole(roleValue);
     const db = getAdminDb();
     const managerRef = getFoundationManagerRef(db, uid);
+    const profileRef = db.collection('players_v14').doc(uid);
     const today = dayKey();
     const candidateRef = db.collection(FOUNDATION_COLLECTIONS.staff).doc(`candidate_${uid}_${today}_${role}`);
 
     return await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
-      const [managerSnap, candidateSnap] = await Promise.all([t.get(managerRef), t.get(candidateRef)]);
+      const [managerSnap, candidateSnap, profileSnap] = await Promise.all([t.get(managerRef), t.get(candidateRef), t.get(profileRef)]);
       if (!managerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (!candidateSnap.exists) throw new Error('CANDIDATE_NOT_FOUND');
 
       const data = managerSnap.data() || {};
+      const clubData = clubInfrastructureData(data, profileSnap.exists ? profileSnap.data() || {} : {});
       const staff = { ...readFoundationStaff(data.staff) } as Record<string, any>;
       if (role !== 'recruiter' && !staff.recruiter) throw new Error('RECRUITER_REQUIRED');
       if (staff[role]) throw new Error('STAFF_ROLE_OCCUPIED');
-      if (staffCount(staff) >= staffCapacity(data.hq)) throw new Error('HR_CAPACITY_REACHED');
+      if (staffCount(staff) >= staffCapacity(clubData.hq)) throw new Error('HR_CAPACITY_REACHED');
 
       const building = BUILDING_REQUIREMENTS[role];
-      if (building && !buildingAvailable(data, building)) throw new Error('REQUIRED_BUILDING_MISSING');
+      if (building && !buildingAvailable(clubData, building)) throw new Error('REQUIRED_BUILDING_MISSING');
 
       const candidateData = candidateSnap.data() || {};
       if (candidateData.userId !== uid || candidateData.role !== role || candidateData.day !== today) {
