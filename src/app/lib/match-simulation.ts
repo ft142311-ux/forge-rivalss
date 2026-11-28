@@ -3,6 +3,7 @@ import { clampNumber } from './numeric-utils';
 import { hash32 } from './hash-utils';
 import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
 import { getInfrastructureEffects } from './infrastructure-effects';
+import { filterPlayersAvailableForMatch } from './player-injury-rules';
 /**
  * Forge-Rivals — MATCH CORE v6
  *
@@ -195,7 +196,7 @@ function calculateTeamModel(team:MatchTeamSnapshot):TeamModel{
 export function calculateTeamStrength(team:MatchTeamSnapshot){const m=calculateTeamModel(team);return{strength:m.strength,overall:m.overall,playersUsed:m.players.length,roles:m.roles,players:m.players,chemistry:m.chemistry};}
 
 export function buildMatchTeamSnapshot(club:any,fallbackName:string,id?:string,matchType:string='league'):MatchTeamSnapshot{
-  const data=club||{},lineup=data.lineup||{},allowSuspended=['friendly','tournament','trial'].includes(String(matchType).toLowerCase()),ownedRaw=Array.isArray(data.ownedPlayers)?data.ownedPlayers:[];const owned=ownedRaw.filter((p:any)=>allowSuspended||!p?.suspensionUntil||new Date(p.suspensionUntil).getTime()<=Date.now());const roleBySlot:Record<string,MatchRole>={carry:'Carry',mid:'Midlaner',offlane:'Tank',support:'Jungler',full_support:'Support'};const activeIds=new Set<string>();const players:any[]=[];
+  const data=club||{},lineup=data.lineup||{},allowSuspended=['friendly','tournament','trial'].includes(String(matchType).toLowerCase()),ownedRaw=Array.isArray(data.ownedPlayers)?data.ownedPlayers:[];const owned=filterPlayersAvailableForMatch(ownedRaw).filter((p:any)=>allowSuspended||!p?.suspensionUntil||new Date(p.suspensionUntil).getTime()<=Date.now());const roleBySlot:Record<string,MatchRole>={carry:'Carry',mid:'Midlaner',offlane:'Tank',support:'Jungler',full_support:'Support'};const activeIds=new Set<string>();const players:any[]=[];
   Object.entries(roleBySlot).forEach(([slot,role])=>{const pid=lineup[slot];if(!pid)return;const p=owned.find((x:any)=>String(x?.id)===String(pid));if(!p)return;activeIds.add(String(pid));players.push({...p,currentRole:role});});
   if(players.length<5)owned.filter((p:any)=>!activeIds.has(String(p?.id))).slice(0,5-players.length).forEach((p:any)=>players.push({...p,currentRole:optimalRole(p)||ROLES[players.length]}));
   const tactics = data.tactics && typeof data.tactics === 'object'

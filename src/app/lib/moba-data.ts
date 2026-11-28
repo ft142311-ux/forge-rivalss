@@ -28,7 +28,14 @@ export interface Player {
   fatigue: number; 
   country: { code: string; name: string; flag: string };
   isInjured: boolean;
-  injuredUntil?: string | null; 
+  injuredUntil?: string | null;
+  injuryId?: string | null;
+  injuredAt?: string | null;
+  injurySeverity?: 'minor' | 'moderate' | 'major' | null;
+  injuryType?: string | null;
+  injuryTreatedAt?: string | null;
+  lastInjuryTreatmentAt?: string | null;
+  lastInjuryHealedAt?: string | null; 
   isPro?: boolean; 
   careerEndAge?: number; 
   trainingFocus?: string | null;

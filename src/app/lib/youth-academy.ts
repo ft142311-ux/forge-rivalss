@@ -9,6 +9,7 @@ import { resolveTrainingFinishTimeMs } from './player-training-guards';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
 import { assertStagingSeasonOneResetNotInProgress } from './staging-season-one-write-fence';
 import { getInfrastructureEffects } from './infrastructure-effects';
+import { isPlayerInjuredAt, normalizePlayerInjuryState } from './player-injury-rules';
 import {
   getYouthAcademyCapacity,
   getYouthScoutLevel,
@@ -207,11 +208,13 @@ export async function startDailyTrainingWithDb(db: any, uid: string, playerId: s
     const roster = isYouth ? youth : senior;
     const index = roster.findIndex(player => player.id === playerId);
     const player: any = roster[index];
-    if (isYouth && player.isYouth === false) throw new Error('YOUTH_PLAYER_INVALID');
+    const normalizedPlayer = normalizePlayerInjuryState(player, nowMs);
+    if (isPlayerInjuredAt(normalizedPlayer, nowMs)) throw new Error('PLAYER_INJURED');
+    if (isYouth && normalizedPlayer.isYouth === false) throw new Error('YOUTH_PLAYER_INVALID');
     if (isPlayerReserved(player, nowMs)) throw new Error(isYouth ? 'YOUTH_PLAYER_ON_MARKET' : 'PLAYER_ON_MARKET');
     if (player.dailyTrainingFinishTime) throw new Error('TRAINING_ALREADY_IN_PROGRESS');
     const finishTime = new Date(nowMs + YOUTH_TRAINING_DURATION_MS).toISOString();
-    roster[index] = { ...player, dailyTrainingFocus: focus, dailyTrainingFinishTime: finishTime };
+    roster[index] = { ...normalizedPlayer, dailyTrainingFocus: focus, dailyTrainingFinishTime: finishTime };
     tx.update(profileRef, {
       [isYouth ? 'youthAcademyPlayers' : 'ownedPlayers']: roster,
       updatedAt: FieldValue.serverTimestamp(),
@@ -236,7 +239,9 @@ export async function completeDailyYouthTrainingWithDb(db: any, uid: string, pla
     if (matches.length !== 1) throw new Error(matches.length > 1 ? 'YOUTH_PLAYER_DUPLICATE' : 'YOUTH_PLAYER_NOT_FOUND');
     const index = youth.findIndex(player => player.id === playerId);
     const player: any = youth[index];
-    if (player.isYouth === false) throw new Error('YOUTH_PLAYER_INVALID');
+    const normalizedPlayer = normalizePlayerInjuryState(player, nowMs);
+    if (isPlayerInjuredAt(normalizedPlayer, nowMs)) throw new Error('PLAYER_INJURED');
+    if (normalizedPlayer.isYouth === false) throw new Error('YOUTH_PLAYER_INVALID');
     if (isPlayerReserved(player, nowMs)) throw new Error('YOUTH_PLAYER_ON_MARKET');
     const finishAtMs = resolveTrainingFinishTimeMs(player.dailyTrainingFinishTime);
     if (finishAtMs === null) throw new Error('YOUTH_TRAINING_NOT_IN_PROGRESS');
@@ -247,7 +252,7 @@ export async function completeDailyYouthTrainingWithDb(db: any, uid: string, pla
     const infrastructure = getInfrastructureEffects(profile);
     const trainingMultiplier = infrastructure.youthTrainingMultiplier;
     const trainedMinutes = Math.round(YOUTH_TRAINING_MINUTES * trainingMultiplier);
-    const trained = applyTraining({ ...player, age }, focus, trainedMinutes);
+    const trained = applyTraining({ ...normalizedPlayer, age }, focus, trainedMinutes);
     const gained = Math.max(0, trained.result.newValue - trained.result.oldValue);
     youth[index] = {
       ...trained.player,

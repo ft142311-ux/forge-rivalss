@@ -23,6 +23,10 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
+import { useUser } from '@/firebase';
+import { treatPlayerInjuryAction } from '@/app/actions/player-care';
+import { isPlayerInjuredAt, resolveInjuryTimestampMs } from '@/app/lib/player-injury-rules';
+import { hash32 } from '@/app/lib/hash-utils';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -32,14 +36,16 @@ const ACCEL_CREWS = [
 
 export default function MedicalPage() {
   const { 
-    medical, startMedicalConstruction, accelerateConstruction, 
+    medical, ownedPlayers, youthAcademyPlayers, startMedicalConstruction, accelerateConstruction, 
     checkConstructions, language, isLoaded 
   } = useGameState();
+  const { user } = useUser();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [treatingPlayerId, setTreatingPlayerId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isLoaded) {
@@ -56,6 +62,16 @@ export default function MedicalPage() {
       title: "MEDICAL CENTER",
       subtitle: "Rehabilitation and Health Monitoring",
       facilitiesTitle: "Medical Infrastructure",
+      patientsTitle: "Injured Players",
+      noPatients: "No injured players. Your squad is ready.",
+      treat: "Treat injury · €25,000",
+      treated: "Treatment applied",
+      remaining: "Recovery remaining",
+      manualReview: "Medical review required",
+      firstTeam: "First team",
+      academy: "Academy",
+      healed: "Player recovered",
+      treatmentApplied: "Treatment applied; recovery time reduced",
       confirm: "Initiate Project",
       cost: "Investment",
       duration: "Timeframe",
@@ -78,6 +94,16 @@ export default function MedicalPage() {
       title: "МЕДИЦИНСКИЙ ЦЕНТР",
       subtitle: "Реабилитация и мониторинг здоровья",
       facilitiesTitle: "Медицинские объекты",
+      patientsTitle: "Травмированные игроки",
+      noPatients: "Травмированных игроков нет. Состав готов.",
+      treat: "Лечение травмы · €25 000",
+      treated: "Лечение уже проведено",
+      remaining: "До восстановления",
+      manualReview: "Требуется медицинский осмотр",
+      firstTeam: "Основной состав",
+      academy: "Академия",
+      healed: "Игрок восстановлен",
+      treatmentApplied: "Лечение проведено, срок восстановления сокращён",
       confirm: "Начать проект",
       cost: "Инвестиции",
       duration: "Срок",
@@ -130,6 +156,29 @@ export default function MedicalPage() {
       toast({ title: language === 'ru' ? "Лимит: 1 за постройку" : "Limit reached", variant: "destructive" });
     }
   };
+
+  const handleTreatInjury = async (playerId: string, injuryKey: string) => {
+    if (!user?.uid) {
+      toast({ title: 'AUTH_REQUIRED', variant: 'destructive' });
+      return;
+    }
+    setTreatingPlayerId(playerId);
+    try {
+      const operationId = `injury_treat_${hash32(`${playerId}:${injuryKey}`).toString(36).padStart(7, '0')}`;
+      const result = await treatPlayerInjuryAction(await user.getIdToken(), playerId, operationId);
+      if (!result.success) throw new Error('error' in result ? String(result.error) : 'PLAYER_INJURY_TREATMENT_FAILED');
+      toast({ title: result.healed ? t.healed : t.treatmentApplied });
+    } catch (error: any) {
+      toast({ title: String(error?.message || 'PLAYER_INJURY_TREATMENT_FAILED'), variant: 'destructive' });
+    } finally {
+      setTreatingPlayerId(null);
+    }
+  };
+
+  const injuredPlayers = [
+    ...(ownedPlayers || []).map(player => ({ player, rosterLabel: t.firstTeam })),
+    ...(youthAcademyPlayers || []).map(player => ({ player, rosterLabel: t.academy })),
+  ].filter(entry => isPlayerInjuredAt(entry.player, now));
 
   const facilityList = [
     { id: 'physiotherapyLevel', icon: Activity, color: 'text-green-400' },
@@ -210,6 +259,43 @@ export default function MedicalPage() {
           );
         })}
       </div>
+
+      <section className="mt-8 space-y-3">
+        <h2 className="text-xs font-headline font-bold text-accent uppercase tracking-[0.2em] px-1">{t.patientsTitle}</h2>
+        {injuredPlayers.length === 0 ? (
+          <Card className="glass-card border-white/5">
+            <CardContent className="p-4 text-xs text-muted-foreground">{t.noPatients}</CardContent>
+          </Card>
+        ) : injuredPlayers.map(({ player, rosterLabel }) => {
+          const untilMs = resolveInjuryTimestampMs(player.injuredUntil);
+          const remainingHours = untilMs === null ? null : Math.max(0, Math.ceil((untilMs - now) / 3_600_000));
+          const injuryKey = String(player.injuryId || player.injuredUntil || player.id);
+          const alreadyTreated = Boolean(player.injuryTreatedAt);
+          return (
+            <Card key={`${rosterLabel}:${player.id}`} className="glass-card border-red-500/20 bg-red-500/5">
+              <CardContent className="p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">{player.name || player.id}</p>
+                  <p className="text-[9px] uppercase tracking-widest text-muted-foreground mt-1">{rosterLabel}</p>
+                  <p className="text-[10px] text-red-300 mt-1">{String(player.injuryType || 'injury')} · {String(player.injurySeverity || 'unknown')}</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    {remainingHours === null ? t.manualReview : `${t.remaining}: ${remainingHours} h`}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant={alreadyTreated ? "secondary" : "outline"}
+                  disabled={alreadyTreated || treatingPlayerId === player.id}
+                  onClick={() => handleTreatInjury(player.id, injuryKey)}
+                  className="shrink-0 text-[9px] font-bold"
+                >
+                  {alreadyTreated ? t.treated : treatingPlayerId === player.id ? t.improving : t.treat}
+                </Button>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </section>
 
       {/* FACILITY MODAL */}
       <Dialog open={!!selectedFacility} onOpenChange={() => setSelectedFacility(null)}>

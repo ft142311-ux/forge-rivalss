@@ -17,6 +17,7 @@ import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { isFoundationSkill } from '@/game/foundation/skills';
 import { readFoundationRoster } from '@/game/foundation/guards';
 import { resolveMatchConsequencePlayerIds } from '@/app/lib/match-consequence-rules';
+import { isPlayerInjuredAt, resolveMatchInjury } from '@/app/lib/player-injury-rules';
 
 /**
  * @fileOverview Защищенный слой игровых действий.
@@ -88,14 +89,18 @@ export async function updateLineupAction(idToken: string, updates: Record<string
       const ownedIds = new Set(ownedPlayers.map(p => p.id));
 
       const newLineup = { ...currentLineup };
+      const activeSlots = ['carry', 'mid', 'offlane', 'support', 'full_support'];
       
       for (const [slot, playerId] of Object.entries(updates)) {
         if (!LineupSlotSchema.safeParse(slot).success) continue;
         if (playerId && !ownedIds.has(playerId)) throw new Error("UNIT_NOT_OWNED");
+        if (playerId && activeSlots.includes(slot)) {
+          const selectedPlayer = ownedPlayers.find(player => player.id === playerId);
+          if (selectedPlayer && isPlayerInjuredAt(selectedPlayer, Date.now())) throw new Error('PLAYER_INJURED');
+        }
         newLineup[slot] = playerId;
       }
 
-      const activeSlots = ['carry', 'mid', 'offlane', 'support', 'full_support'];
       const activeIds = activeSlots.map(slot => newLineup[slot]).filter(Boolean) as string[];
       if (new Set(activeIds).size !== activeIds.length) throw new Error("DUPLICATE_STARTER");
       const activePlayers = activeIds.map(id => ownedPlayers.find(p => p.id === id)).filter(Boolean) as Player[];
@@ -281,7 +286,7 @@ export async function applyMatchConsequencesAction(
         t.get(profileRef),
         t.get(receiptRef),
       ]);
-      if (receiptSnap.exists) return { duplicate: true };
+      if (receiptSnap.exists) return { duplicate: true, newlyInjuredPlayerIds: [] as string[] };
       if (!matchSnap.exists) throw new Error('MATCH_NOT_FOUND');
       if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const match: any = matchSnap.data() || {};
@@ -326,6 +331,7 @@ export async function applyMatchConsequencesAction(
       const now = Date.now();
       const hash = (value: string) => hash32(value) / 4294967296;
 
+      const newlyInjuredPlayerIds: string[] = [];
       const updated = players.map(player => {
         if (!ids.has(player.id)) return player;
         const focus = player.trainingFocus || player.dailyTrainingFocus;
@@ -374,24 +380,36 @@ export async function applyMatchConsequencesAction(
           tilt = Math.max(0, tilt - 6);
         }
 
-        return { ...player, proStats: stats, trainingProgress: progress, skillCaps: caps, skillInclinations: inclinations, fatigue: nextFatigue, form: nextForm, tilt };
+        const injury = resolveMatchInjury(player, {
+          matchId: safeMatchId,
+          matchType: safeMatchType,
+          minutesPlayed: verifiedMinutesPlayed,
+          injuryRiskMultiplier: infrastructure.injuryRiskMultiplier,
+          healingSpeedMultiplier: infrastructure.healingSpeedMultiplier,
+          tactics: data.tactics || data.tacticalSettings || {},
+          nowMs: now,
+        });
+        if (injury) newlyInjuredPlayerIds.push(String(player.id));
+
+        return { ...player, ...(injury || {}), proStats: stats, trainingProgress: progress, skillCaps: caps, skillInclinations: inclinations, fatigue: nextFatigue, form: nextForm, tilt };
       });
       t.update(profileRef, {
         ownedPlayers: updated,
         updatedAt: FieldValue.serverTimestamp(),
-        lastMatchConsequences: { matchId: safeMatchId, matchType: safeMatchType, minutesPlayed: verifiedMinutesPlayed, trainingMultiplier, fatigueRecoveryBonus: infrastructure.postMatchFatigueRecovery },
+        lastMatchConsequences: { matchId: safeMatchId, matchType: safeMatchType, minutesPlayed: verifiedMinutesPlayed, trainingMultiplier, fatigueRecoveryBonus: infrastructure.postMatchFatigueRecovery, newlyInjuredPlayerIds, injuryCount: newlyInjuredPlayerIds.length },
       });
       t.create(receiptRef, {
         userId,
         matchId: safeMatchId,
         matchType: safeMatchType,
         playerIds: [...ids],
+        injuredPlayerIds: newlyInjuredPlayerIds,
         minutesPlayed: verifiedMinutesPlayed,
         createdAt: FieldValue.serverTimestamp(),
       });
-      return { duplicate: false };
+      return { duplicate: false, newlyInjuredPlayerIds };
     });
-    return { success: true, duplicate: transactionResult.duplicate };
+    return { success: true, duplicate: transactionResult.duplicate, newlyInjuredPlayerIds: transactionResult.newlyInjuredPlayerIds || [] };
   } catch (e: any) {
     return { success: false, error: e?.message || 'MATCH_CONSEQUENCES_FAILED' };
   }

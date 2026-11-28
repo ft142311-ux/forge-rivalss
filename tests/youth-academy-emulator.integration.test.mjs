@@ -224,3 +224,38 @@ test('Firestore Emulator refuses to recruit a candidate already present in the f
   assert.equal(profile.get('youthAcademyPlayers').length, 0);
   assert.equal(profile.get('scoutingCandidates').length, 1);
 });
+
+test('Firestore Emulator blocks injured youth training and automatically restores an elapsed injury', {
+  skip: !emulatorHost,
+}, async t => {
+  const db = await withIsolatedFirestore(t);
+  const uid = 'youth-injury-manager-' + randomUUID();
+  const nowMs = 1_800_000_000_000;
+  const player = generateScoutedPlayer(0, 2, 'injured-youth-candidate', nowMs);
+  player.isInjured = true;
+  player.injuryId = 'emulator-match:' + player.id;
+  player.injurySeverity = 'minor';
+  player.injuredAt = new Date(nowMs - 60_000).toISOString();
+  player.injuredUntil = new Date(nowMs + 60_000).toISOString();
+  const profileRef = db.collection('players_v14').doc(uid);
+  await profileRef.set({
+    ownedPlayers: [],
+    youthAcademyPlayers: [player],
+    academy: {},
+  });
+
+  await assert.rejects(
+    startDailyTrainingWithDb(db, uid, player.id, 'lastHitting', nowMs),
+    /PLAYER_INJURED/,
+  );
+  const whileInjured = await profileRef.get();
+  assert.equal(whileInjured.get('youthAcademyPlayers')[0].isInjured, true);
+
+  const started = await startDailyTrainingWithDb(db, uid, player.id, 'lastHitting', nowMs + 60_000);
+  assert.equal(started.success, true);
+  const afterRecovery = await profileRef.get();
+  const recoveredPlayer = afterRecovery.get('youthAcademyPlayers')[0];
+  assert.equal(recoveredPlayer.isInjured, false);
+  assert.equal(recoveredPlayer.injuredUntil, null);
+  assert.equal(recoveredPlayer.injuryId, null);
+});

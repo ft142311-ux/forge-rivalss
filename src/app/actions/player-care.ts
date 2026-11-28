@@ -9,6 +9,8 @@ import {
   recoverAssignedSquadPlayers,
 } from '@/app/lib/player-care-utils';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
@@ -121,6 +123,54 @@ export async function purchasePlayerCareAction(
     );
   } catch (error: any) {
     return { success: false, error: error?.message || 'PLAYER_CARE_FAILED' };
+  }
+}
+
+
+/** Reduce one active injury through a paid, idempotent medical procedure. */
+export async function treatPlayerInjuryAction(
+  idToken: string,
+  playerId: string,
+  operationId: string,
+) {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    if (typeof playerId !== 'string' || !playerId.trim() || playerId.length > 128) throw new Error('INVALID_PLAYER_ID');
+    if (!validOperationId(operationId)) throw new Error('INVALID_OPERATION_ID');
+
+    const cost = 25_000;
+    return await commitCarePurchase(
+      uid,
+      operationId,
+      'credits',
+      cost,
+      'Medical injury treatment',
+      'PLAYER_INJURY_TREATMENT',
+      playerId,
+      (profile) => {
+        const mutation = applyPlayerInjuryTreatmentToRosters(
+          Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [],
+          Array.isArray(profile.youthAcademyPlayers) ? profile.youthAcademyPlayers : [],
+          playerId,
+          Date.now(),
+          safeNumber(getInfrastructureEffects(profile).healingSpeedMultiplier, 1),
+        );
+        return {
+          profilePatch: {
+            ownedPlayers: mutation.ownedPlayers,
+            youthAcademyPlayers: mutation.youthAcademyPlayers,
+          },
+          result: {
+            playerId,
+            healed: mutation.healed,
+            injuredUntil: mutation.injuredUntil,
+            minutesSaved: mutation.minutesSaved,
+          },
+        };
+      },
+    );
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'PLAYER_INJURY_TREATMENT_FAILED' };
   }
 }
 
