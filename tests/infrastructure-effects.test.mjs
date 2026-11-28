@@ -33,6 +33,11 @@ test('tactics hall and medical facilities produce match and recovery bonuses', (
   assert.equal(effects.healingSpeedMultiplier, 1.2);
 });
 
+test('press office and streaming center increase new fan group growth', () => {
+  const effects = getInfrastructureEffects({ hq: { pressOfficeLevel: 2 }, academy: { streamingLevel: 4 } });
+  assert.ok(Math.abs(effects.fanGrowthMultiplier - 1.04) < 1e-9);
+});
+
 test('academy scouting and youth capacity bonuses are derived from persisted levels', () => {
   const effects = getInfrastructureEffects({ academy: { scoutsLevel: 4, youthBootcampLevel: 7 } });
   assert.equal(effects.scoutTalentBonus, 5);
@@ -68,13 +73,15 @@ test('invalid infrastructure levels fail closed rather than granting bonuses', (
 
 test('server gameplay paths consume the canonical infrastructure effects', async () => {
   const { readFile } = await import('node:fs/promises');
-  const [construction, training, match, simulation, trial, universal] = await Promise.all([
+  const [construction, training, match, simulation, trial, universal, fans, staff] = await Promise.all([
     readFile(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/gameplay.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/lib/youth-academy.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/lib/match-simulation.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/trial-match-resolver.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/actions/foundation-advanced.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/actions/foundation-staff.ts', import.meta.url), 'utf8'),
   ]);
   assert.match(construction, /applyInfrastructureCostDiscount\(grossCost, p\)/);
   assert.match(training, /getInfrastructureEffects\(data\)/);
@@ -82,4 +89,6 @@ test('server gameplay paths consume the canonical infrastructure effects', async
   assert.match(simulation, /tacticsBonus: getInfrastructureEffects\(data\)\.tacticalStrengthMultiplier/);
   assert.match(trial, /getInfrastructureEffects\(currentProfile\)\.managerXpMultiplier/);
   assert.match(universal, /getInfrastructureEffects\(homeData\)\.managerXpMultiplier/);
+  assert.match(fans, /getInfrastructureEffects\(profileSnap\.exists/);
+  assert.match(staff, /clubInfrastructureData\(data, profileSnap\.exists/);
 });
