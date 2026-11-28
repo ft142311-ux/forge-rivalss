@@ -31,7 +31,7 @@ test('official league settlement awards both eligible managers in the match tran
 });
 
 test('universal match resolution awards Cup XP in the same match transaction', () => {
-  assert.match(universal, /tryCreateManagerXpAward\(homeData, getManagerMatchXp\(xpCompetition/);
+  assert.match(universal, /tryCreateManagerXpAward\(homeData, Math.round\(getManagerMatchXp\(xpCompetition/);
   assert.match(universal, /managerXpAwards/);
   assert.match(universal, /managerXpSkipped/);
   assert.match(universal, /if \(homeManagerXp\) t\.update/);
@@ -58,8 +58,8 @@ test('corrupt manager XP cannot block official match settlement transactions', (
 });
 
 test('trial match XP is committed with the terminal match report exactly once', () => {
-  assert.match(trial, /tryCreateManagerXpAward\(currentProfile, getManagerMatchXp\('trial'/);
-  assert.match(trial, /tryCreateManagerXpAward\(profileData, getManagerMatchXp\('trial'/);
+  assert.match(trial, /tryCreateManagerXpAward\(currentProfile, Math.round\(getManagerMatchXp\('trial'/);
+  assert.match(trial, /tryCreateManagerXpAward\(profileData, Math.round\(getManagerMatchXp\('trial'/);
   assert.match(trial, /if \(managerXpAward\) tx\.update\(profileRef, managerXpAward\.profilePatch\)/);
   assert.match(trial, /if \(managerXpAward\) transaction\.update\(profileRef, managerXpAward\.profilePatch\)/);
   assert.match(trial, /managerXpAwards/);
