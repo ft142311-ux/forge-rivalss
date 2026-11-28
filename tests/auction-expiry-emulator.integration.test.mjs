@@ -1857,3 +1857,85 @@ test('Firestore Emulator refunds a Youth auction when the seller also owns the p
   assert.equal(refund.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
   assert.equal((await db.collection('transfer_history').where('marketId', '==', lotId).get()).size, 0);
 });
+
+test('Firestore Emulator refuses a second standard listing when a market ID reservation has lost its expiry field', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const existingMarketId = 'existing-standard-reservation';
+  await db.collection('players_v14').doc('partial-lock-seller').set({
+    displayName: 'Partial Lock Seller',
+    ownedPlayers: [{
+      id: 'partial-lock-player',
+      name: 'Reserved Player',
+      overallRating: 60,
+      proStats: {},
+      transferMarketId: existingMarketId,
+      onTransferUntil: null,
+    }],
+  });
+  await db.collection('market_v7').doc(existingMarketId).set({
+    sellerId: 'partial-lock-seller',
+    marketType: 'player',
+    currency: 'credits',
+    currentBid: 200,
+    startingPrice: 200,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt: new Date(now + 60 * 60 * 1000).toISOString(),
+    heroData: { id: 'partial-lock-player', name: 'Reserved Player' },
+  });
+
+  await assert.rejects(
+    createStandardMarketListingWithDb(db, 'partial-lock-seller', 'partial-lock-player', now),
+    /ALREADY_ON_MARKET/,
+  );
+  assert.equal((await db.collection('market_v7').get()).size, 1);
+  const seller = await db.collection('players_v14').doc('partial-lock-seller').get();
+  assert.equal(seller.get('ownedPlayers')[0].transferMarketId, existingMarketId);
+  assert.equal(seller.get('ownedPlayers')[0].onTransferUntil, null);
+});
+
+test('Firestore Emulator rejects standard bids when the seller market ID exists without its reservation expiry', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const marketId = 'partial-lock-bid';
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  await db.collection('players_v14').doc('partial-lock-bid-seller').set({
+    credits: 0,
+    ownedPlayers: [{
+      id: 'partial-lock-bid-player',
+      name: 'Partial Lock Bid Player',
+      transferMarketId: marketId,
+      onTransferUntil: null,
+    }],
+  });
+  await db.collection('players_v14').doc('partial-lock-bidder').set({
+    credits: 1000,
+    ownedPlayers: [],
+  });
+  const lotRef = db.collection('market_v7').doc(marketId);
+  await lotRef.set({
+    sellerId: 'partial-lock-bid-seller',
+    marketType: 'player',
+    currency: 'credits',
+    currentBid: 200,
+    startingPrice: 200,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'partial-lock-bid-player', name: 'Partial Lock Bid Player' },
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, 'partial-lock-bidder', marketId, 300),
+    /MARKET_LOT_STALE/,
+  );
+  assert.equal((await db.collection('players_v14').doc('partial-lock-bidder').get()).get('credits'), 1000);
+  assert.equal((await lotRef.get()).get('highestBidderId'), null);
+  assert.equal((await lotRef.get()).get('currentBid'), 200);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});

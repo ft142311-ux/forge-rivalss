@@ -81,7 +81,11 @@ export async function createStandardMarketListingWithDb(
 
     const playerIndex = players.findIndex((player: any) => String(player?.id || '') === playerId);
     const player = players[playerIndex];
-    if (player.onTransferUntil) throw new Error('ALREADY_ON_MARKET');
+    const hasTransferMarketId = player.transferMarketId !== undefined && player.transferMarketId !== null &&
+      String(player.transferMarketId).trim().length > 0;
+    const hasTransferExpiry = player.onTransferUntil !== undefined && player.onTransferUntil !== null &&
+      player.onTransferUntil !== '';
+    if (hasTransferMarketId || hasTransferExpiry) throw new Error('ALREADY_ON_MARKET');
     const price = resolveMarketListingPrice(calculatePlayerMarketValue(player));
 
     tx.create(marketRef, {

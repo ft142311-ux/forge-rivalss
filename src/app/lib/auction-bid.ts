@@ -26,8 +26,15 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
   const playerIndex = players.findIndex(player => String(player?.id || '') === playerId);
   const player = players[playerIndex];
   const lockId = String(player.transferMarketId || '').trim();
+  const hasLockExpiry = player.onTransferUntil !== undefined && player.onTransferUntil !== null &&
+    player.onTransferUntil !== '';
   if (lockId && lockId !== marketId) throw new Error('MARKET_LOT_STALE');
-  if (player.onTransferUntil !== undefined && player.onTransferUntil !== null && player.onTransferUntil !== '') {
+  // A current-format listing must keep both halves of its reservation. A
+  // missing expiry alongside a market ID is a partial/corrupt lock and cannot
+  // accept a new bid; legacy listings without an ID remain supported when
+  // their expiry timestamp is present and valid.
+  if (lockId && !hasLockExpiry) throw new Error('MARKET_LOT_STALE');
+  if (hasLockExpiry) {
     const lockUntil = resolveMarketBidExpiryMs(player.onTransferUntil);
     if (lockUntil === null || lockUntil <= now) throw new Error('MARKET_LOT_STALE');
   }
