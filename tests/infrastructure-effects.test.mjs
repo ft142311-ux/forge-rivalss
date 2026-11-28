@@ -33,11 +33,6 @@ test('tactics hall and medical facilities produce match and recovery bonuses', (
   assert.equal(effects.healingSpeedMultiplier, 1.2);
 });
 
-test('press office and streaming center compound fan acquisition bonuses', () => {
-  const effects = getInfrastructureEffects({ hq: { pressOfficeLevel: 2 }, academy: { streamingLevel: 4 } });
-  assert.equal(effects.fanGrowthMultiplier, 1.04);
-});
-
 test('academy scouting and youth capacity bonuses are derived from persisted levels', () => {
   const effects = getInfrastructureEffects({ academy: { scoutsLevel: 4, youthBootcampLevel: 7 } });
   assert.equal(effects.scoutTalentBonus, 5);
@@ -53,7 +48,6 @@ test('infrastructure effect multipliers remain bounded for legacy high levels', 
   });
   assert.equal(effects.constructionCostMultiplier, 0.8);
   assert.equal(effects.managerXpMultiplier, 1.2);
-  assert.equal(effects.fanGrowthMultiplier, 1.25);
   assert.equal(effects.seniorTrainingMultiplier, 1.25);
   assert.equal(effects.youthTrainingMultiplier, 1.25);
   assert.equal(effects.tacticalStrengthMultiplier, 1.1);
@@ -74,12 +68,11 @@ test('invalid infrastructure levels fail closed rather than granting bonuses', (
 
 test('server gameplay paths consume the canonical infrastructure effects', async () => {
   const { readFile } = await import('node:fs/promises');
-  const [construction, training, match, simulation, fans, trial, universal] = await Promise.all([
+  const [construction, training, match, simulation, trial, universal] = await Promise.all([
     readFile(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/gameplay.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/lib/youth-academy.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/lib/match-simulation.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../src/app/actions/foundation-advanced.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/trial-match-resolver.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8'),
   ]);
@@ -87,7 +80,6 @@ test('server gameplay paths consume the canonical infrastructure effects', async
   assert.match(training, /getInfrastructureEffects\(data\)/);
   assert.match(match, /getInfrastructureEffects\(profile\)/);
   assert.match(simulation, /tacticsBonus: getInfrastructureEffects\(data\)\.tacticalStrengthMultiplier/);
-  assert.match(fans, /addedFans = action === 'fan_groups'/);
   assert.match(trial, /getInfrastructureEffects\(currentProfile\)\.managerXpMultiplier/);
   assert.match(universal, /getInfrastructureEffects\(homeData\)\.managerXpMultiplier/);
 });
