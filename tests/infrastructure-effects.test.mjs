@@ -19,7 +19,7 @@ test('bootcamp and youth academy levels improve their own training systems', () 
   });
   assert.equal(effects.seniorTrainingMultiplier, 1.1);
   assert.equal(effects.youthTrainingMultiplier, 1.15);
-  assert.equal(effects.unofficialTrainingMultiplier, 1.14);
+  assert.ok(Math.abs(effects.unofficialTrainingMultiplier - 1.14) < 1e-9);
 });
 
 test('tactics hall and medical facilities produce match and recovery bonuses', () => {
