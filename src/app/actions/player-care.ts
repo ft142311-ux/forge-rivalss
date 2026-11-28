@@ -16,6 +16,13 @@ import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
 
+type CarePurchaseResult = {
+  success: boolean;
+  duplicate?: boolean;
+  error?: string;
+  [key: string]: any;
+};
+
 function safeNumber(value: unknown, fallback = 0): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -34,7 +41,7 @@ async function commitCarePurchase(
   operationType: string,
   targetId: string,
   mutate: (profile: Record<string, any>) => { profilePatch: Record<string, unknown>; result: Record<string, unknown> }
-) {
+): Promise<CarePurchaseResult> {
   const db = getAdminDb();
   const profileRef = db.collection('players_v14').doc(uid);
   const ledgerRef = db.collection('economy_transactions').doc(`player_care_${uid}_${operationId}`);
@@ -97,7 +104,7 @@ export async function purchasePlayerCareAction(
   playerId: string,
   mode: CareMode,
   operationId: string,
-) {
+): Promise<CarePurchaseResult> {
   try {
     const { uid } = await requireServerActor(idToken);
     if (typeof playerId !== 'string' || playerId.length < 1 || playerId.length > 128) throw new Error('INVALID_PLAYER_ID');
@@ -138,7 +145,7 @@ export async function treatPlayerInjuryAction(
   idToken: string,
   playerId: string,
   operationId: string,
-) {
+): Promise<CarePurchaseResult> {
   try {
     const { uid } = await requireServerActor(idToken);
     if (typeof playerId !== 'string' || !playerId.trim() || playerId.length > 128) throw new Error('INVALID_PLAYER_ID');
@@ -185,7 +192,7 @@ export async function recoverSquadEnergyAction(
   idToken: string,
   currency: Currency,
   operationId: string,
-) {
+): Promise<CarePurchaseResult> {
   try {
     const { uid } = await requireServerActor(idToken);
     if (currency !== 'credits' && currency !== 'crystals') throw new Error('INVALID_CURRENCY');
