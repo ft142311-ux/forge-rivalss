@@ -36,7 +36,6 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
   const data = profile && typeof profile === 'object' && !Array.isArray(profile)
     ? profile as Record<string, any>
     : {};
-  const arena = data.arena || {};
   const hq = data.hq || {};
   const bootcamp = data.bootcamp || {};
   const academy = data.academy || {};
