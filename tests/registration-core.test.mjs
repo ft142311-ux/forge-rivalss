@@ -9,6 +9,7 @@ import {
   transferBotStandingToUser,
   buildRegistrationMatchPlan,
   isPyramidCupReadyForRegistration,
+  mapRegistrationError,
 } from '../functions/registration-core.js';
 
 test('registration accepts only the canonical active-season Pyramid Cup opening field', () => {
@@ -346,4 +347,22 @@ test('starting squad contains ten players with the expected role distribution', 
   );
   assert.equal(new Set(squad.map((player) => player.id)).size, 10);
   assert.ok(squad.every((player) => player.overallRating >= 28 && player.overallRating <= 37));
+});
+
+test('registration reports Firebase Admin configuration failures as retryable service errors', () => {
+  assert.deepEqual(
+    mapRegistrationError(new Error('SERVER_DATABASE_UNAVAILABLE')),
+    { status: 503, code: 'SERVER_DATABASE_UNAVAILABLE' },
+  );
+});
+
+test('registration preserves known business statuses and hides unexpected internal errors', () => {
+  assert.deepEqual(
+    mapRegistrationError(new Error('WORLD_INITIALIZING')),
+    { status: 503, code: 'WORLD_INITIALIZING' },
+  );
+  assert.deepEqual(
+    mapRegistrationError(new Error('private key parser detail must not reach clients')),
+    { status: 500, code: 'CLUB_INITIALIZATION_FAILED' },
+  );
 });

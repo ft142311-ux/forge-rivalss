@@ -325,6 +325,43 @@ function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Da
   return { ok: true, updates };
 }
 
+
+/**
+ * Convert registration failures into stable, safe HTTP responses. Infrastructure
+ * failures are retryable service-unavailable responses rather than opaque 500s;
+ * unexpected errors remain deliberately generic and never leak internal text.
+ */
+function mapRegistrationError(error) {
+  const message = error instanceof Error ? error.message : '';
+  const known = {
+    SERVER_DATABASE_UNAVAILABLE: { status: 503, code: 'SERVER_DATABASE_UNAVAILABLE' },
+    SEASON_CONFIG_MISSING: { status: 503, code: 'SEASON_CONFIG_MISSING' },
+    WORLD_INITIALIZING: { status: 503, code: 'WORLD_INITIALIZING' },
+    SEASON_TRANSITION_IN_PROGRESS: { status: 409, code: 'SEASON_TRANSITION_IN_PROGRESS' },
+    WORLD_NOT_READY: { status: 503, code: 'WORLD_NOT_READY' },
+    LEAGUE_TABLE_MISSING: { status: 503, code: 'LEAGUE_TABLE_MISSING' },
+    LEAGUE_TABLE_MISMATCH: { status: 503, code: 'LEAGUE_TABLE_MISMATCH' },
+    BOT_NOT_FOUND_IN_SLOT: { status: 503, code: 'BOT_NOT_FOUND_IN_SLOT' },
+    BOT_PLAYER_INVALID: { status: 503, code: 'BOT_PLAYER_INVALID' },
+    INVALID_LEAGUE_SLOT: { status: 409, code: 'INVALID_LEAGUE_SLOT' },
+    NO_FREE_SLOTS_IN_LEAGUE: { status: 409, code: 'NO_FREE_SLOTS_IN_LEAGUE' },
+    REGISTRATION_MATCH_CATCH_UP_FAILED: { status: 503, code: 'REGISTRATION_MATCH_CATCH_UP_FAILED' },
+    SLOT_MATCH_IN_PROGRESS: { status: 409, code: 'SLOT_MATCH_IN_PROGRESS' },
+    SLOT_MATCH_DUE: { status: 409, code: 'SLOT_MATCH_DUE' },
+    SLOT_MATCH_TIME_UNKNOWN: { status: 409, code: 'SLOT_MATCH_TIME_UNKNOWN' },
+    SLOT_HISTORY_EVENT_EXISTS: { status: 409, code: 'SLOT_HISTORY_EVENT_EXISTS' },
+    ACCOUNT_RETIRING: { status: 403, code: 'ACCOUNT_RETIRING' },
+    ACCOUNT_RETIRED: { status: 403, code: 'ACCOUNT_RETIRED' },
+    ACCOUNT_DISABLED: { status: 401, code: 'ACCOUNT_DISABLED' },
+    AUTH_TOKEN_REVOKED: { status: 401, code: 'AUTH_TOKEN_REVOKED' },
+    AUTH_TOKEN_INVALID: { status: 401, code: 'AUTH_TOKEN_INVALID' },
+    NO_UPCOMING_FIXTURES_FOR_SLOT: { status: 409, code: 'NO_UPCOMING_FIXTURES_FOR_SLOT' },
+    LEAGUE_TABLE_SLOT_CONFLICT: { status: 503, code: 'LEAGUE_TABLE_SLOT_CONFLICT' },
+    LEAGUE_SCHEDULE_SLOT_CONFLICT: { status: 503, code: 'LEAGUE_SCHEDULE_SLOT_CONFLICT' },
+  };
+  return known[message] || { status: 500, code: 'CLUB_INITIALIZATION_FAILED' };
+}
+
 module.exports = {
   DEFAULT_ARENA_CAPACITY,
   isEligibleRegistrationSlot,
@@ -335,4 +372,5 @@ module.exports = {
   timestampToMillis,
   transferBotStandingToUser,
   buildRegistrationMatchPlan,
+  mapRegistrationError,
 };
