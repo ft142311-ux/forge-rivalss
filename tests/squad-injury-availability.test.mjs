@@ -10,17 +10,17 @@ test('squad roster exposes injury status and links managers to medical care', ()
   assert.match(squad, /isPlayerInjuredAt/);
   assert.ok(squad.includes('INJURED · ${remainingHours}h'));
   assert.ok(squad.includes('href="/training/medical"'));
-  assert.match(squad, /injuredRosterCount/);
+  assert.ok(squad.includes('injuredRosterCount'));
 });
 
 test('injured players cannot be assigned or swapped into active lineup slots', () => {
-  assert.match(squad, /managedSlotIsActive \\|\\| !isPlayerInjuredAt/);
-  assert.match(squad, /activeSlots\\.includes\\(slotKey\\).*isPlayerInjuredAt/s);
-  assert.match(squad, /activeSlots\\.includes\\(selectedSlotForSwap\\).*isPlayerInjuredAt/s);
-  assert.match(gameplay, /isPlayerInjuredAt\\(selectedPlayer, Date\\.now\\(\\)\\)/);
+  assert.ok(squad.includes('managedSlotIsActive || !isPlayerInjuredAt'));
+  assert.ok(squad.includes('activeSlots.includes(slotKey) && incomingToTarget && isPlayerInjuredAt'));
+  assert.ok(squad.includes('activeSlots.includes(selectedSlotForSwap) && incomingToSource && isPlayerInjuredAt'));
+  assert.ok(gameplay.includes('isPlayerInjuredAt(selectedPlayer, Date.now())'));
 });
 
 test('team overall excludes injured starters while keeping injured bench players visible', () => {
-  assert.match(squad, /filter\\(item => item\\.player && !isPlayerInjuredAt\\(item\\.player, now\\)\\)/);
-  assert.match(squad, /const allAvailablePlayers = useMemo/);
+  assert.ok(squad.includes('.filter(item => item.player && !isPlayerInjuredAt(item.player, now))'));
+  assert.ok(squad.includes('const allAvailablePlayers = useMemo'));
 });
