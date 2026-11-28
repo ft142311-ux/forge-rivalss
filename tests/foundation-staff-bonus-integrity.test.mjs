@@ -124,6 +124,10 @@ test('a dismissed staff slot stops contributing bonuses, payroll and HR occupanc
 test('staff hiring and dismissal share the same canonical HR capacity calculation', () => {
   assert.match(staffActionSource, /import \{ staffCapacity \} from '@\/game\/foundation\/staff'/);
   assert.equal(staffActionSource.includes('function staffCapacity('), false);
-  assert.match(staffActionSource, /staffCount\(staff\) >= staffCapacity\(data\.hq\)/);
+  assert.match(staffActionSource, /profileRef = db\.collection\('players_v14'\)\.doc\(uid\)/);
+  assert.match(staffActionSource, /coach: 'bootcamp\.bootcampLevel'/);
+  assert.match(staffActionSource, /analyst: 'hq\.scoutsLevel'/);
+  assert.match(staffActionSource, /financier: 'hq\.financeLevel'/);
+  assert.match(staffActionSource, /staffCount\(staff\) >= staffCapacity\(clubData\.hq\)/);
 });
 
