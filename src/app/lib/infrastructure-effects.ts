@@ -80,7 +80,7 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
     injuryRiskMultiplier: Math.max(0.35, (1 - capped(physiotherapy, 0.04, 0.50)) * (1 - staff.injury)),
     healingSpeedMultiplier: Math.min(1.60, 1 + capped(lab, 0.05, 0.50) + staff.recovery),
     youthCapacity: 10 + readInfrastructureLevel(academy, 'youthBootcampLevel'),
-    scoutTalentBonus: Math.min(22, capped(scouts, 1.25, 20) + staff.scouting * 10),
+    scoutTalentBonus: Math.min(22, Number((capped(scouts, 1.25, 20) + staff.scouting * 10).toFixed(2))),
   };
 }
 
