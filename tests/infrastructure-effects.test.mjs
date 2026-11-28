@@ -92,3 +92,25 @@ test('server gameplay paths consume the canonical infrastructure effects', async
   assert.match(fans, /getInfrastructureEffects\(profileSnap\.exists/);
   assert.match(staff, /clubInfrastructureData\(data, profileSnap\.exists/);
 });
+
+
+test('infrastructure level parsing rejects blank strings, malformed values and invalid sections', () => {
+  for (const value of ['', ' ', true, {}, [], -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => getInfrastructureEffects({ hq: { financeLevel: value } }),
+      /INFRASTRUCTURE_LEVEL_INVALID/,
+      String(value),
+    );
+  }
+  for (const hq of ['not-an-object', [], true, 0]) {
+    assert.throws(
+      () => getInfrastructureEffects({ hq }),
+      /INFRASTRUCTURE_LEVEL_INVALID/,
+    );
+  }
+});
+
+test('infrastructure level parsing keeps the shared legacy ceiling', () => {
+  const effects = getInfrastructureEffects({ hq: { financeLevel: 9999 } });
+  assert.equal(effects.constructionCostMultiplier, 0.8);
+});
