@@ -49,7 +49,7 @@ test('match consequences are applied at most once per user and match', () => {
   const action = source.slice(start);
   assert.match(action, /match_consequence_receipts/);
   assert.match(action, /const \[matchSnap, profileSnap, receiptSnap\] = await Promise\.all/);
-  assert.match(action, /if \(receiptSnap\.exists\) return \{ duplicate: true \}/);
+  assert.match(action, /if \(receiptSnap\.exists\) return \{ duplicate: true, newlyInjuredPlayerIds:/);
   assert.match(action, /t\.create\(receiptRef/);
   assert.match(action, /duplicate: transactionResult\.duplicate/);
 });

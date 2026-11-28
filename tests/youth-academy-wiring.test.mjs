@@ -51,7 +51,7 @@ test('promotion validates game age, market reservation and unfinished training b
 test('daily training uses validated rosters, canonical growth and one-time server completion', () => {
   assert.ok(gameplay.includes('startDailyTrainingWithDb(getAdminDb(), uid, playerId, focus)'));
   assert.ok(service.includes('readFoundationRoster'));
-  assert.ok(service.includes('applyTraining({ ...player, age }'));
+  assert.ok(service.includes('applyTraining({ ...normalizedPlayer, age }'));
   assert.ok(service.includes('YOUTH_TRAINING_NOT_FINISHED'));
   assert.ok(service.includes('dailyTrainingFinishTime: null'));
   assert.ok(listing.includes("if (player.dailyTrainingFinishTime) throw new Error('YOUTH_TRAINING_IN_PROGRESS')"));

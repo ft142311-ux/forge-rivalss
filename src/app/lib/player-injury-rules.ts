@@ -54,7 +54,7 @@ export function isPlayerInjuredAt(player: any, nowMs = Date.now()): boolean {
 export function normalizePlayerInjuryState(player: any, nowMs = Date.now()): any {
   if (!player || typeof player !== 'object' || Array.isArray(player)) return player;
   const untilMs = resolveInjuryTimestampMs(player.injuredUntil);
-  if (untilMs !== null && untilMs <= nowMs && player.isInjured === true) {
+  if (untilMs !== null && untilMs <= nowMs) {
     return {
       ...player,
       isInjured: false,

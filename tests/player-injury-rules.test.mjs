@@ -40,7 +40,7 @@ test('injury generation is deterministic and medical laboratory shortens the sam
     nowMs,
   };
   let matchId = '';
-  let injury: Record<string, unknown> | null = null;
+  let injury = null;
   for (let index = 0; index < 5000 && !injury; index += 1) {
     const candidate = `injury-determinism-${index}`;
     const resolved = resolveMatchInjury(player, { ...baseContext, matchId: candidate });
