@@ -3,18 +3,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const events = readFileSync(new URL('../src/app/events/page.tsx', import.meta.url), 'utf8');
+const eventCalendar = readFileSync(new URL('../src/app/lib/club-event-calendar.ts', import.meta.url), 'utf8');
 const awards = readFileSync(new URL('../src/app/awards/page.tsx', import.meta.url), 'utf8');
 const search = readFileSync(new URL('../src/app/search/page.tsx', import.meta.url), 'utf8');
 
-test('events page loads the authenticated current-season schedule and filters to the manager’s own fixtures', () => {
+test('events page loads the authenticated current-season schedule through the shared scoped fixture selector', () => {
   assert.match(events, /fetch\('\/api\/league\/matches'/);
   assert.match(events, /Authorization: `Bearer \$\{token\}`/);
   assert.match(events, /selectedLeagueId/);
-  assert.match(events, /match\.homeId === user\.uid \|\| match\.awayId === user\.uid/);
-  assert.match(events, /Number\(match\.homeRank\) === managerRank/);
-  assert.match(events, /Number\(match\.season\) === effectiveSeason/);
-  assert.match(events, /isFinished/);
-  assert.match(events, /scheduledStartAt/);
+  assert.match(events, /selectUpcomingClubFixtures\(fixtures/);
+  assert.match(eventCalendar, /match\.homeId, match\.awayId, match\.homeUid, match\.awayUid/);
+  assert.match(eventCalendar, /Number\(match\.homeRank\) === rank/);
+  assert.match(eventCalendar, /Number\(match\.season\) === season/);
+  assert.match(eventCalendar, /isFinishedFixture\(match\)/);
+  assert.match(eventCalendar, /scheduledStartAt/);
   assert.match(events, /seasonDay/);
   assert.doesNotMatch(events, /\bconst\s*\{[^}]*allSeasonMatches/s);
   assert.match(events, /href="\/matches"/);

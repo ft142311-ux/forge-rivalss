@@ -62,7 +62,7 @@ jobs:
           const url = new URL(raw.startsWith('https://') ? raw : `https://${raw}`);
           if (url.protocol !== 'https:' || url.username || url.password ||
               url.hostname.startsWith('forge-rivalss-git-') ||
-              !/^forge-rivalss-[a-z0-9]+-forge-rivals\.vercel\.app$/.test(url.hostname)) {
+              !/^forge-rivals-beta-preview-[a-z0-9]+-fr-753f\.vercel\.app$/.test(url.hostname)) {
             throw new Error('Only an immutable Forge-Rivals Preview deployment URL is allowed');
           }
           process.stdout.write(url.hostname);
@@ -74,9 +74,9 @@ jobs:
           # a mutable branch alias or a previous deployment must never pass.
           for attempt in $(seq 1 24); do
             deployments_file="$(mktemp)"
-            if npx --yes vercel@latest list forge-rivalss \
+            if npx --yes vercel@latest list forge-rivals-beta-preview \
               --meta "githubCommitSha=$GITHUB_SHA" --environment preview --status READY \
-              --json --scope forge-rivals > "$deployments_file"; then
+              --json --scope fr-753f > "$deployments_file"; then
               deployment_url="$(node - "$deployments_file" "$candidate_host" "$GITHUB_SHA" <<'NODE'
           const fs = require('node:fs');
           let value;
@@ -136,7 +136,7 @@ jobs:
           const url = new URL(raw.startsWith('https://') ? raw : `https://${raw}`);
           if (url.protocol !== 'https:' || url.username || url.password ||
               url.hostname.startsWith('forge-rivalss-git-') ||
-              !/^forge-rivalss-[a-z0-9]+-forge-rivals\.vercel\.app$/.test(url.hostname)) {
+              !/^forge-rivals-beta-preview-[a-z0-9]+-fr-753f\.vercel\.app$/.test(url.hostname)) {
             throw new Error('Only an immutable Forge-Rivals Preview host for the exact commit is allowed');
           }
           url.pathname = '';
