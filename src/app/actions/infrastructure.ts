@@ -13,6 +13,7 @@ import {
   type ConstructionSection,
 } from '@/app/lib/infrastructure-construction';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { applyInfrastructureCostDiscount } from '@/app/lib/infrastructure-effects';
 
 const CONFIG: Record<ConstructionSection, { baseCost: number; baseHours: number }> = {
   arena: { baseCost: 15000, baseHours: 4 },
@@ -49,7 +50,8 @@ export async function startConstructionAction(idToken: string, section: Construc
       if (startBlocker) throw new Error(startBlocker);
 
       const nextLevel = getNextConstructionLevel(sectionState[id]);
-      const cost = CONFIG[section].baseCost * nextLevel;
+      const grossCost = CONFIG[section].baseCost * nextLevel;
+      const cost = applyInfrastructureCostDiscount(grossCost, p);
       const credits = Number(p.credits || 0);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
@@ -82,6 +84,8 @@ export async function startConstructionAction(idToken: string, section: Construc
         type: 'INFRASTRUCTURE_CONSTRUCTION',
         referenceId: `${section}:${id}:L${nextLevel}`,
         description: `Construction ${section}/${id} level ${nextLevel}`,
+        grossAmount: grossCost,
+        discountAmount: grossCost - cost,
         balanceBefore: credits,
         balanceAfter: credits - cost,
         timestamp: FieldValue.serverTimestamp(),
@@ -117,7 +121,8 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
 
       const credits = Number(p.credits ?? 0);
       if (!Number.isSafeInteger(credits) || credits < 0) throw new Error('INVALID_BALANCE');
-      if (credits < quote.cost) throw new Error('INSUFFICIENT_FUNDS');
+      const cost = applyInfrastructureCostDiscount(quote.cost, p);
+      if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
       const startIso = new Date(now).toISOString();
       const finishIso = new Date(now + quote.durationMs).toISOString();
@@ -140,7 +145,7 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
       arena.constructionDetails = details;
 
       t.update(playerRef, {
-        credits: credits - quote.cost,
+        credits: credits - cost,
         arena,
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -148,7 +153,7 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
       const txRef = db.collection('economy_transactions').doc();
       t.set(txRef, {
         userId: uid,
-        amount: -quote.cost,
+        amount: -cost,
         currency: 'credits',
         type: 'ARENA_CAPACITY_EXPANSION',
         referenceId: `arena:capacity:+${quote.seats}:${quote.targetCapacity}`,
@@ -157,8 +162,10 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
         capacityBefore: currentCapacity,
         capacityAfter: quote.targetCapacity,
         durationHours: quote.durationHours,
+        grossAmount: quote.cost,
+        discountAmount: quote.cost - cost,
         balanceBefore: credits,
-        balanceAfter: credits - quote.cost,
+        balanceAfter: credits - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
     });
