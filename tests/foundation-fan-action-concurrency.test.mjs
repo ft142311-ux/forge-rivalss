@@ -10,8 +10,11 @@ test('foundation fan actions read fresh manager state in the same transaction as
   const action = source.slice(start, end);
   assert.match(action, /INVALID_FAN_ACTION/);
   assert.match(action, /db\.runTransaction\(async t =>/);
-  assert.match(action, /const \[freshAction, managerSnap\] = await Promise\.all/);
+  assert.match(action, /const \[freshAction, managerSnap, profileSnap\] = await Promise\.all/);
   assert.match(action, /t\.get\(ref\)/);
+  assert.match(action, /t\.get\(profileRef\)/);
+  assert.match(action, /getInfrastructureEffects\(profileSnap\.exists/);
+  assert.match(action, /addedFans/);
   assert.match(action, /t\.update\(ref, \{ fans:/);
   assert.match(action, /t\.create\(actionRef/);
   assert.doesNotMatch(action, /const snap = await ref\.get\(\)/);
