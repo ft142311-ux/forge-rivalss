@@ -31,7 +31,7 @@ test('youth academy mutations are authenticated, transactional and fenced agains
 test('scouting and recruitment validate academy capacity, preserve scout quality and are idempotent', () => {
   assert.ok(service.includes('getYouthAcademyCapacity(profile.academy)'));
   assert.ok(service.includes('getYouthScoutLevel(profile.academy)'));
-  assert.ok(service.includes('Math.min(20, scoutLevel * 1.25)'));
+  assert.ok(service.includes('getInfrastructureEffects(profile).scoutTalentBonus'));
   assert.ok(service.includes('scoutingRevision: nextRevision'));
   assert.ok(service.includes('YOUTH_ACADEMY_FULL'));
   assert.ok(service.includes('alreadyRecruited: true'));
