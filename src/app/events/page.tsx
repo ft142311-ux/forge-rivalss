@@ -5,30 +5,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, Clock3, Medal, Swords, Trophy } from 'lucide-react';
 import { useGameState } from '../lib/store';
 import { useUser } from '@/firebase';
+import { isLiveFixture, selectUpcomingClubFixtures } from '../lib/club-event-calendar';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-
-function toMillis(value: any): number {
-  if (value == null) return Number.NaN;
-  if (typeof value === 'number') return value;
-  if (value instanceof Date) return value.getTime();
-  if (typeof value?.toMillis === 'function') return value.toMillis();
-  if (typeof value === 'string') return new Date(value).getTime();
-  const seconds = value?.seconds ?? value?._seconds;
-  return typeof seconds === 'number' ? seconds * 1000 : Number.NaN;
-}
-
-function isFinished(match: any): boolean {
-  const status = String(match?.status || '').trim().toLowerCase();
-  return match?.isFinished === true || ['finished', 'completed', 'resolved', 'cancelled', 'canceled'].includes(status);
-}
-
-function isLive(match: any): boolean {
-  const status = String(match?.status || '').trim().toLowerCase();
-  return match?.isLive === true || ['live', 'in_progress', 'processing'].includes(status);
-}
 
 export default function EventsPage() {
   const { user, isUserLoading } = useUser();
@@ -62,7 +43,7 @@ export default function EventsPage() {
         const token = await user.getIdToken();
         const response = await fetch('/api/league/matches', {
           method: 'POST',
-          headers: { Authorization: \`Bearer \${token}\`, 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             leagueId: selectedLeagueId,
             level: Number(leagueLevel),
@@ -93,28 +74,14 @@ export default function EventsPage() {
     };
   }, [isLoaded, isUserLoading, user, selectedLeagueId, leagueLevel, groupId, effectiveSeason]);
 
-  const events = useMemo(() => {
-    const managerRank = Number(rank);
-    return fixtures
-      .filter((match: any) => {
-        if (!match || isFinished(match)) return false;
-        const directIdentity = Boolean(user?.uid && (match.homeId === user.uid || match.awayId === user.uid));
-        const sameLeagueSlot = match.leagueId === selectedLeagueId &&
-          Number(match.level) === Number(leagueLevel) &&
-          Number(match.groupId) === Number(groupId) &&
-          Number(match.season) === effectiveSeason &&
-          Number.isSafeInteger(managerRank) && managerRank > 0 &&
-          (Number(match.homeRank) === managerRank || Number(match.awayRank) === managerRank);
-        return directIdentity || sameLeagueSlot;
-      })
-      .map((match: any) => ({
-        ...match,
-        _time: toMillis(match.startTime ?? match.scheduledStartAt ?? match.scheduledAt ?? match.date),
-      }))
-      .filter((match: any) => Number.isFinite(match._time))
-      .sort((a: any, b: any) => a._time - b._time)
-      .slice(0, 20);
-  }, [fixtures, user?.uid, selectedLeagueId, leagueLevel, groupId, effectiveSeason, rank]);
+  const events = useMemo(() => selectUpcomingClubFixtures(fixtures, {
+    uid: user?.uid,
+    selectedLeagueId,
+    leagueLevel,
+    groupId,
+    season: effectiveSeason,
+    rank,
+  }), [fixtures, user?.uid, selectedLeagueId, leagueLevel, groupId, effectiveSeason, rank]);
 
   if (!isLoaded || isUserLoading) return <LoadingScreen />;
 
@@ -154,7 +121,7 @@ export default function EventsPage() {
                 <p className="font-bold mt-1">{next.homeName || next.homeClubName || (ru ? 'Хозяева' : 'Home')} <span className="text-primary">vs</span> {next.awayName || next.awayClubName || (ru ? 'Гости' : 'Away')}</p>
                 <p className="text-xs text-muted-foreground mt-2">{new Date(next._time).toLocaleString(ru ? 'ru-RU' : 'en-GB')}</p>
               </div>
-              <Badge variant={isLive(next) ? 'default' : 'secondary'}>{isLive(next) ? 'LIVE' : (ru ? 'ОЖИДАЕТСЯ' : 'UPCOMING')}</Badge>
+              <Badge variant={isLiveFixture(next) ? 'default' : 'secondary'}>{isLiveFixture(next) ? 'LIVE' : (ru ? 'ОЖИДАЕТСЯ' : 'UPCOMING')}</Badge>
             </div>
           </CardContent></Card>
         ) : (
@@ -172,7 +139,7 @@ export default function EventsPage() {
               <p className="text-xs font-bold truncate">{match.homeName || match.homeClubName || '—'} <span className="text-primary">vs</span> {match.awayName || match.awayClubName || '—'}</p>
               <p className="text-[10px] text-muted-foreground mt-1">{ru ? 'Тур' : 'Round'} {match.tour ?? '—'} · {new Date(match._time).toLocaleString(ru ? 'ru-RU' : 'en-GB')}</p>
             </div>
-            <Badge variant="outline">{isLive(match) ? 'LIVE' : (ru ? 'СКОРО' : 'SOON')}</Badge>
+            <Badge variant="outline">{isLiveFixture(match) ? 'LIVE' : (ru ? 'СКОРО' : 'SOON')}</Badge>
           </CardContent></Card>
         )) : !isLoading ? <p className="text-xs text-muted-foreground py-4 text-center">{ru ? 'Нет опубликованных предстоящих матчей.' : 'No upcoming fixtures have been published.'}</p> : null}
       </section>
