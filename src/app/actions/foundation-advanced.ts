@@ -10,7 +10,6 @@ import { readFoundationRoster } from '@/game/foundation/guards';
 import { applyFoundationDailyTrainingBonus } from '@/game/foundation/training';
 import { assertFoundationDailyEventRecord } from '@/game/foundation/daily-cycle-integrity';
 import { expectedAttendance } from '@/game/foundation/fans';
-import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { chooseGoldenPlayer, scoreGoldenPlayer } from '@/game/foundation/awards';
 import { setFoundationTrainingFocusAction as setFoundationTrainingFocusActionCanonical } from './foundation-management';
 
@@ -96,11 +95,9 @@ export async function foundationFanAction(idToken: string, action: 'free_entry' 
       if (!managerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = managerSnap.data() || {};
       const fans = { mood: 50, communitySize: 1000, attendanceLast3: [], attendance: 0, ...(data.fans || {}) } as any;
-      const fanGrowthMultiplier = getInfrastructureEffects(data).fanGrowthMultiplier;
-      const addedFans = action === 'fan_groups' ? Math.round(1000 * fanGrowthMultiplier) : 0;
       if (action === 'autograph') fans.mood = Math.min(100, Number(fans.mood) + 5);
       if (action === 'fan_groups') {
-        fans.communitySize = Math.max(0, Number(fans.communitySize) + addedFans);
+        fans.communitySize = Math.max(0, Number(fans.communitySize) + 1000);
         fans.mood = Math.min(100, Number(fans.mood) + 2);
       }
       if (action === 'free_entry') fans.mood = Math.min(100, Number(fans.mood) + 3);
@@ -113,11 +110,9 @@ export async function foundationFanAction(idToken: string, action: 'free_entry' 
         action,
         date: today,
         attendance,
-        addedFans,
-        fanGrowthMultiplier,
         createdAt: FieldValue.serverTimestamp(),
       });
-      return { fans, attendance, addedFans, fanGrowthMultiplier };
+      return { fans, attendance };
     });
     return { success: true, ...result };
   } catch (e) { return fail(e); }
