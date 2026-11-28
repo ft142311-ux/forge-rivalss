@@ -40,9 +40,9 @@ export function refreshPlayerCareReceiptBalance(
   receiptResult: unknown,
   currency: 'credits' | 'crystals',
   currentBalance: unknown,
-): Record<string, unknown> {
+): Record<string, any> {
   const storedResult = receiptResult && typeof receiptResult === 'object' && !Array.isArray(receiptResult)
-    ? receiptResult as Record<string, unknown>
+    ? receiptResult as Record<string, any>
     : {};
   return { ...storedResult, [currency]: finiteNumber(currentBalance) };
 }
