@@ -15,6 +15,7 @@ import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from
 import { getTournamentRegistrationCapacity, getTournamentRegistrationWindow, normalizeTournamentRegisteredIds } from '@/app/lib/tournament-registration-window';
 import { isTournamentStageFixtureCompatible } from '@/app/lib/tournament-stage-transition';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 
 
 const TOURNAMENTS = [
@@ -604,7 +605,7 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         if (!profileSnap.exists) return [];
         const profileData = profileSnap.data() || {};
         if (!isEligibleManagerProfile(team.id, profileData)) return [];
-        const attempt = tryCreateManagerXpAward(profileData, getManagerMatchXp('tournament', winnerId === team.id), 'tournament_match');
+        const attempt = tryCreateManagerXpAward(profileData, Math.round(getManagerMatchXp('tournament', winnerId === team.id) * getInfrastructureEffects(profileData).managerXpMultiplier), 'tournament_match');
         if (!attempt.award) {
           if (attempt.skippedReason) managerXpSkipped.push({ userId: team.id, reason: attempt.skippedReason });
           return [];
