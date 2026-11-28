@@ -54,8 +54,8 @@ test('infrastructure effect multipliers remain bounded for legacy high levels', 
   assert.equal(effects.constructionCostMultiplier, 0.8);
   assert.equal(effects.managerXpMultiplier, 1.2);
   assert.equal(effects.fanGrowthMultiplier, 1.25);
-  assert.equal(effects.seniorTrainingMultiplier, 1.3);
-  assert.equal(effects.youthTrainingMultiplier, 1.3);
+  assert.equal(effects.seniorTrainingMultiplier, 1.25);
+  assert.equal(effects.youthTrainingMultiplier, 1.25);
   assert.equal(effects.tacticalStrengthMultiplier, 1.1);
   assert.equal(effects.injuryRiskMultiplier, 0.5);
   assert.equal(effects.healingSpeedMultiplier, 1.5);
