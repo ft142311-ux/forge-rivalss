@@ -50,12 +50,12 @@ export default function StaffPage() {
   const used = Object.values(staffAny).filter(Boolean).length;
 
   const roleMeta: Record<FoundationStaffRole, any> = {
-    recruiter: { label: isRu ? 'Кадровик' : 'Recruiter', icon: UserPlus, color: 'text-primary', building: isRu ? 'Главный офис' : 'Head Office', required: null },
-    coach: { label: isRu ? 'Главный тренер' : 'Head Coach', icon: GraduationCap, color: 'text-blue-400', building: isRu ? 'Тренировочная база' : 'Bootcamp', required: 'bootcamp' },
-    analyst: { label: isRu ? 'Аналитик' : 'Analyst', icon: Microscope, color: 'text-red-400', building: isRu ? 'Главный офис' : 'Head Office', required: 'hq' },
-    scout: { label: isRu ? 'Скаут' : 'Scout', icon: TrendingUp, color: 'text-accent', building: isRu ? 'Академия' : 'Academy', required: 'academy' },
-    doctor: { label: isRu ? 'Спортивный врач' : 'Team Doctor', icon: Stethoscope, color: 'text-green-400', building: isRu ? 'Медцентр' : 'Medical', required: 'medical' },
-    financier: { label: isRu ? 'Финансовый директор' : 'Financier', icon: CircleDollarSign, color: 'text-yellow-400', building: isRu ? 'Главный офис' : 'Head Office', required: 'hq' },
+    recruiter: { label: isRu ? 'Кадровик' : 'Recruiter', icon: UserPlus, color: 'text-primary', building: isRu ? 'Главный офис' : 'Head Office', required: null, effect: isRu ? 'Открывает найм персонала' : 'Unlocks staff recruitment' },
+    coach: { label: isRu ? 'Главный тренер' : 'Head Coach', icon: GraduationCap, color: 'text-blue-400', building: isRu ? 'Тренировочная база' : 'Bootcamp', required: 'bootcamp', effect: isRu ? '+8% к тренировкам · +1% к силе матча' : '+8% training · +1% match strength' },
+    analyst: { label: isRu ? 'Аналитик' : 'Analyst', icon: Microscope, color: 'text-red-400', building: isRu ? 'Главный офис' : 'Head Office', required: 'hq', effect: isRu ? '+1,5% к силе матча · +5% к скаутингу' : '+1.5% match strength · +5% scouting' },
+    scout: { label: isRu ? 'Скаут' : 'Scout', icon: TrendingUp, color: 'text-accent', building: isRu ? 'Академия' : 'Academy', required: 'academy', effect: isRu ? '+10% к скаутингу · +8% к тренировкам юниоров' : '+10% scouting · +8% youth training' },
+    doctor: { label: isRu ? 'Спортивный врач' : 'Team Doctor', icon: Stethoscope, color: 'text-green-400', building: isRu ? 'Медцентр' : 'Medical', required: 'medical', effect: isRu ? '−12% риска травм · +10% скорости лечения' : '−12% injury risk · +10% recovery speed' },
+    financier: { label: isRu ? 'Финансовый директор' : 'Financier', icon: CircleDollarSign, color: 'text-yellow-400', building: isRu ? 'Главный офис' : 'Head Office', required: 'hq', effect: isRu ? '−5% стоимости строительства' : '−5% construction costs' },
   };
 
   const openHiring = async (role: FoundationStaffRole) => {
@@ -169,6 +169,7 @@ export default function StaffPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2"><h3 className="text-sm font-bold uppercase truncate">{member ? `${member.firstName} ${member.lastName}` : meta.label}</h3><Badge variant="outline" className={cn('text-[7px] py-0 border-white/10 uppercase', meta.color)}>{meta.label}</Badge></div>
                     {member ? <p className="text-[9px] text-muted-foreground uppercase tracking-widest mt-1">{isRu ? 'Возраст' : 'Age'}: {liveAge?.display} · {isRu ? 'Зарплата' : 'Salary'} €{Number(member.salary || 0).toLocaleString('ru-RU')}</p> : <p className="text-[9px] text-muted-foreground uppercase tracking-widest mt-1">{meta.required ? `${isRu ? 'Требуется' : 'Requires'}: ${meta.building}` : (isRu ? 'Нанять первым' : 'Hire first')}</p>}
+                    <p className="text-[8px] text-muted-foreground mt-1">{meta.effect}</p>
                   </div>
                   {!member && <Button size="sm" onClick={(e) => { e.stopPropagation(); void openHiring(role); }} disabled={busy || !!staffDataError}><UserPlus className="w-3 h-3 mr-1" />{isRu ? 'НАНЯТЬ' : 'HIRE'}</Button>}
                   {member && <Button size="sm" variant="destructive" className="shrink-0" disabled={busy} onClick={(e) => {

@@ -27,6 +27,7 @@ test('injury risk rises with fatigue and aggressive tactics and falls with condi
   assert.ok(exhaustedRisk > calculateMatchInjuryRisk(fresh, context));
   assert.ok(exhaustedRisk > calculateMatchInjuryRisk(conditioned, context));
   assert.ok(exhaustedRisk > calculateMatchInjuryRisk(exhausted, { ...context, injuryRiskMultiplier: 0.5 }));
+  assert.ok(calculateMatchInjuryRisk(exhausted, { ...context, injuryRiskMultiplier: 0.4 }) < calculateMatchInjuryRisk(exhausted, { ...context, injuryRiskMultiplier: 0.5 }));
 });
 
 test('injury generation is deterministic and medical laboratory shortens the same injury', () => {
@@ -55,6 +56,9 @@ test('injury generation is deterministic and medical laboratory shortens the sam
   const accelerated = resolveMatchInjury(player, { ...baseContext, matchId, healingSpeedMultiplier: 1.5 });
   assert.ok(accelerated);
   assert.ok(Date.parse(String(accelerated.injuredUntil)) < Date.parse(String(injury.injuredUntil)));
+  const doctorAccelerated = resolveMatchInjury(player, { ...baseContext, matchId, healingSpeedMultiplier: 1.6 });
+  assert.ok(doctorAccelerated);
+  assert.ok(Date.parse(String(doctorAccelerated.injuredUntil)) < Date.parse(String(accelerated.injuredUntil)));
   assert.equal(injury.isInjured, true);
   assert.ok(['minor', 'moderate', 'major'].includes(String(injury.injurySeverity)));
 });
@@ -84,6 +88,8 @@ test('a treatment shortens an active injury once and supports both rosters', () 
     injuredUntil: new Date(nowMs + 24 * 60 * 60 * 1000).toISOString(),
   };
   const result = applyPlayerInjuryTreatmentToRosters([], [player], player.id, nowMs, 1.5);
+  const doctorResult = applyPlayerInjuryTreatmentToRosters([], [player], player.id, nowMs, 1.6);
+  assert.equal(Date.parse(String(doctorResult.injuredUntil)), nowMs + Math.floor(24 * 60 * 60 * 1000 * (0.75 / 1.6)));
   assert.equal(result.healed, false);
   assert.equal(result.ownedPlayers.length, 0);
   assert.equal(result.youthAcademyPlayers[0].injuryTreatedAt, new Date(nowMs).toISOString());

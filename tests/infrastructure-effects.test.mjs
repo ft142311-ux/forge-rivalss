@@ -33,6 +33,40 @@ test('tactics hall and medical facilities produce match and recovery bonuses', (
   assert.equal(effects.healingSpeedMultiplier, 1.2);
 });
 
+test('hired staff bonuses feed training, match, scouting, medical and construction effects', () => {
+  const staff = {
+    coach: { id: 'coach-1', role: 'coach', salary: 1200 },
+    analyst: { id: 'analyst-1', role: 'analyst', salary: 1300 },
+    scout: { id: 'scout-1', role: 'scout', salary: 1100 },
+    doctor: { id: 'doctor-1', role: 'doctor', salary: 1400 },
+    financier: { id: 'financier-1', role: 'financier', salary: 1500 },
+  };
+  const effects = getInfrastructureEffects({ staff });
+  assert.equal(effects.constructionCostMultiplier, 0.95);
+  assert.equal(effects.seniorTrainingMultiplier, 1.08);
+  assert.equal(effects.youthTrainingMultiplier, 1.08);
+  assert.equal(effects.unofficialTrainingMultiplier, 1.08);
+  assert.equal(effects.tacticalStrengthMultiplier, 1.025);
+  assert.equal(effects.injuryRiskMultiplier, 0.88);
+  assert.equal(effects.healingSpeedMultiplier, 1.1);
+  assert.equal(effects.scoutTalentBonus, 1.5);
+});
+
+test('malformed staff payroll cannot silently grant infrastructure bonuses', () => {
+  assert.throws(
+    () => getInfrastructureEffects({ staff: { doctor: { id: 'doctor-1', role: 'doctor', salary: 0 } } }),
+    /FOUNDATION_STAFF_INVALID/,
+  );
+});
+
+test('staff management discloses the concrete bonus for every hired role', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../src/app/staff/page.tsx', import.meta.url), 'utf8');
+  for (const effect of ['+8% training', '+1.5% match strength', '+10% scouting', '−12% injury risk', '−5% construction costs']) {
+    assert.ok(page.includes(effect), `missing staff effect: ${effect}`);
+  }
+});
+
 test('press office and streaming center increase new fan group growth', () => {
   const effects = getInfrastructureEffects({ hq: { pressOfficeLevel: 2 }, academy: { streamingLevel: 4 } });
   assert.ok(Math.abs(effects.fanGrowthMultiplier - 1.04) < 1e-9);

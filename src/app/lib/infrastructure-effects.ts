@@ -3,6 +3,8 @@
  * Construction levels are read from the persisted club profile; callers must
  * never accept these values from client input.
  */
+import { staffBonuses } from '../../game/foundation/staff';
+
 export function readInfrastructureLevel(section: unknown, key: string): number {
   if (section === undefined || section === null) return 0;
   if (typeof section !== 'object' || Array.isArray(section)) {
@@ -47,6 +49,7 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
   const bootcamp = data.bootcamp ?? {};
   const academy = data.academy ?? {};
   const medical = data.medical ?? {};
+  const staff = staffBonuses(data.staff);
 
   const finance = readInfrastructureLevel(hq, 'financeLevel');
   const admin = readInfrastructureLevel(hq, 'adminLevel');
@@ -66,18 +69,18 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
 
   // Every bonus is deliberately bounded so high legacy levels cannot dominate the simulation.
   return {
-    constructionCostMultiplier: Math.max(0.80, 1 - capped(finance, 0.01, 0.20)),
+    constructionCostMultiplier: Math.max(0.75, (1 - capped(finance, 0.01, 0.20)) * (1 - staff.economy)),
     managerXpMultiplier: 1 + capped(admin, 0.01, 0.20),
     fanGrowthMultiplier: 1 + capped(pressOffice, 0.01, 0.25) + capped(streaming, 0.005, 0.15),
-    seniorTrainingMultiplier: 1 + capped(mainBootcamp, 0.02, 0.25),
-    youthTrainingMultiplier: 1 + capped(youthBootcamp, 0.03, 0.25),
-    unofficialTrainingMultiplier: 1 + capped(research, 0.025, 0.25) + capped(psychologist, 0.02, 0.20),
-    tacticalStrengthMultiplier: 1 + capped(tacticsHall, 0.005, 0.10),
+    seniorTrainingMultiplier: Math.min(1.35, 1 + capped(mainBootcamp, 0.02, 0.25) + staff.training),
+    youthTrainingMultiplier: Math.min(1.35, 1 + capped(youthBootcamp, 0.03, 0.25) + staff.youth),
+    unofficialTrainingMultiplier: Math.min(1.55, 1 + capped(research, 0.025, 0.25) + capped(psychologist, 0.02, 0.20) + staff.training),
+    tacticalStrengthMultiplier: Math.min(1.15, 1 + capped(tacticsHall, 0.005, 0.10) + staff.match),
     postMatchFatigueRecovery: capped(pool, 0.5, 10) + capped(massage, 1, 15) + capped(psychiatrist, 0.5, 10),
-    injuryRiskMultiplier: Math.max(0.50, 1 - capped(physiotherapy, 0.04, 0.50)),
-    healingSpeedMultiplier: 1 + capped(lab, 0.05, 0.50),
+    injuryRiskMultiplier: Math.max(0.35, (1 - capped(physiotherapy, 0.04, 0.50)) * (1 - staff.injury)),
+    healingSpeedMultiplier: Math.min(1.60, 1 + capped(lab, 0.05, 0.50) + staff.recovery),
     youthCapacity: 10 + readInfrastructureLevel(academy, 'youthBootcampLevel'),
-    scoutTalentBonus: capped(scouts, 1.25, 20),
+    scoutTalentBonus: Math.min(22, capped(scouts, 1.25, 20) + staff.scouting * 10),
   };
 }
 

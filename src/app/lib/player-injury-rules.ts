@@ -108,7 +108,7 @@ export function calculateMatchInjuryRisk(player: any, context: MatchInjuryContex
   const minutesFactor = 0.65 + (minutes / 120) * 0.55;
   const matchType = String(context.matchType || '').toLowerCase();
   const matchTypeFactor = ['friendly', 'trial', 'training'].includes(matchType) ? 0.65 : 1;
-  const infrastructureFactor = bounded(context.injuryRiskMultiplier, 1, 0.5, 1);
+  const infrastructureFactor = bounded(context.injuryRiskMultiplier, 1, 0.35, 1);
 
   const rawRisk = (
     0.004
@@ -145,7 +145,7 @@ export function resolveMatchInjury(player: any, context: MatchInjuryContext): Re
   const durationRoll = hash32(`${matchId}:${playerId}:injury-duration`) / UINT32_RANGE;
   const [minimumHours, maximumHours] = durationRange[severity];
   const baseDurationHours = minimumHours + durationRoll * (maximumHours - minimumHours);
-  const healingSpeed = bounded(context.healingSpeedMultiplier, 1, 1, 1.5);
+  const healingSpeed = bounded(context.healingSpeedMultiplier, 1, 1, 1.6);
   const nowMs = context.nowMs ?? Date.now();
   const durationMs = Math.max(6 * HOUR_MS, Math.round((baseDurationHours * HOUR_MS) / healingSpeed));
   const injuryTypes = ['muscle-strain', 'wrist-strain', 'back-strain', 'eye-strain'];
@@ -192,7 +192,7 @@ export function applyPlayerInjuryTreatmentToRosters(
 
   const untilMs = resolveInjuryTimestampMs(player.injuredUntil);
   const nowIso = new Date(nowMs).toISOString();
-  const healingSpeed = bounded(healingSpeedMultiplier, 1, 1, 1.5);
+  const healingSpeed = bounded(healingSpeedMultiplier, 1, 1, 1.6);
   const remainingMs = untilMs === null ? 0 : Math.max(0, untilMs - nowMs);
   const reducedRemainingMs = Math.floor(remainingMs * (0.75 / healingSpeed));
   const healed = untilMs === null || reducedRemainingMs <= 30 * 60 * 1000;
