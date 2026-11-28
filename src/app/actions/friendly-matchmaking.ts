@@ -14,6 +14,7 @@ import { assertCronSecret } from '@/lib/server-cron-auth';
 import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { getManagerMatchXp, isEligibleManagerProfile, tryCreateManagerXpAward } from '@/app/lib/manager-progression';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 
 const LOBBY_TTL_MS = 5 * 60 * 1000;
 const MATCH_DELAY_MS = 5 * 60 * 1000;
@@ -367,10 +368,10 @@ async function resolveFriendlyMatchDocument(matchId: string, collectionName: 'fr
     const competition = isAssociationMatch ? 'association' : 'friendly';
     const xpSource = isAssociationMatch ? 'association_match' : 'friendly_match';
     const homeXpAttempt = isEligibleManagerProfile(String(match.hostId), homeData)
-      ? tryCreateManagerXpAward(homeData, getManagerMatchXp(competition, report.winnerId === String(match.hostId)), xpSource)
+      ? tryCreateManagerXpAward(homeData, Math.round(getManagerMatchXp(competition, report.winnerId === String(match.hostId)) * getInfrastructureEffects(homeData).managerXpMultiplier), xpSource)
       : null;
     const awayXpAttempt = isEligibleManagerProfile(String(match.challengerId), awayData)
-      ? tryCreateManagerXpAward(awayData, getManagerMatchXp(competition, report.winnerId === String(match.challengerId)), xpSource)
+      ? tryCreateManagerXpAward(awayData, Math.round(getManagerMatchXp(competition, report.winnerId === String(match.challengerId)) * getInfrastructureEffects(awayData).managerXpMultiplier), xpSource)
       : null;
     const homeXpAward = homeXpAttempt?.award ?? null;
     const awayXpAward = awayXpAttempt?.award ?? null;
