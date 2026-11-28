@@ -8,6 +8,7 @@ import { readFoundationRoster } from '@/game/foundation/guards';
 import { resolveTrainingFinishTimeMs } from './player-training-guards';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
 import { assertStagingSeasonOneResetNotInProgress } from './staging-season-one-write-fence';
+import { getInfrastructureEffects } from './infrastructure-effects';
 import {
   getYouthAcademyCapacity,
   getYouthScoutLevel,
@@ -71,7 +72,7 @@ export async function scoutYouthCandidatesWithDb(
     const nextRevision = revision + 1;
     const candidates: Player[] = Array.from({ length: YOUTH_SCOUT_CANDIDATE_COUNT }, (_, index) => {
       const candidate = generateScoutedPlayer(index, scoutLevel, scanId + '_' + nextRevision + '_' + index, nowMs);
-      const bonus = Math.min(20, scoutLevel * 1.25);
+      const bonus = getInfrastructureEffects(profile).scoutTalentBonus;
       candidate.proTalents = Object.fromEntries(
         Object.entries(candidate.proTalents).map(([key, value]) => [key, Math.min(100, Math.round(Number(value) + bonus))]),
       ) as Player['proTalents'];
@@ -243,7 +244,10 @@ export async function completeDailyYouthTrainingWithDb(db: any, uid: string, pla
     const focus = player.dailyTrainingFocus;
     if (!isFoundationSkill(focus)) throw new Error('YOUTH_TRAINING_FOCUS_INVALID');
     const age = resolveYouthPlayerAge(player, nowMs);
-    const trained = applyTraining({ ...player, age }, focus, YOUTH_TRAINING_MINUTES);
+    const infrastructure = getInfrastructureEffects(profile);
+    const trainingMultiplier = isYouth ? infrastructure.youthTrainingMultiplier : infrastructure.seniorTrainingMultiplier;
+    const trainedMinutes = Math.round(YOUTH_TRAINING_MINUTES * trainingMultiplier);
+    const trained = applyTraining({ ...player, age }, focus, trainedMinutes);
     const gained = Math.max(0, trained.result.newValue - trained.result.oldValue);
     youth[index] = {
       ...trained.player,
@@ -253,6 +257,6 @@ export async function completeDailyYouthTrainingWithDb(db: any, uid: string, pla
       lastYouthTrainingAt: new Date(nowMs).toISOString(),
     };
     tx.update(profileRef, { youthAcademyPlayers: youth, updatedAt: FieldValue.serverTimestamp() });
-    return { success: true, focus, gained, statValue: trained.result.newValue };
+    return { success: true, focus, gained, statValue: trained.result.newValue, trainingMultiplier, trainedMinutes };
   });
 }
