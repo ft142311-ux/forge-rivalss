@@ -79,7 +79,7 @@ test('Foundation staff candidates are validated before being returned or hired',
 test('Foundation staff capacity and building gates use the shared strict integer parser', () => {
   assert.match(staff, /import \{ staffCapacity \} from '@\/game\/foundation\/staff'/);
   assert.match(staffRules, /readFoundationNonNegativeInteger\(\s*hq\?\.hrLevel,\s*'FOUNDATION_HR_LEVEL_INVALID'/);
-  assert.match(staff, /readFoundationNonNegativeInteger\(data\.bootcamp\?\.bootcampLevel, 'FOUNDATION_BUILDING_LEVEL_INVALID'\)/);
+  assert.match(staff, /readFoundationNonNegativeInteger\(data\?\.\[section\]\?\.\[field\], 'FOUNDATION_BUILDING_LEVEL_INVALID'\)/);
   assert.match(staff, /FOUNDATION_BUILDING_LEVEL_INVALID/);
 });
 
