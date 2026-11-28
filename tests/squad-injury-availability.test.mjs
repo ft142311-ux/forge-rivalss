@@ -13,6 +13,14 @@ test('squad roster exposes injury status and links managers to medical care', ()
   assert.ok(squad.includes('injuredRosterCount'));
 });
 
+test('roster hub exposes the medical center and counts injuries across both squads', () => {
+  const rosterHub = read('../src/app/roster/page.tsx');
+  assert.ok(rosterHub.includes("href: '/training/medical'"));
+  assert.ok(rosterHub.includes('injuredCount'));
+  assert.ok(rosterHub.includes('isPlayerInjuredAt'));
+  assert.ok(rosterHub.includes('youthAcademyPlayers'));
+});
+
 test('injured players cannot be assigned or swapped into active lineup slots', () => {
   assert.ok(squad.includes('managedSlotIsActive || !isPlayerInjuredAt'));
   assert.ok(squad.includes('activeSlots.includes(slotKey) && incomingToTarget && isPlayerInjuredAt'));

@@ -4,6 +4,7 @@ import {
   applyInfrastructureCostDiscount,
   getInfrastructureEffects,
 } from '../src/app/lib/infrastructure-effects.ts';
+import { calculateTeamStrength, createDeterministicBotSquad } from '../src/app/lib/match-simulation.ts';
 
 test('headquarters finance department discounts construction costs with a hard cap', () => {
   assert.equal(applyInfrastructureCostDiscount(100_000, { hq: { financeLevel: 1 } }), 99_000);
@@ -43,6 +44,7 @@ test('hired staff bonuses feed training, match, scouting, medical and constructi
   };
   const effects = getInfrastructureEffects({ staff });
   assert.equal(effects.constructionCostMultiplier, 0.95);
+  assert.equal(applyInfrastructureCostDiscount(100_000, { hq: { financeLevel: 1000 }, staff: { financier: staff.financier } }), 76_000);
   assert.equal(effects.seniorTrainingMultiplier, 1.08);
   assert.equal(effects.youthTrainingMultiplier, 1.08);
   assert.equal(effects.unofficialTrainingMultiplier, 1.08);
@@ -65,6 +67,19 @@ test('staff management discloses the concrete bonus for every hired role', async
   for (const effect of ['+8% training', '+1.5% match strength', '+10% scouting', '−12% injury risk', '−5% construction costs']) {
     assert.ok(page.includes(effect), `missing staff effect: ${effect}`);
   }
+});
+
+test('combined tactics hall and staff match bonuses reach the match model', () => {
+  const staff = {
+    coach: { id: 'coach-match', role: 'coach', salary: 1200 },
+    analyst: { id: 'analyst-match', role: 'analyst', salary: 1300 },
+  };
+  const effects = getInfrastructureEffects({ bootcamp: { tacticsHallLevel: 1000 }, staff });
+  assert.equal(effects.tacticalStrengthMultiplier, 1.125);
+  const players = createDeterministicBotSquad('staff-match-bonus', 50);
+  const baseline = calculateTeamStrength({ name: 'Beta', players, tacticsBonus: 0.10 }).strength;
+  const combined = calculateTeamStrength({ name: 'Beta', players, tacticsBonus: effects.tacticalStrengthMultiplier - 1 }).strength;
+  assert.ok(combined > baseline);
 });
 
 test('press office and streaming center increase new fan group growth', () => {
