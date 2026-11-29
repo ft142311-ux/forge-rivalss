@@ -106,6 +106,8 @@ test('friends page exposes received gifts and claims through the game store', ()
   const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
   assert.match(page, /receivedGifts/);
   assert.match(page, /claimGift\(gift\)/);
+  assert.match(store, /NO_ACTIVE_CONSTRUCTION/);
+  assert.match(store, /Подарок сохранён/);
   assert.match(page, /giftLootInventory/);
   assert.match(page, /giftHistory/);
   assert.match(page, /GIFT HISTORY|ИСТОРИЯ ПОДАРКОВ/);
