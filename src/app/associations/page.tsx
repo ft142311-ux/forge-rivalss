@@ -24,7 +24,7 @@ import { collection, query, doc } from 'firebase/firestore';
 import {
   createAssociationAction, requestAssociationMembershipAction, cancelAssociationRequestAction,
   processAssociationRequestAction, leaveAssociationAction, kickAssociationMemberAction,
-  setAssociationDeputyAction, disbandAssociationAction,
+  setAssociationDeputyAction, disbandAssociationAction, getAssociationRosterAction,
 } from '@/app/actions/associations';
 import {
   Dialog,
@@ -86,6 +86,9 @@ export default function AssociationPage() {
   const [tournamentHistory, setTournamentHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [associationRoster, setAssociationRoster] = useState<any[]>([]);
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterError, setRosterError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -118,6 +121,33 @@ export default function AssociationPage() {
     })();
     return () => { active = false; };
   }, [activeTab, user]);
+
+  useEffect(() => {
+    if (activeTab !== 'roster' || !user || !currentAssocId) return;
+    let active = true;
+    setRosterLoading(true);
+    setRosterError(null);
+    (async () => {
+      try {
+        const result = await getAssociationRosterAction(await user.getIdToken(true), currentAssocId);
+        if (!active) return;
+        if (!result.success) {
+          setAssociationRoster([]);
+          setRosterError(result.error || 'ASSOCIATION_ROSTER_UNAVAILABLE');
+        } else {
+          setAssociationRoster(result.roster || []);
+        }
+      } catch (error: any) {
+        if (active) {
+          setAssociationRoster([]);
+          setRosterError(error?.message || 'ASSOCIATION_ROSTER_UNAVAILABLE');
+        }
+      } finally {
+        if (active) setRosterLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [activeTab, currentAssocId, user]);
 
   const userRef = useMemoFirebase(() => {
     if (!db || !user) return null;
@@ -531,27 +561,29 @@ export default function AssociationPage() {
 
       case 'roster': {
         if (!myAssoc) return null;
-        const members = getDisplayMembers(myAssoc);
+        if (rosterLoading) return <div className="py-16 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-primary" /><p className="text-[9px] uppercase tracking-widest text-muted-foreground mt-3">{language === 'ru' ? 'Загружаем состав клубов...' : 'Loading club roster...'}</p></div>;
+        if (rosterError) return <div className="py-16 text-center space-y-2"><AlertTriangle className="w-8 h-8 mx-auto text-destructive" /><p className="text-xs font-bold uppercase">{language === 'ru' ? 'Не удалось загрузить состав' : 'Could not load roster'}</p><p className="text-[10px] text-muted-foreground">{rosterError}</p></div>;
         return (
           <div className="space-y-4 pb-6">
             <Card className="glass-card border-primary/20 bg-primary/5">
               <CardContent className="p-4 flex items-center justify-between">
-                <div><p className="text-[9px] uppercase tracking-widest text-muted-foreground">{language === 'ru' ? 'Клубов в ассоциации' : 'Clubs in association'}</p><p className="text-2xl font-black">{members.length}</p></div>
+                <div><p className="text-[9px] uppercase tracking-widest text-muted-foreground">{language === 'ru' ? 'Клубов в ассоциации' : 'Clubs in association'}</p><p className="text-2xl font-black">{associationRoster.length}</p></div>
                 <Users className="w-8 h-8 text-primary" />
               </CardContent>
             </Card>
             <div className="space-y-2">
-              {members.map((member, index) => (
-                <Card key={member.uid} className="glass-card border-white/5 bg-secondary/10">
+              {associationRoster.map((club: any, index: number) => (
+                <Card key={club.uid} className="glass-card border-white/5 bg-secondary/10">
                   <CardContent className="p-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-8 h-8 rounded-lg bg-background flex items-center justify-center text-[10px] font-black text-muted-foreground">{index + 1}</div>
-                      <div className="min-w-0"><p className="text-xs font-bold uppercase truncate">{member.name}</p><p className="text-[8px] text-muted-foreground">{member.uid === myAssoc.ownerId ? (language === 'ru' ? 'Основатель' : 'Founder') : member.uid === myAssoc.deputyId ? (language === 'ru' ? 'Заместитель' : 'Deputy') : (language === 'ru' ? 'Участник' : 'Member')}</p></div>
+                      <div className="min-w-0"><p className="text-xs font-bold uppercase truncate">{club.clubName}</p><p className="text-[8px] text-muted-foreground truncate">{club.managerName} · {club.role === 'owner' ? (language === 'ru' ? 'Основатель' : 'Founder') : club.role === 'deputy' ? (language === 'ru' ? 'Заместитель' : 'Deputy') : (language === 'ru' ? 'Участник' : 'Member')}</p></div>
                     </div>
-                    {member.uid === user?.uid && <Badge className="text-[7px]">{language === 'ru' ? 'ВЫ' : 'YOU'}</Badge>}
+                    <div className="flex flex-col items-end gap-1 shrink-0"><Badge variant="outline" className="text-[8px]">{club.licenseTier === 1 ? 'S-Tier' : club.licenseTier === 2 ? 'A-Tier' : club.licenseTier === 3 ? 'B-Tier' : 'Standard'}</Badge>{club.isVip && <Badge className="text-[7px] bg-yellow-500/15 text-yellow-400 border-yellow-500/30">VIP</Badge>}</div>
                   </CardContent>
                 </Card>
               ))}
+              {!associationRoster.length && <div className="py-12 text-center text-xs text-muted-foreground">{language === 'ru' ? 'Клубы пока не найдены' : 'No clubs found yet'}</div>}
             </div>
           </div>
         );
