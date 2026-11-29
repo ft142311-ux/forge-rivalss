@@ -19,40 +19,46 @@ test('offline connection guard is mounted globally outside the game loading stat
 });
 
 test('offline screen responds to browser connectivity changes and supports a verified retry', () => {
-  assert.match(guard, /window\\.addEventListener\\('offline', handleOffline'\\)/);
-  assert.match(guard, /window\\.addEventListener\\('online', handleOnline'\\)/);
-  assert.match(guard, /const handleOnline = \\(\\) => \\{[\\s\\S]*?void retry\\(\\)/);
-  assert.match(retryBlock(), /fetch\\('\\/\\?connection-check='/);
-  assert.match(retryBlock(), /method: 'HEAD'/);
-  assert.match(retryBlock(), /cache: 'no-store'/);
-  assert.match(retryBlock(), /setOffline\\(!response\\.ok\\)/);
-  assert.match(retryBlock(), /return response\\.ok/);
-  assert.match(retryBlock(), /finally \\{\\s*if \\(sequence === checkSequenceRef\\.current\\) setChecking\\(false\\);\\s*\\}/);
+  assert.ok(guard.includes("window.addEventListener('offline', handleOffline)"));
+  assert.ok(guard.includes("window.addEventListener('online', handleOnline)"));
+  assert.ok(guard.includes('const handleOnline = () => {'));
+  assert.ok(guard.includes('void retry()'));
+
+  const retry = retryBlock();
+  assert.ok(retry.includes("fetch('/?connection-check=' + Date.now(),"));
+  assert.ok(retry.includes("method: 'HEAD'"));
+  assert.ok(retry.includes("cache: 'no-store'"));
+  assert.ok(retry.includes('if (sequence !== checkSequenceRef.current) return false;'));
+  assert.ok(retry.includes('setOffline(!response.ok);'));
+  assert.ok(retry.includes('return response.ok;'));
+  assert.ok(retry.includes('if (sequence === checkSequenceRef.current) setChecking(false);'));
 });
 
 test('offline events invalidate stale successful probes before they can hide the error screen', () => {
-  const block = retryBlock();
-  const staleResponseGuard = block.indexOf('if (sequence !== checkSequenceRef.current) return false;');
-  const updateOfflineState = block.indexOf('setOffline(!response.ok)');
+  const retry = retryBlock();
+  const staleResponseGuard = retry.indexOf('if (sequence !== checkSequenceRef.current) return false;');
+  const updateOfflineState = retry.indexOf('setOffline(!response.ok);');
   assert.ok(staleResponseGuard >= 0, 'retry must reject stale responses');
   assert.ok(updateOfflineState > staleResponseGuard, 'stale response guard must run before state updates');
-  const offlineHandlerStart = guard.indexOf('const handleOffline');
-  const offlineHandlerEnd = guard.indexOf("window.addEventListener('offline'", offlineHandlerStart);
+
+  const offlineHandlerStart = guard.indexOf('const handleOffline = () => {');
+  const offlineHandlerEnd = guard.indexOf("window.addEventListener('offline', handleOffline)", offlineHandlerStart);
   const offlineHandler = guard.slice(offlineHandlerStart, offlineHandlerEnd);
-  assert.match(offlineHandler, /checkSequenceRef\\.current \\+= 1/);
-  assert.match(offlineHandler, /setOffline\\(true\\)/);
+  assert.ok(offlineHandler.includes('checkSequenceRef.current += 1;'));
+  assert.ok(offlineHandler.includes('setOffline(true);'));
 });
 
 test('offline screen explains that server progress is preserved and offers accessible feedback', () => {
-  assert.match(guard, /Ваш игровой прогресс на сервере не сбрасывается/);
-  assert.match(guard, /role="alert"/);
-  assert.match(guard, /aria-live="assertive"/);
-  assert.match(guard, /ПОВТОРИТЬ ПОДКЛЮЧЕНИЕ/);
+  assert.ok(guard.includes('Ваш игровой прогресс на сервере не сбрасывается'));
+  assert.ok(guard.includes('role="alert"'));
+  assert.ok(guard.includes('aria-live="assertive"'));
+  assert.ok(guard.includes('ПОВТОРИТЬ ПОДКЛЮЧЕНИЕ'));
 });
 
 test('offline guard starts in a hydration-safe state and cleans up listeners', () => {
-  assert.match(guard, /const \\[offline, setOffline\\] = useState\\(false\\)/);
-  assert.match(guard, /window\\.removeEventListener\\('offline', handleOffline'\\)/);
-  assert.match(guard, /window\\.removeEventListener\\('online', handleOnline'\\)/);
-  assert.doesNotMatch(guard, /window\\.location\\.reload|router\\.refresh\\(/);
+  assert.ok(guard.includes('const [offline, setOffline] = useState(false)'));
+  assert.ok(guard.includes("window.removeEventListener('offline', handleOffline)"));
+  assert.ok(guard.includes("window.removeEventListener('online', handleOnline)"));
+  assert.equal(guard.includes('window.location.reload'), false);
+  assert.equal(guard.includes('router.refresh('), false);
 });

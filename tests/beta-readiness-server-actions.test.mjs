@@ -24,50 +24,52 @@ function blockBetween(source, start, end) {
 
 test('trial match creation is server-authoritative and the client no longer queries all managers', () => {
   const clientTrial = blockBetween(store, 'const runTrialMatch = useCallback', '// Keep world-sync callbacks');
-  assert.match(clientTrial, /createTrialMatchAction\\(idToken, requestId\\)/);
-  assert.match(clientTrial, /pendingTrialMatchRequestRef\\.current\\?\\.uid === user\\.uid/);
-  assert.match(clientTrial, /pendingTrialMatchRequestRef\\.current = \\{ uid: user\\.uid, requestId \\}/);
-  assert.doesNotMatch(clientTrial, /getDocs\\(|setDoc\\(|collection\\(db, 'players_v14'\\)/);
-  assert.match(trialAction, /export async function createTrialMatchAction/);
-  assert.match(trialAction, /tx\\.create\\(matchRef/);
-  assert.match(trialAction, /requireServerActor\\(idToken\\)/);
+  assert.ok(clientTrial.includes('createTrialMatchAction(idToken, requestId)'));
+  assert.ok(clientTrial.includes('pendingTrialMatchRequestRef.current?.uid === user.uid'));
+  assert.ok(clientTrial.includes('pendingTrialMatchRequestRef.current = { uid: user.uid, requestId }'));
+  assert.equal(clientTrial.includes('getDocs('), false);
+  assert.equal(clientTrial.includes('setDoc('), false);
+  assert.equal(clientTrial.includes("collection(db, 'players_v14')"), false);
+  assert.ok(trialAction.includes('export async function createTrialMatchAction'));
+  assert.ok(trialAction.includes('tx.create(matchRef'));
+  assert.ok(trialAction.includes('requireServerActor(idToken)'));
 });
 
 test('PRO and youth market mutations are routed through authenticated server actions', () => {
-  assert.match(proPage, /placeProMarketBidAction/);
-  assert.match(proPage, /ensureProMarketDailyDropAction/);
-  assert.doesNotMatch(proPage, /setDoc\\(doc\\(db, 'market_v7'/);
-  assert.match(youthTransferPage, /placeYouthMarketBidAction/);
-  assert.doesNotMatch(youthTransferPage, /updateDoc\\(doc\\(db, 'market_v7'/);
-  assert.match(youthSquadPage, /listYouthPlayerOnMarketAction/);
-  assert.doesNotMatch(youthSquadPage, /setDoc\\(doc\\(db, 'market_v7'/);
+  assert.ok(proPage.includes('placeProMarketBidAction'));
+  assert.ok(proPage.includes('ensureProMarketDailyDropAction'));
+  assert.equal(proPage.includes("setDoc(doc(db, 'market_v7'"), false);
+  assert.ok(youthTransferPage.includes('placeYouthMarketBidAction'));
+  assert.equal(youthTransferPage.includes("updateDoc(doc(db, 'market_v7'"), false);
+  assert.ok(youthSquadPage.includes('listYouthPlayerOnMarketAction'));
+  assert.equal(youthSquadPage.includes("setDoc(doc(db, 'market_v7'"), false);
 });
 
 test('special market server actions validate market type, authoritative balance and existing escrow', () => {
-  assert.match(auctionBid, /lot\\.isPro === true && lot\\.currency === 'crystals'/);
-  assert.match(auctionBid, /lot\\.isYouth === true/);
-  assert.match(auctionBid, /bidder\\[currency\\]/);
-  assert.match(auctionBid, /SPECIAL_AUCTION_BID_ESCROW/);
-  assert.match(auctionBid, /SPECIAL_AUCTION_OUTBID_REFUND/);
-  assert.match(specialMarketAction, /placeSpecialMarketBidWithDb/);
-  assert.match(auctionBid, /resolvePreviousAuctionBidEscrow\\(/);
-  assert.match(specialMarketAction, /requireServerActor\\(idToken\\)/);
-  assert.match(auctionPolicy, /AUCTION_ESCROW_CURRENCY_MISMATCH/);
-  assert.match(auctionPolicy, /AUCTION_ESCROW_AMOUNT_MISMATCH/);
-  assert.match(auctionPolicy, /AUCTION_ESCROW_BIDDER_UNAVAILABLE/);
+  assert.ok(auctionBid.includes("lot.isPro === true && lot.currency === 'crystals'"));
+  assert.ok(auctionBid.includes('lot.isYouth === true'));
+  assert.ok(auctionBid.includes('bidder[currency]'));
+  assert.ok(auctionBid.includes('SPECIAL_AUCTION_BID_ESCROW'));
+  assert.ok(auctionBid.includes('SPECIAL_AUCTION_OUTBID_REFUND'));
+  assert.ok(specialMarketAction.includes('placeSpecialMarketBidWithDb'));
+  assert.ok(auctionBid.includes('resolvePreviousAuctionBidEscrow('));
+  assert.ok(specialMarketAction.includes('requireServerActor(idToken)'));
+  assert.ok(auctionPolicy.includes('AUCTION_ESCROW_CURRENCY_MISMATCH'));
+  assert.ok(auctionPolicy.includes('AUCTION_ESCROW_AMOUNT_MISMATCH'));
+  assert.ok(auctionPolicy.includes('AUCTION_ESCROW_BIDDER_UNAVAILABLE'));
 });
 
 test('auction settlement supports system PRO lots and youth player arrays', () => {
-  assert.match(settlement, /isSystemAuctionSeller\\(sellerId, lot\\.isSystem\\)/);
-  assert.match(settlement, /resolveAuctionCurrency\\(lot\\.currency\\)/);
-  assert.match(settlement, /lot\\.isYouth === true \\? 'youthAcademyPlayers' : 'ownedPlayers'/);
-  assert.match(settlement, /hasValidEscrow/);
-  assert.match(settlement, /SPECIAL_AUCTION_SETTLEMENT_REFUND/);
+  assert.ok(settlement.includes('isSystemAuctionSeller(sellerId, lot.isSystem)'));
+  assert.ok(settlement.includes('resolveAuctionCurrency(lot.currency)'));
+  assert.ok(settlement.includes("lot.isYouth === true ? 'youthAcademyPlayers' : 'ownedPlayers'"));
+  assert.ok(settlement.includes('hasValidEscrow'));
+  assert.ok(settlement.includes('SPECIAL_AUCTION_SETTLEMENT_REFUND'));
 });
 
 test('legacy tournament routes redirect to the canonical daily tournament catalog', () => {
   for (const route of ['iron-kettle', 'iron-brick', 'iron-globe']) {
     const source = read('../src/app/tournaments/' + route + '/page.tsx');
-    assert.match(source, /redirect\\('\\/tournaments\\/open'\\)/);
+    assert.ok(source.includes("redirect('/tournaments/open')"));
   }
 });
