@@ -144,7 +144,20 @@ export default function Home() {
     const tour = Number(m.tour);
     return mine && Number.isFinite(tour) && tour >= 1 && tour <= 14;
   });
-  const regularSeasonFinished = myCurrentSeasonMatches.length > 0 && myCurrentSeasonMatches.every((m: any) => m.isFinished === true);
+  const playedSeasonMatches = myCurrentSeasonMatches.filter((match: any) => isMatchReportFinished(match));
+  const seasonRecord = playedSeasonMatches.reduce((record, match: any) => {
+    const isHome = Number(match.homeRank) === Number(rank);
+    const ownScore = Number(isHome ? (match.scoreA ?? match.homeScore) : (match.scoreB ?? match.awayScore));
+    const opponentScore = Number(isHome ? (match.scoreB ?? match.awayScore) : (match.scoreA ?? match.homeScore));
+    if (!Number.isFinite(ownScore) || !Number.isFinite(opponentScore)) return record;
+    if (ownScore > opponentScore) record.wins += 1;
+    else if (ownScore < opponentScore) record.losses += 1;
+    else record.draws += 1;
+    return record;
+  }, { wins: 0, draws: 0, losses: 0 });
+  const remainingSeasonMatches = Math.max(0, 14 - playedSeasonMatches.length);
+  const seasonProgress = Math.min(100, Math.round((playedSeasonMatches.length / 14) * 100));
+  const regularSeasonFinished = myCurrentSeasonMatches.length > 0 && myCurrentSeasonMatches.every((m: any) => isMatchReportFinished(m));
   const configPhase = String((seasonConfig as any)?.phase || '').toUpperCase();
   const offseasonPhases = ['FINALIZING','GENERATING_NEXT','OFFSEASON','PREPARING_NEXT_SEASON','PREPARATION','WORLD_BUILDING'];
   const seasonTransitionPending = Boolean(seasonConfig) && (
@@ -245,6 +258,38 @@ export default function Home() {
               <span className="text-xl">▶</span>{showOffseason ? (language === 'ru' ? 'ПОДГОТОВИТЬ КОМАНДУ' : 'PREPARE TEAM') : (language === 'ru' ? 'ПЕРЕЙТИ К МАТЧАМ' : 'GO TO MATCHES')}
             </a>
           </div>
+        </section>
+
+        <section className="rounded-2xl border border-white/10 bg-[#0b1725]/95 p-4 shadow-lg">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">{language === 'ru' ? 'СЕЗОН 1 · ЧЕМПИОНАТ' : 'SEASON 1 · LEAGUE'}</p>
+              <h2 className="mt-1 text-sm font-black uppercase text-white">{language === 'ru' ? 'Путь к чемпионству' : 'Road to the title'}</h2>
+            </div>
+            <span className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-2.5 py-1.5 text-xs font-black tabular-nums text-cyan-100">{playedSeasonMatches.length}/14</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-black/40">
+            <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-teal-300 transition-all duration-500" style={{ width: `${seasonProgress}%` }} />
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[9px] font-bold uppercase tracking-wide text-slate-400">
+            <span>{language === 'ru' ? 'Сыграно матчей' : 'Matches played'}</span>
+            <span>{language === 'ru' ? `Осталось: ${remainingSeasonMatches}` : `Remaining: ${remainingSeasonMatches}`}</span>
+          </div>
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-emerald-400/15 bg-emerald-400/5 p-3 text-center">
+              <p className="text-xl font-black tabular-nums text-emerald-300">{seasonRecord.wins}</p>
+              <p className="mt-1 text-[8px] font-black uppercase tracking-widest text-emerald-100/70">{language === 'ru' ? 'Победы' : 'Wins'}</p>
+            </div>
+            <div className="rounded-xl border border-slate-400/15 bg-slate-400/5 p-3 text-center">
+              <p className="text-xl font-black tabular-nums text-slate-200">{seasonRecord.draws}</p>
+              <p className="mt-1 text-[8px] font-black uppercase tracking-widest text-slate-300/70">{language === 'ru' ? 'Ничьи' : 'Draws'}</p>
+            </div>
+            <div className="rounded-xl border border-rose-400/15 bg-rose-400/5 p-3 text-center">
+              <p className="text-xl font-black tabular-nums text-rose-300">{seasonRecord.losses}</p>
+              <p className="mt-1 text-[8px] font-black uppercase tracking-widest text-rose-100/70">{language === 'ru' ? 'Поражения' : 'Losses'}</p>
+            </div>
+          </div>
+          <p className="mt-3 text-[9px] leading-relaxed text-slate-500">{language === 'ru' ? 'Статистика учитывает только завершённые матчи текущего чемпионата. Кубковые и товарищеские игры не влияют на показатели.' : 'Only completed fixtures from the current league season count. Cup and friendly matches are excluded.'}</p>
         </section>
 
         <section className="grid grid-cols-2 gap-3">
