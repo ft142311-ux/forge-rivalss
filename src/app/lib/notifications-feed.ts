@@ -9,6 +9,7 @@ export type ClubNotification = {
 
 function timestamp(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : 0;
   if (typeof value === 'string') {
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : 0;
@@ -19,6 +20,12 @@ function timestamp(value: unknown): number {
       try {
         const parsed = Number((candidate.toMillis as () => unknown)());
         return Number.isFinite(parsed) ? parsed : 0;
+      } catch { return 0; }
+    }
+    if (typeof candidate.toDate === 'function') {
+      try {
+        const date = (candidate.toDate as () => unknown)();
+        if (date instanceof Date && Number.isFinite(date.getTime())) return date.getTime();
       } catch { return 0; }
     }
     const seconds = Number(candidate.seconds ?? candidate._seconds);
@@ -88,10 +95,10 @@ export function buildClubNotifications(input: {
 
   if (input.nextMatch && typeof input.nextMatch === 'object') {
     const match = input.nextMatch as Record<string, any>;
-    const matchAt = timestamp(match.startTime ?? match.scheduledAt ?? match.date);
+    const matchAt = timestamp(match.startTime ?? match.scheduledStartAt ?? match.scheduledAt ?? match.date ?? match.matchDate);
     if (matchAt > now) {
       const id = String(match.id ?? match.matchId ?? matchAt);
-      const opponent = String(match.opponentName || match.awayName || match.homeName || 'Следующий соперник');
+      const opponent = String(match.opponentName || match.opponent || match.awayName || match.homeName || 'Следующий соперник');
       items.push({
         id: `next-match:${id}`,
         kind: 'next_match',
