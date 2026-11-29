@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useGameState } from '../lib/store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -109,9 +109,14 @@ export default function ShopPage() {
   const [activeTab, setActiveTab] = useState<ShopTab>('menu');
   const [newName, setNewName] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [entitlementNow, setEntitlementNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = window.setInterval(() => setEntitlementNow(Date.now()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
   const { toast } = useToast();
   const { user } = useUser();
-  const vipEntitlements = resolveClubEntitlements({ activeLicenseTier, isPremium, premiumUntil });
+  const vipEntitlements = resolveClubEntitlements({ activeLicenseTier, isPremium, premiumUntil }, entitlementNow);
   const isPremiumActive = vipEntitlements.isVip;
   const vipExpiryLabel = vipEntitlements.vipUntil
     ? new Date(vipEntitlements.vipUntil).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
