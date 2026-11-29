@@ -49,7 +49,7 @@ test('server catalog queries today's registrations and all active lifecycle stat
   const end = source.indexOf('export async function getTournamentDetailsAction', start);
   const action = source.slice(start, end);
 
-  assert.match(action, /where\('date', '==', date\)/);
-  assert.match(action, /where\('status', 'in', \['initializing', 'groups', 'active'\]\)/);
-  assert.match(action, /mergeTournamentCatalogEntries\(/);
+  assert.ok(action.includes("where('date', '==', date)"));
+  assert.ok(action.includes("where('status', 'in', ['initializing', 'groups', 'active'])"));
+  assert.ok(action.includes('mergeTournamentCatalogEntries('));
 });
