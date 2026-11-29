@@ -213,7 +213,7 @@ test('tournament scheduler rejects failed HTTP and unsuccessful route responses'
   }), /TOURNAMENT_SWEEP_HTTP_503/);
   await assert.rejects(scheduler.invokeTournamentSweep({
     seasonOrchestratorUrl: url, secret,
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ success: false }) }),
+    fetchImpl: async () => ({ ok: true, status: 207, json: async () => ({ success: false, pyramidCup: { generated: false } }) }),
   }), /TOURNAMENT_SWEEP_UNSUCCESSFUL/);
 });
 
