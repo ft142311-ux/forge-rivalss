@@ -141,7 +141,7 @@ export default function ShopPage() {
       insufficient: "Insufficient resources",
       tabs: {
         diamonds: { label: "Buy Diamonds", desc: "Purchase premium operational currency", icon: Gem, color: "text-blue-400" },
-        premium: { label: "Elite Status", desc: "Monthly elite club privileges", icon: Crown, color: "text-yellow-500" },
+        premium: { label: "VIP Status", desc: "30-day VIP privileges", icon: Crown, color: "text-yellow-500" },
         licenses: { label: "Licenses", desc: "Command tier progressions and rights", icon: ScrollText, color: "text-red-400" },
         create_player: { label: "Create Player", desc: "Generate a custom high-tier elite hero", icon: UserPlus, color: "text-primary" },
         exchange: { label: "Exchange 💎 to €", desc: "Convert crystals to operational funds", icon: ArrowRightLeft, color: "text-yellow-400" },
@@ -149,7 +149,7 @@ export default function ShopPage() {
         change_country: { label: "Change Country", desc: "Relocate your club's operational sector", icon: Flag, color: "text-orange-400" }
       },
       premiumInfo: {
-        title: "ELITE OPERATIONS ACCESS",
+        title: "VIP MEMBERSHIP",
         cost: "5,000 Diamonds",
         duration: "30 Days",
         benefits: [
@@ -162,7 +162,7 @@ export default function ShopPage() {
         ],
         active: "ELITE STATUS ACTIVE",
         expires: "Expires on",
-        buy: "ACTIVATE ELITE PROTOCOL"
+        buy: "ACTIVATE VIP FOR 30 DAYS"
       },
       licenseInfo: {
         current: "Current Clearance",
@@ -209,7 +209,7 @@ export default function ShopPage() {
               { icon: Zap, label: "4x manager XP", desc: "Four times the manager experience from matches" },
               { icon: TrendingUp, label: "Market", desc: "Bid ceiling: 300% of base market price" },
               { icon: ShieldCheck, label: "Access", desc: "All B-Tier and A-Tier permissions" },
-              { icon: Coins, label: "Finance", desc: "+100% Sponsor Bonus (Total 200%)" }
+              { icon: Crown, label: "S-Tier", desc: "Highest permanent license tier" }
             ] 
           }
         ]
@@ -225,7 +225,7 @@ export default function ShopPage() {
       insufficient: "Недостаточно ресурсов",
       tabs: {
         diamonds: { label: "Купить алмазы", desc: "Приобрести премиальную валюту", icon: Gem, color: "text-blue-400" },
-        premium: { label: "Элитный Статус", desc: "Ежемесячные привилегии элитного клуба", icon: Crown, color: "text-yellow-500" },
+        premium: { label: "VIP-статус", desc: "Привилегии VIP на 30 дней", icon: Crown, color: "text-yellow-500" },
         licenses: { label: "Лицензии", desc: "Уровни допуска и полномочий", icon: ScrollText, color: "text-red-400" },
         create_player: { label: "Создать игрока", desc: "Генерация элитного героя высокого уровня", icon: UserPlus, color: "text-primary" },
         exchange: { label: "Обмен Алмазы на €", desc: "Конвертация кристаллов в бюджет клуба", icon: ArrowRightLeft, color: "text-yellow-400" },
@@ -233,7 +233,7 @@ export default function ShopPage() {
         change_country: { label: "Сменить страну", desc: "Изменить регион базирования клуба", icon: Flag, color: "text-orange-400" }
       },
       premiumInfo: {
-        title: "ЭЛИТНЫЙ ДОСТУП",
+        title: "VIP-СТАТУС",
         cost: "5,000 Алмазов",
         duration: "30 Дней",
         benefits: [
@@ -246,7 +246,7 @@ export default function ShopPage() {
         ],
         active: "ЭЛИТНЫЙ СТАТУС АКТИВИРОВАН",
         expires: "Истекает",
-        buy: "АКТИВИРОВАТЬ ЭЛИТНЫЙ СТАТУС"
+        buy: "АКТИВИРОВАТЬ VIP НА 30 ДНЕЙ"
       },
       licenseInfo: {
         current: "Ваш уровень допуска",
