@@ -91,6 +91,23 @@ function clearPendingPlayerCreationOperationId(userId: string, fingerprint: stri
   window.localStorage.removeItem(`${PLAYER_CREATION_OPERATION_PREFIX}:${userId}:${fingerprint}`);
 }
 
+const ENTITLEMENT_OPERATION_PREFIX = 'forge-rivals:shop-operation:entitlement';
+
+function getPendingEntitlementOperationId(userId: string, operation: 'premium' | 'license', tier?: number): string {
+  const key = `${ENTITLEMENT_OPERATION_PREFIX}:${userId}:${operation}${tier === undefined ? '' : `:${tier}`}`;
+  const existing = window.localStorage.getItem(key);
+  if (existing) return existing;
+  const operationId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID().replace(/-/g, '')
+    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  window.localStorage.setItem(key, operationId);
+  return operationId;
+}
+
+function clearPendingEntitlementOperationId(userId: string, operation: 'premium' | 'license', tier?: number): void {
+  window.localStorage.removeItem(`${ENTITLEMENT_OPERATION_PREFIX}:${userId}:${operation}${tier === undefined ? '' : `:${tier}`}`);
+}
+
 type ShopTab = 
   | 'menu'
   | 'diamonds' 
@@ -326,8 +343,10 @@ export default function ShopPage() {
   const handleBuyPremium = async () => {
     try {
       setIsProcessing(true);
-      const res = await purchasePremiumShopAction(await getToken(), crypto.randomUUID());
+      const operationId = getPendingEntitlementOperationId(user?.uid || 'unknown', 'premium');
+      const res = await purchasePremiumShopAction(await getToken(), operationId);
       if ('error' in res) throw new Error(res.error || 'PREMIUM_PURCHASE_FAILED');
+      clearPendingEntitlementOperationId(user?.uid || 'unknown', 'premium');
       toast({ title: language === 'ru' ? 'Элитный статус активирован на 30 дней!' : 'Elite status activated for 30 days!' });
       setActiveTab('menu');
     } catch (e: any) {
@@ -396,8 +415,10 @@ export default function ShopPage() {
   const handleBuyLicense = async (tier: number) => {
     try {
       setIsProcessing(true);
-      const res = await purchaseLicenseAction(await getToken(), tier, crypto.randomUUID());
+      const operationId = getPendingEntitlementOperationId(user?.uid || 'unknown', 'license', tier);
+      const res = await purchaseLicenseAction(await getToken(), tier, operationId);
       if ('error' in res) throw new Error(res.error || 'LICENSE_PURCHASE_FAILED');
+      clearPendingEntitlementOperationId(user?.uid || 'unknown', 'license', tier);
       toast({ title: language === 'ru' ? 'Уровень допуска повышен!' : 'License tier upgraded!' });
       setActiveTab('menu');
     } catch (e: any) {
