@@ -8,6 +8,7 @@ import { readFoundationRoster } from '@/game/foundation/guards';
 import { applyFoundationDailyTrainingBonus, readFoundationDailyTrainingBonus, trainingCap } from '@/game/foundation/training';
 import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
 import { getConstructionFinishMillis } from '@/app/lib/infrastructure-construction';
+import { createFriendGiftId } from '@/app/lib/social-gift-id';
 
 /** Accepts a pending request as its recipient and creates the notification atomically. */
 export async function acceptFriendRequestAction(idToken: string, requestId: string, language: 'ru' | 'en') {
@@ -107,7 +108,7 @@ export async function generateDailyFriendGiftAction(idToken: string, language: '
 
       const template = DAILY_GIFT_POOL[Math.floor(Math.random() * DAILY_GIFT_POOL.length)];
       const gift = {
-        id: 'g_' + Date.now() + '_' + Math.floor(Math.random() * 1_000_000),
+        id: createFriendGiftId(),
         type: template.type,
         value: template.value,
         label: language === 'ru' ? template.ru : template.en,
