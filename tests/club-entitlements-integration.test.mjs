@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('match XP, daily reward, association permissions and roster creation use shared entitlements', () => {
+  assert.match(source('../src/app/actions/universal-match-resolver.ts'), /resolveClubEntitlements\(homeData\)\.managerXpMultiplier/);
+  assert.match(source('../src/app/actions/trial-match-resolver.ts'), /resolveClubEntitlements\(currentProfile\)\.managerXpMultiplier/);
+  assert.match(source('../src/app/actions/economy.ts'), /entitlements\.licenseTier === 1/);
+  assert.match(source('../src/app/actions/economy.ts'), /getPremiumDailyCrystalBonus\(entitlements\.isVip\)/);
+  assert.match(source('../src/app/actions/associations.ts'), /resolveClubEntitlements\(profile\)\.canJoinAssociation/);
+  assert.match(source('../src/app/actions/associations.ts'), /resolveClubEntitlements\(profile\)\.canCreateAssociation/);
+  assert.match(source('../src/app/actions/shop.ts'), /owned\.length >= resolveClubEntitlements\(data\)\.squadLimit/);
+});
+
+test('both auction transaction paths cap bids using the bidder entitlement', () => {
+  const auction = source('../src/app/lib/auction-bid.ts');
+  assert.equal((auction.match(/resolveClubEntitlements\(/g) || []).length, 2);
+  assert.match(auction, /Math\.min\(resolveAuctionMaxBid\(lot\.maxBid, entitlementMaxBid\), entitlementMaxBid\)/);
+});
+
+test('VIP shop copy does not promise unsupported sponsor multipliers or unlimited bidding', () => {
+  const shop = source('../src/app/shop/page.tsx');
+  assert.doesNotMatch(shop, /Sponsor Bonus|Бонус Спонсоров|Безлимитные торги|Unlimited bidding logic/);
+  assert.match(shop, /5x manager XP/);
+  assert.match(shop, /VIP-статус профиля/);
+});
