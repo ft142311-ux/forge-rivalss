@@ -13,6 +13,9 @@ test('offline connection guard is mounted globally outside the game loading stat
 test('offline screen responds to browser connectivity changes and supports a real retry', () => {
   assert.match(guard, /window\.addEventListener\('offline', handleOffline\)/);
   assert.match(guard, /window\.addEventListener\('online', handleOnline\)/);
+  assert.match(guard, /const handleOnline = \(\) => \{[\s\S]*?void retry\(\)/);
+  assert.match(guard, /setOffline\(!response\.ok\)/);
+  assert.match(guard, /checkSequenceRef\.current \+= 1/);
   assert.match(guard, /fetch\('\/\?connection-check='/);
   assert.match(guard, /if \(response\.ok\)/);
   assert.match(guard, /finally \{\s*setChecking\(false\);/);
@@ -29,4 +32,5 @@ test('offline guard starts in a hydration-safe state and cleans up listeners', (
   assert.match(guard, /const \[offline, setOffline\] = useState\(false\)/);
   assert.match(guard, /window\.removeEventListener\('offline', handleOffline\)/);
   assert.match(guard, /window\.removeEventListener\('online', handleOnline\)/);
+  assert.doesNotMatch(guard, /window\.location\.reload|router\.refresh\(/);
 });
