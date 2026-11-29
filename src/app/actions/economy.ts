@@ -7,6 +7,7 @@ import { getMoscowDateString } from '@/app/lib/time-utils';
 import { getDailyRewardForDay, getNextDailyRewardDay, getPremiumDailyCrystalBonus } from '@/app/lib/daily-reward';
 import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 
 /**
  * @fileOverview Защищенный слой экономики.
