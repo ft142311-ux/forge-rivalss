@@ -15,10 +15,10 @@ test('match XP, daily reward, association permissions and roster creation use sh
   assert.match(source('../src/app/lib/youth-academy.ts'), /owned\.length >= resolveClubEntitlements\(profile, nowMs\)\.squadLimit/);
 });
 
-test('both auction transaction paths cap bids using the bidder entitlement', () => {
+test('both auction transaction paths use bidder entitlements through the shared ceiling resolver', () => {
   const auction = source('../src/app/lib/auction-bid.ts');
+  assert.equal((auction.match(/resolveAuctionBidLimits\(\{/g) || []).length, 2);
   assert.equal((auction.match(/resolveClubEntitlements\(/g) || []).length, 2);
-  assert.match(auction, /Math\.min\(resolveAuctionMaxBid\(lot\.maxBid, entitlementMaxBid\), entitlementMaxBid\)/);
 });
 
 test('VIP shop copy does not promise unsupported sponsor multipliers or unlimited bidding', () => {

@@ -9,6 +9,7 @@ import {
   resolvePreviousAuctionBidEscrow,
   resolveAuctionPrice,
   resolveAuctionMaxBid,
+  resolveAuctionBidLimits,
   canPruneUnbidSystemAuctionLot,
 } from '../src/app/lib/auction-settlement.ts';
 
@@ -143,8 +144,45 @@ test('daily system-lot rotation prunes only lots with no bidder and no escrow', 
   assert.equal(canPruneUnbidSystemAuctionLot({ escrowedAmount: true }), false);
 });
 
-test('standard bids and shared PRO/youth bid handler validate configured and fallback max-bid prices', async () => {
+test('standard and special auction transactions use the shared bid-ceiling resolver', () => {
   const source = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.meta.url), 'utf8');
-  assert.equal((source.match(/resolveAuctionMaxBid\(lot\.maxBid,/g) || []).length, 2);
-  assert.equal((source.match(/resolveAuctionMaxBid\(lot\.startingPrice, currentBid\)/g) || []).length, 2);
+  assert.equal((source.match(/resolveAuctionBidLimits\(\{/g) || []).length, 2);
+});
+
+
+test('standard and PRO bid ceilings scale from the live bid while respecting higher opening prices', () => {
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: undefined,
+    maxBidMultiplier: 1.1, marketKind: 'standard',
+  }), { currentBid: 1000, maxBid: 1100 });
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 1500, configuredMaxBid: undefined,
+    maxBidMultiplier: 2, marketKind: 'pro',
+  }), { currentBid: 1000, maxBid: 3000 });
+});
+
+test('Youth bid ceilings retain the four-times cap and persisted limits can only narrow entitlements', () => {
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 500, startingPrice: 100, configuredMaxBid: undefined,
+    maxBidMultiplier: 5, marketKind: 'youth',
+  }), { currentBid: 500, maxBid: 2000 });
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: 900,
+    maxBidMultiplier: 3, marketKind: 'standard',
+  }), { currentBid: 1000, maxBid: 900 });
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: 4000,
+    maxBidMultiplier: 1.1, marketKind: 'standard',
+  }), { currentBid: 1000, maxBid: 1100 });
+});
+
+test('bid ceiling resolver rejects corrupt live prices and non-finite entitlement multipliers', () => {
+  assert.throws(() => resolveAuctionBidLimits({
+    currentBid: -1, startingPrice: 500, configuredMaxBid: undefined,
+    maxBidMultiplier: 1.1, marketKind: 'standard',
+  }), /MARKET_BID_LIMITS_INVALID/);
+  assert.throws(() => resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: undefined,
+    maxBidMultiplier: Infinity, marketKind: 'standard',
+  }), /MARKET_BID_LIMITS_INVALID/);
 });

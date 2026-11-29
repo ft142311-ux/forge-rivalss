@@ -80,6 +80,44 @@ export function resolveAuctionMaxBid(value: unknown, fallback: number): number {
   return amount;
 }
 
+/**
+ * Resolve the single authoritative bid ceiling shared by server transactions
+ * and the transfer-market UI. Standard and PRO lots scale from the live bid
+ * (or a higher opening price); Youth lots retain their four-times-current-bid
+ * cap. A persisted lot ceiling may narrow, but never expand, entitlements.
+ */
+export function resolveAuctionBidLimits({
+  currentBid,
+  startingPrice,
+  configuredMaxBid,
+  maxBidMultiplier,
+  marketKind,
+}: {
+  currentBid: number;
+  startingPrice: unknown;
+  configuredMaxBid: unknown;
+  maxBidMultiplier: number;
+  marketKind: 'standard' | 'pro' | 'youth';
+}): { currentBid: number; maxBid: number } {
+  if (!Number.isSafeInteger(currentBid) || currentBid < 0 ||
+      !Number.isFinite(maxBidMultiplier) || maxBidMultiplier <= 0) {
+    throw new Error('MARKET_BID_LIMITS_INVALID');
+  }
+  const maxBidBase = marketKind === 'youth'
+    ? currentBid
+    : Math.max(currentBid, resolveAuctionMaxBid(startingPrice, currentBid));
+  const entitlementMaxBid = Math.floor(maxBidBase * maxBidMultiplier);
+  const defaultMaxBid = marketKind === 'youth'
+    ? Math.min(currentBid * 4, entitlementMaxBid)
+    : entitlementMaxBid;
+  if (!Number.isSafeInteger(entitlementMaxBid) || !Number.isSafeInteger(defaultMaxBid)) {
+    throw new Error('MARKET_BID_LIMITS_INVALID');
+  }
+  const maxBid = Math.min(resolveAuctionMaxBid(configuredMaxBid, defaultMaxBid), entitlementMaxBid);
+  if (!Number.isSafeInteger(maxBid) || maxBid < 0) throw new Error('MARKET_BID_LIMITS_INVALID');
+  return { currentBid, maxBid };
+}
+
 export function resolveAuctionEscrow({
   currency,
   escrowCurrency,

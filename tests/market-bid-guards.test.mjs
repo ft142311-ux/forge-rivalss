@@ -168,3 +168,13 @@ test('standard expiry settlement requires a matching lot reservation but preserv
     onTransferUntil: new Date(expiry + 1).toISOString(),
   }, 'lot-1', expiry), false);
 });
+
+
+test('transfer-market card uses the same live-bid ceiling resolver as server transactions', () => {
+  const card = readFileSync(new URL('../src/components/game/TransferPlayerCard.tsx', import.meta.url), 'utf8');
+  assert.ok(card.includes('resolveMarketBidPrice(agent.currentBid, agent.startingPrice)'));
+  assert.ok(card.includes('resolveAuctionBidLimits({'));
+  assert.ok(card.includes('configuredMaxBid: agent.maxBid'));
+  assert.ok(card.includes("marketKind: agent.isYouth === true ? 'youth' : agent.isPro === true ? 'pro' : 'standard'"));
+  assert.ok(!card.includes('Number(agent.startingPrice || agent.currentBid || 0)'));
+});

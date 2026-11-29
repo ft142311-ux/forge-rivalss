@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils';
 import { PlayerDossier } from '@/components/game/PlayerDossier';
 import { calculateLiveAge } from '@/app/lib/time-utils';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
+import { resolveAuctionBidLimits } from '@/app/lib/auction-settlement';
+import { resolveMarketBidPrice } from '@/app/lib/market-bid-guards';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 
 const normTalent = (val: any) => { const n = Number(val); if (isNaN(n)) return 0; return n < 10 ? Math.round(n * 10) : Math.round(n); };
@@ -47,11 +49,24 @@ export const TransferPlayerCard = memo(({
   const isLeading = agent.highestBidderId === user?.uid;
   const isOwner = agent.sellerId === user?.uid;
   const isDiamond = agent.currency === 'crystals';
-  const minimumBid = Math.ceil(Number(agent.currentBid || agent.startingPrice || 0) * 1.03);
-  const bidBase = Number(agent.startingPrice || agent.currentBid || 0);
-  const entitlementMaxBid = Math.floor(bidBase * resolveClubEntitlements(profile || {}).maxBidMultiplier);
-  const maxBid = Math.max(0, Math.min(Number(agent.maxBid || entitlementMaxBid), entitlementMaxBid));
-  const suggestedBid = Math.min(maxBid, Math.ceil(Number(agent.currentBid || 0) * (1 + bidPercent / 100)));
+  const currentBid = resolveMarketBidPrice(agent.currentBid, agent.startingPrice);
+  const bidLimits = currentBid === null ? null : (() => {
+    try {
+      return resolveAuctionBidLimits({
+        currentBid,
+        startingPrice: agent.startingPrice,
+        configuredMaxBid: agent.maxBid,
+        maxBidMultiplier: resolveClubEntitlements(profile || {}).maxBidMultiplier,
+        marketKind: agent.isYouth === true ? 'youth' : agent.isPro === true ? 'pro' : 'standard',
+      });
+    } catch {
+      return null;
+    }
+  })();
+  const minimumBid = currentBid === null ? 0 : Math.ceil(currentBid * 1.03);
+  const maxBid = bidLimits?.maxBid ?? 0;
+  const canBid = currentBid !== null && bidLimits !== null && maxBid > currentBid;
+  const suggestedBid = currentBid === null ? 0 : Math.min(maxBid, Math.ceil(currentBid * (1 + bidPercent / 100)));
   const nextBidValue = Math.max(minimumBid, suggestedBid);
   const liveAge = calculateLiveAge(agent.heroData.baseAge, agent.heroData.hiredAt);
   
@@ -83,14 +98,14 @@ export const TransferPlayerCard = memo(({
 
   const handleOpenBid = (e?: any) => {
     e?.stopPropagation?.();
-    if (isOwner || isLeading || maxBid <= Number(agent.currentBid || 0)) return;
+    if (isOwner || isLeading || !canBid) return;
     setBidAmount(String(nextBidValue));
     setShowBidModal(true);
   };
 
   const handleConfirmBid = async () => {
     const amount = Math.floor(Number(bidAmount));
-    if (!Number.isFinite(amount) || amount < minimumBid || amount > maxBid || isProcessing) return;
+    if (!Number.isSafeInteger(amount) || currentBid === null || !canBid || amount < minimumBid || amount > maxBid || isProcessing) return;
     setIsProcessing(true);
     try {
       await onBid(agent, amount);
@@ -166,7 +181,7 @@ export const TransferPlayerCard = memo(({
               <div className="flex items-center justify-between pr-2">
                 <div className="flex items-center gap-1">
                   {isDiamond ? <Gem className="w-2.5 h-2.5 text-blue-400" /> : <span className="text-white font-black text-[10px] leading-none">€</span>}
-                  <p className="text-sm font-headline font-bold text-white tracking-tight leading-none">{agent.currentBid?.toLocaleString()}</p>
+                  <p className="text-sm font-headline font-bold text-white tracking-tight leading-none">{currentBid?.toLocaleString() ?? '—'}</p>
                 </div>
               </div>
               <div className={cn("flex items-center gap-1.5 min-w-0 text-[8px] uppercase tracking-wider", agent.highestBidderName ? "text-accent" : "text-muted-foreground")}>
@@ -189,12 +204,13 @@ export const TransferPlayerCard = memo(({
           <Button
             className="w-full h-12 hero-gradient font-black text-[10px] uppercase tracking-widest"
             onClick={() => { setShowDossier(false); handleOpenBid(); }}
-            disabled={isOwner || isLeading || maxBid <= Number(agent.currentBid || 0)}
+            disabled={isOwner || isLeading || !canBid}
           >
             <Gavel className="w-4 h-4 mr-2" />
             {isOwner ? (language === 'ru' ? 'ВАШ АУКЦИОН' : 'YOUR AUCTION')
               : isLeading ? (language === 'ru' ? 'ВЫ ЛИДИРУЕТЕ' : 'YOU ARE LEADING')
-              : maxBid <= Number(agent.currentBid || 0) ? (language === 'ru' ? 'ДОСТИГНУТ МАКСИМУМ' : 'MAXIMUM REACHED')
+              : currentBid === null || !bidLimits ? (language === 'ru' ? 'СТАВКА НЕДОСТУПНА' : 'BIDDING UNAVAILABLE')
+              : maxBid <= currentBid ? (language === 'ru' ? 'ДОСТИГНУТ МАКСИМУМ' : 'MAXIMUM REACHED')
               : (language === 'ru' ? 'СДЕЛАТЬ СТАВКУ' : 'PLACE BID')}
           </Button>
         }
@@ -214,7 +230,7 @@ export const TransferPlayerCard = memo(({
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-3 gap-2">
               {[3, 5, 10].map((percent) => {
-                const value = Math.min(maxBid, Math.ceil(Number(agent.currentBid || 0) * (1 + percent / 100)));
+                const value = currentBid === null ? 0 : Math.min(maxBid, Math.ceil(currentBid * (1 + percent / 100)));
                 return (
                   <Button key={percent} variant="outline" className="h-9 text-[9px] font-black" disabled={value < minimumBid} onClick={() => setBidAmount(String(value))}>
                     +{percent}%

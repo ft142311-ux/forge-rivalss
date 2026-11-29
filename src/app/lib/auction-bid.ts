@@ -1,5 +1,5 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
-import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionMaxBid, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
+import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionBidLimits, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
 import { isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
 import { resolveClubEntitlements } from './club-entitlements';
 
@@ -118,13 +118,13 @@ export async function placeSpecialMarketBidWithDb(
     if (previousBidderId && previousBidderId === sellerId) {
       throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
     }
-    const maxBidBase = marketKind === 'youth'
-      ? currentBid
-      : Math.max(currentBid, resolveAuctionMaxBid(lot.startingPrice, currentBid));
-    const entitlements = resolveClubEntitlements(bidder);
-    const entitlementMaxBid = Math.floor(maxBidBase * entitlements.maxBidMultiplier);
-    const defaultMaxBid = marketKind === 'youth' ? Math.min(currentBid * 4, entitlementMaxBid) : entitlementMaxBid;
-    const maxBid = Math.min(resolveAuctionMaxBid(lot.maxBid, defaultMaxBid), entitlementMaxBid);
+    const maxBid = resolveAuctionBidLimits({
+      currentBid,
+      startingPrice: lot.startingPrice,
+      configuredMaxBid: lot.maxBid,
+      maxBidMultiplier: resolveClubEntitlements(bidder).maxBidMultiplier,
+      marketKind,
+    }).maxBid;
     if (!Number.isSafeInteger(minimumBid) || !Number.isSafeInteger(maxBid) || maxBid < minimumBid) {
       throw new Error('MARKET_BID_LIMITS_INVALID');
     }
@@ -303,9 +303,13 @@ export async function placeStandardMarketBidWithDb(
     if (previousBidderId && previousBidderId === sellerId) {
       throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
     }
-    const maxBidBase = Math.max(currentBid, resolveAuctionMaxBid(lot.startingPrice, currentBid));
-    const entitlementMaxBid = Math.floor(maxBidBase * resolveClubEntitlements(bidderData).maxBidMultiplier);
-    const maxBid = Math.min(resolveAuctionMaxBid(lot.maxBid, entitlementMaxBid), entitlementMaxBid);
+    const maxBid = resolveAuctionBidLimits({
+      currentBid,
+      startingPrice: lot.startingPrice,
+      configuredMaxBid: lot.maxBid,
+      maxBidMultiplier: resolveClubEntitlements(bidderData).maxBidMultiplier,
+      marketKind: 'standard',
+    }).maxBid;
     if (!Number.isSafeInteger(minimumBid) || !Number.isSafeInteger(maxBid) || maxBid < minimumBid) {
       throw new Error('MARKET_BID_LIMITS_INVALID');
     }
