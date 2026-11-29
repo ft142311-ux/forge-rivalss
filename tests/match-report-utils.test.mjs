@@ -56,7 +56,20 @@ test('reports page loads finished league reports through authenticated profile-s
   const page = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /getMyLeagueMatchReportsAction\(await user\.getIdToken\(\)\)/);
   assert.match(page, /const personal = \[\.\.\.officialLeagueReports/);
-  assert.match(page, /officialLeagueReports, personalHomeMatches/);
+  assert.match(page, /officialLeagueReports, personalReports, cupReports/);
+  assert.doesNotMatch(page, /personalHomeMatches|personalAwayMatches|personalHomeUidMatches|personalAwayUidMatches/);
+});
+
+test('finished personal report query composes participant OR branches and status in one Firestore filter', () => {
+  const page = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
+  const start = page.indexOf('const personalReportsQuery = useMemoFirebase');
+  const end = page.indexOf('const { data: personalReports }', start);
+  const block = page.slice(start, end);
+  assert.match(page, /import \{ collection, query, where, or, and, doc \} from 'firebase\/firestore'/);
+  assert.match(block, /return query\(collection\(db, 'matches_v2'\), and\(/);
+  assert.match(block, /or\(/);
+  assert.match(block, /where\('isFinished', '==', true\)/);
+  assert.doesNotMatch(block, /\), where\('isFinished'/);
 });
 
 test('server report lookup restricts rank-based matches to the authenticated profile league group', () => {

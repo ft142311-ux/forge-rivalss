@@ -171,5 +171,6 @@ test('legacy league report identities share one finished-match listener', () => 
     assert.ok(queryBlock.includes(`where('${field}', '==', user.uid)`), `missing ${field} branch`);
   }
   assert.ok(queryBlock.includes("where('isFinished', '==', true)"));
+  assert.match(queryBlock, /and\(\s*or\(/);
   assert.equal((reportsPage.match(/useCollection\(personalReportsQuery\)/g) || []).length, 1);
 });

@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { ChevronLeft, Tv, ChevronRight, FileText, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { collection, query, where, or, doc } from 'firebase/firestore';
+import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
 import { isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
@@ -75,12 +75,15 @@ export default function ReportsPage() {
   // Каждый режим остаётся в собственном хранилище, без копирования в matches_v2.
   const personalReportsQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
-    return query(collection(db, 'matches_v2'), or(
-      where('homeId', '==', user.uid),
-      where('awayId', '==', user.uid),
-      where('homeUid', '==', user.uid),
-      where('awayUid', '==', user.uid),
-    ), where('isFinished', '==', true));
+    return query(collection(db, 'matches_v2'), and(
+      or(
+        where('homeId', '==', user.uid),
+        where('awayId', '==', user.uid),
+        where('homeUid', '==', user.uid),
+        where('awayUid', '==', user.uid),
+      ),
+      where('isFinished', '==', true),
+    ));
   }, [db, user?.uid]);
   const { data: personalReports } = useCollection(personalReportsQuery);
 
@@ -186,7 +189,7 @@ export default function ReportsPage() {
       const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
       return tb - ta;
     });
-  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, personalHomeUidMatches, personalAwayUidMatches, cupReports, tournamentReports, trainingReports, associationReports, friendlyReports]);
+  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalReports, cupReports, tournamentReports, trainingReports, associationReports, friendlyReports]);
 
   // «Обзор матча» — это вход непосредственно в просмотр.
   // Промежуточная карточка со сведениями о матче больше не показывается.
