@@ -35,6 +35,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useRouter } from 'next/navigation';
+import { listFoundationAssociationTournamentsAction } from '@/app/actions/foundation-management';
 
 type AssocTab = 'menu' | 'all' | 'create' | 'my_assoc' | 'requests' | 'history' | 'news';
 
@@ -81,11 +82,41 @@ export default function AssociationPage() {
   const [viewingAssocId, setViewingAssocId] = useState<string | null>(null);
   const [showDisbandDialog, setShowDisbandDialog] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [tournamentHistory, setTournamentHistory] = useState<any[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'history' || !user) return;
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    (async () => {
+      try {
+        const result = await listFoundationAssociationTournamentsAction(await user.getIdToken(true));
+        if (!active) return;
+        if (!result.success) {
+          setTournamentHistory([]);
+          setHistoryError(result.error || 'ASSOCIATION_HISTORY_UNAVAILABLE');
+        } else {
+          setTournamentHistory(result.tournaments || []);
+        }
+      } catch (error: any) {
+        if (active) {
+          setTournamentHistory([]);
+          setHistoryError(error?.message || 'ASSOCIATION_HISTORY_UNAVAILABLE');
+        }
+      } finally {
+        if (active) setHistoryLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [activeTab, user]);
 
   const userRef = useMemoFirebase(() => {
     if (!db || !user) return null;
@@ -510,6 +541,26 @@ export default function AssociationPage() {
           </div>
         );
 
+      case 'history':
+        if (historyLoading) {
+          return <div className="py-20 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-primary" /><p className="text-[10px] uppercase font-bold text-muted-foreground mt-4">{language === 'ru' ? 'Загружаем архив турниров...' : 'Loading tournament archive...'}</p></div>;
+        }
+        if (historyError) {
+          const noAssociation = historyError === 'NO_ASSOCIATION';
+          return <div className="py-16 px-6 text-center space-y-3"><History className="w-10 h-10 mx-auto text-muted-foreground" /><h3 className="text-sm font-black uppercase">{noAssociation ? (language === 'ru' ? 'Сначала вступите в ассоциацию' : 'Join an association first') : (language === 'ru' ? 'Архив пока недоступен' : 'Archive unavailable')}</h3><p className="text-xs text-muted-foreground">{noAssociation ? (language === 'ru' ? 'История турниров доступна участникам ассоциации.' : 'Tournament history is available to association members.') : historyError}</p></div>;
+        }
+        return <div className="space-y-4 pb-6">
+          {tournamentHistory.length ? tournamentHistory.map((tournament) => {
+            const matches = Array.isArray(tournament.matches) ? tournament.matches : [];
+            const finished = matches.filter((match: any) => match.status === 'finished');
+            return <Card key={tournament.id} className="glass-card border-white/5 bg-secondary/10"><CardContent className="p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-xs font-black uppercase truncate">{tournament.name}</h3><p className="text-[8px] text-muted-foreground uppercase mt-1">{tournament.ruleId || 'Association tournament'} · {tournament.participants.length} {language === 'ru' ? 'участников' : 'participants'}</p></div><Badge variant="outline" className="text-[8px] uppercase shrink-0">{tournament.status}</Badge></div>
+              <div className="grid grid-cols-3 gap-2 text-center"><div className="rounded-lg bg-background/40 p-2"><p className="text-lg font-black">{tournament.round || '—'}</p><p className="text-[7px] text-muted-foreground uppercase">{language === 'ru' ? 'Раунд' : 'Round'}</p></div><div className="rounded-lg bg-background/40 p-2"><p className="text-lg font-black">{matches.length}</p><p className="text-[7px] text-muted-foreground uppercase">{language === 'ru' ? 'Матчи' : 'Matches'}</p></div><div className="rounded-lg bg-background/40 p-2"><p className="text-lg font-black text-green-400">{finished.length}</p><p className="text-[7px] text-muted-foreground uppercase">{language === 'ru' ? 'Завершено' : 'Finished'}</p></div></div>
+              {matches.length > 0 && <div className="space-y-2 border-t border-white/5 pt-3"><p className="text-[8px] font-black uppercase tracking-widest text-muted-foreground">{language === 'ru' ? 'Журнал матчей' : 'Match log'}</p>{[...matches].sort((a: any, b: any) => b.round - a.round).slice(0, 12).map((match: any) => <div key={match.id} className="flex items-center justify-between gap-2 text-[9px]"><span className="text-muted-foreground shrink-0">R{match.round || '—'}</span><span className="truncate flex-1">{match.homeId ? match.homeId.slice(0, 8) : '—'} vs {match.awayId ? match.awayId.slice(0, 8) : '—'}</span><span className={match.status === 'finished' ? 'text-green-400 font-bold' : 'text-muted-foreground'}>{match.status === 'finished' ? String(match.winnerPoints) + '-' + String(match.loserPoints) : match.status}</span></div>)}</div>}
+              <p className="text-[8px] text-muted-foreground">{tournament.startedAt ? new Date(tournament.startedAt).toLocaleString() : tournament.createdAt ? new Date(tournament.createdAt).toLocaleString() : ''}</p>
+            </CardContent></Card>;
+          }) : <div className="py-20 text-center opacity-40 text-xs font-bold uppercase tracking-widest">{language === 'ru' ? 'Турниров пока нет' : 'No tournaments yet'}</div>}
+        </div>;
       case 'news':
         if (currentAssocId && !myAssoc) {
           return <div className="py-20 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-primary" /><p className="text-[10px] uppercase font-bold text-muted-foreground mt-4">Decrypting News Feed...</p></div>;
