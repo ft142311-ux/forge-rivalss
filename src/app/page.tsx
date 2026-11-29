@@ -263,7 +263,7 @@ export default function Home() {
         <section className="rounded-2xl border border-white/10 bg-[#0b1725]/95 p-4 shadow-lg">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">{language === 'ru' ? 'СЕЗОН 1 · ЧЕМПИОНАТ' : 'SEASON 1 · LEAGUE'}</p>
+              <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">{language === 'ru' ? `СЕЗОН ${effectiveSeason} · ЧЕМПИОНАТ` : `SEASON ${effectiveSeason} · LEAGUE`}</p>
               <h2 className="mt-1 text-sm font-black uppercase text-white">{language === 'ru' ? 'Путь к чемпионству' : 'Road to the title'}</h2>
             </div>
             <span className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-2.5 py-1.5 text-xs font-black tabular-nums text-cyan-100">{playedSeasonMatches.length}/14</span>
