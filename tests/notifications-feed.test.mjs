@@ -7,6 +7,7 @@ const NOW = Date.parse('2026-11-29T12:00:00.000Z');
 test('club notifications include unclaimed gifts and exclude already claimed gifts', () => {
   const notifications = buildClubNotifications({
     today: '2026-11-29',
+    lastRewardClaimDate: '2026-11-29',
     nowMs: NOW,
     gifts: [
       { id: 'gift-1', label: 'Талон архитектора', senderName: 'Manager A', createdAt: '2026-11-29T10:00:00.000Z', claimed: false },
@@ -45,6 +46,7 @@ test('daily reward notification is not repeated after the reward is claimed toda
 test('next match reminder uses scheduled fixture timestamps and a direct match link', () => {
   const notifications = buildClubNotifications({
     today: '2026-11-29',
+    lastRewardClaimDate: '2026-11-29',
     nowMs: NOW,
     nextMatch: {
       id: 'fixture_123',
@@ -62,6 +64,7 @@ test('next match reminder uses scheduled fixture timestamps and a direct match l
 test('club notifications respect the selected English language', () => {
   const notifications = buildClubNotifications({
     today: '2026-11-29',
+    lastRewardClaimDate: '2026-11-29',
     language: 'en',
     nowMs: NOW,
     gifts: [{ id: 'gift-en', label: 'Architect Token', senderName: 'Manager B' }],
@@ -73,6 +76,7 @@ test('club notifications respect the selected English language', () => {
 test('invalid and past reminders are ignored; duplicate IDs collapse to one item', () => {
   const notifications = buildClubNotifications({
     today: '2026-11-29',
+    lastRewardClaimDate: '2026-11-29',
     nowMs: NOW,
     gifts: [
       { id: 'same', createdAt: '2026-11-29T10:00:00.000Z' },
@@ -93,5 +97,9 @@ test('notifications page is driven by club events, not the match report queue', 
   assert.match(page, /youthAcademyDepartureHistory/);
   assert.match(page, /markAllRead/);
   assert.match(page, /clearAll/);
+  assert.match(page, /savedStateKey === storageKey/);
+  assert.match(page, /!isCurrentAccountState/);
+  assert.match(page, /accountReadIds/);
+  assert.match(page, /accountDismissedIds/);
   assert.doesNotMatch(page, /matchHistory\.map/);
 });

@@ -37,6 +37,7 @@ export default function NotificationsPage() {
   const [readIds, setReadIds] = useState<string[]>([]);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [savedStateLoaded, setSavedStateLoaded] = useState(false);
+  const [savedStateKey, setSavedStateKey] = useState('');
   const storageKey = `${STORAGE_PREFIX}${id || 'guest'}`;
   const ru = language === 'ru';
 
@@ -52,8 +53,13 @@ export default function NotificationsPage() {
     const saved = readSavedState(storageKey);
     setReadIds(saved.read);
     setDismissedIds(saved.dismissed);
+    setSavedStateKey(storageKey);
     setSavedStateLoaded(true);
   }, [isLoaded, storageKey]);
+
+  const isCurrentAccountState = savedStateKey === storageKey;
+  const accountReadIds = isCurrentAccountState ? readIds : [];
+  const accountDismissedIds = isCurrentAccountState ? dismissedIds : [];
 
   const notifications = useMemo(() => {
     if (!isLoaded || now === null) return [];
@@ -70,14 +76,16 @@ export default function NotificationsPage() {
   }, [isLoaded, now, receivedGifts, youthAcademyDepartureHistory, lastRewardClaimDate, language, rewardDay, nextMatch]);
 
   const visible = useMemo(
-    () => notifications.filter(item => !dismissedIds.includes(item.id)),
-    [notifications, dismissedIds],
+    () => notifications.filter(item => !accountDismissedIds.includes(item.id)),
+    [notifications, accountDismissedIds],
   );
-  const unreadCount = visible.filter(item => !readIds.includes(item.id)).length;
+  const unreadCount = visible.filter(item => !accountReadIds.includes(item.id)).length;
 
   const persist = (nextRead: string[], nextDismissed: string[]) => {
     setReadIds(nextRead);
     setDismissedIds(nextDismissed);
+    setSavedStateKey(storageKey);
+    setSavedStateLoaded(true);
     try {
       localStorage.setItem(storageKey, JSON.stringify({ read: nextRead.slice(-500), dismissed: nextDismissed.slice(-500) }));
     } catch {
@@ -85,10 +93,10 @@ export default function NotificationsPage() {
     }
   };
 
-  const markAllRead = () => persist([...new Set([...readIds, ...visible.map(item => item.id)])], dismissedIds);
-  const clearAll = () => persist(readIds, [...new Set([...dismissedIds, ...visible.map(item => item.id)])]);
+  const markAllRead = () => persist([...new Set([...accountReadIds, ...visible.map(item => item.id)])], accountDismissedIds);
+  const clearAll = () => persist(accountReadIds, [...new Set([...accountDismissedIds, ...visible.map(item => item.id)])]);
 
-  if (!isLoaded || now === null || !savedStateLoaded) return <LoadingScreen />;
+  if (!isLoaded || now === null || !savedStateLoaded || !isCurrentAccountState) return <LoadingScreen />;
 
   const copy = {
     title: ru ? 'УВЕДОМЛЕНИЯ' : 'NOTIFICATIONS',
@@ -142,7 +150,7 @@ export default function NotificationsPage() {
 
       <div className="space-y-2">
         {visible.length > 0 ? visible.map(item => {
-          const isRead = readIds.includes(item.id);
+          const isRead = accountReadIds.includes(item.id);
           const Icon = iconFor(item.kind);
           return (
             <Link
