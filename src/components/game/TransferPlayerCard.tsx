@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { PlayerDossier } from '@/components/game/PlayerDossier';
 import { calculateLiveAge } from '@/app/lib/time-utils';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 
 const normTalent = (val: any) => { const n = Number(val); if (isNaN(n)) return 0; return n < 10 ? Math.round(n * 10) : Math.round(n); };
@@ -33,7 +34,8 @@ export const TransferPlayerCard = memo(({
   profile?: any,
   onBid: (agent: any, amount: number) => Promise<void>,
   now: number,
-  language: string
+  language: string,
+  profile?: any
 }) => {
   const [showBidModal, setShowBidModal] = useState(false);
   const [showDossier, setShowDossier] = useState(false);
@@ -46,7 +48,9 @@ export const TransferPlayerCard = memo(({
   const isOwner = agent.sellerId === user?.uid;
   const isDiamond = agent.currency === 'crystals';
   const minimumBid = Math.ceil(Number(agent.currentBid || agent.startingPrice || 0) * 1.03);
-  const maxBid = Math.floor(Number(agent.maxBid || Number(agent.startingPrice || agent.currentBid || 0) * 3));
+  const bidBase = Number(agent.startingPrice || agent.currentBid || 0);
+  const entitlementMaxBid = Math.floor(bidBase * resolveClubEntitlements(profile || {}).maxBidMultiplier);
+  const maxBid = Math.max(0, Math.min(Number(agent.maxBid || entitlementMaxBid), entitlementMaxBid));
   const suggestedBid = Math.min(maxBid, Math.ceil(Number(agent.currentBid || 0) * (1 + bidPercent / 100)));
   const nextBidValue = Math.max(minimumBid, suggestedBid);
   const liveAge = calculateLiveAge(agent.heroData.baseAge, agent.heroData.hiredAt);
