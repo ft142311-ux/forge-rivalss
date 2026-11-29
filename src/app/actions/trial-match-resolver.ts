@@ -45,6 +45,14 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
     const { uid } = await requireServerActor(idToken);
     const matchId = buildTrialMatchId(uid, requestId);
     const db = getAdminDb();
+    const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
+    const priorMatchSnap = await matchRef.get();
+    if (priorMatchSnap.exists) {
+      const priorReport: Record<string, any> = priorMatchSnap.data() || {};
+      if (priorReport.homeId !== uid || priorReport.isTrial !== true) throw new Error('TRIAL_MATCH_ID_COLLISION');
+      delete priorReport.createdAt;
+      return { success: true, matchId, report: priorReport };
+    }
     const profileRef = db.collection('players_v14').doc(uid);
     const profileSnap = await profileRef.get();
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
@@ -111,7 +119,6 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
       source: 'trial-server',
     };
 
-    const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
     const persistedReport = await db.runTransaction(async (tx) => {
       await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [existing, currentProfileSnap] = await Promise.all([
@@ -146,7 +153,9 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
       return report;
     });
 
-    return { success: true, matchId, report: persistedReport };
+    const safeReport = { ...persistedReport };
+    delete safeReport.createdAt;
+    return { success: true, matchId, report: safeReport };
   } catch (error: any) {
     return { success: false, error: error?.message || 'TRIAL_MATCH_CREATE_FAILED' };
   }
