@@ -79,8 +79,10 @@ export async function updateLineupAction(idToken: string, updates: Record<string
 
   try {
     await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const pSnap = await t.get(playerRef);
+      const [pSnap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!pSnap.exists) throw new Error("PLAYER_NOT_FOUND");
       
       const pData = pSnap.data()!;
