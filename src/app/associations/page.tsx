@@ -35,6 +35,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useRouter } from 'next/navigation';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { listFoundationAssociationTournamentsAction } from '@/app/actions/foundation-management';
 
 type AssocTab = 'menu' | 'all' | 'create' | 'my_assoc' | 'requests' | 'history' | 'news';
@@ -158,8 +159,9 @@ export default function AssociationPage() {
   const isDeputy = myAssoc?.deputyId === user?.uid;
   const canManage = isOwner || isDeputy;
 
-  const canJoin = useMemo(() => isPremium || (activeLicenseTier !== null && activeLicenseTier <= 3), [activeLicenseTier, isPremium]);
-  const canCreate = useMemo(() => isPremium || (activeLicenseTier !== null && activeLicenseTier <= 1), [activeLicenseTier, isPremium]);
+  const entitlements = useMemo(() => resolveClubEntitlements({ activeLicenseTier, isPremium, premiumUntil: profile?.premiumUntil }), [activeLicenseTier, isPremium, profile?.premiumUntil]);
+  const canJoin = entitlements.canJoinAssociation;
+  const canCreate = entitlements.canCreateAssociation;
 
   const getDisplayMembers = (assoc: any): AssocMember[] => {
     if (!assoc) return [];
