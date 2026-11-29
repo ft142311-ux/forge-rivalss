@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { WifiOff, RefreshCw, ShieldCheck } from 'lucide-react';
 
 type Copy = {
@@ -38,17 +38,45 @@ export function OfflineConnectionGuard() {
   const [checking, setChecking] = useState(false);
   const [language, setLanguage] = useState<'ru' | 'en'>('ru');
 
+  const checkSequenceRef = useRef(0);
+
+  const retry = useCallback(async () => {
+    const sequence = ++checkSequenceRef.current;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOffline(true);
+      setChecking(false);
+      return false;
+    }
+
+    setChecking(true);
+    try {
+      const response = await fetch('/?connection-check=' + Date.now(), {
+        method: 'HEAD',
+        cache: 'no-store',
+      });
+      if (sequence !== checkSequenceRef.current) return false;
+      setOffline(!response.ok);
+      return response.ok;
+    } catch {
+      if (sequence === checkSequenceRef.current) setOffline(true);
+      return false;
+    } finally {
+      if (sequence === checkSequenceRef.current) setChecking(false);
+    }
+  }, []);
+
   useEffect(() => {
     setLanguage(navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
     setOffline(navigator.onLine === false);
     const handleOffline = () => {
+      // Invalidate any in-flight successful probe so it cannot hide the offline screen.
+      checkSequenceRef.current += 1;
       setChecking(false);
       setOffline(true);
     };
     const handleOnline = () => {
-      // The browser reports that a network connection is available again.
-      setChecking(false);
-      setOffline(false);
+      // Browser connectivity is only a hint; verify the app server before resuming.
+      void retry();
     };
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
@@ -56,30 +84,7 @@ export function OfflineConnectionGuard() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, []);
-
-  const retry = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setOffline(true);
-      return;
-    }
-    setChecking(true);
-    try {
-      const response = await fetch('/?connection-check=' + Date.now(), {
-        method: 'HEAD',
-        cache: 'no-store',
-      });
-      if (response.ok) {
-        setOffline(false);
-      } else {
-        setOffline(true);
-      }
-    } catch {
-      setOffline(true);
-    } finally {
-      setChecking(false);
-    }
-  }, []);
+  }, [retry]);
 
   if (!offline) return null;
   const t = language === 'ru' ? RU : EN;
