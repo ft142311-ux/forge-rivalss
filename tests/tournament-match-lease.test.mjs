@@ -39,7 +39,7 @@ test('third failed tournament attempt is marked retry-exhausted instead of block
   const start = source.indexOf('async function resolveTournamentMatch');
   const end = source.indexOf('async function stageMatchesDone', start);
   const resolver = source.slice(start, end);
-  const exhausted = resolver.indexOf("if (attempts >= 3)");
+  const exhausted = resolver.indexOf('if (attempts >= TOURNAMENT_MATCH_MAX_ATTEMPTS)');
   const marker = resolver.indexOf('lastError: TOURNAMENT_MATCH_RETRY_EXHAUSTED', exhausted);
   assert.ok(exhausted >= 0 && marker > exhausted);
   assert.match(resolver.slice(exhausted, marker), /status !== 'processing' \|\| staleProcessing/);
