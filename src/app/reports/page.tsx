@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { ChevronLeft, Tv, ChevronRight, FileText, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { collection, query, where, doc } from 'firebase/firestore';
+import { collection, query, where, or, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
 import { isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
@@ -84,27 +84,36 @@ export default function ReportsPage() {
   const { data: personalHomeMatches } = useCollection(personalHomeQuery);
   const { data: personalAwayMatches } = useCollection(personalAwayQuery);
 
-  const friendlyHostQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'friendly_matches_v1'), where('hostId', '==', user.uid)) : null, [db, user?.uid]);
-  const friendlyAwayQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'friendly_matches_v1'), where('challengerId', '==', user.uid)) : null, [db, user?.uid]);
-  const { data: friendlyHostReports } = useCollection(friendlyHostQuery);
-  const { data: friendlyAwayReports } = useCollection(friendlyAwayQuery);
-
-  const cupHomeQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'cup_matches'), where('homeId', '==', user.uid)) : null, [db, user?.uid]);
-  const cupAwayQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'cup_matches'), where('awayId', '==', user.uid)) : null, [db, user?.uid]);
-  const tournamentHomeQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'tournament_matches_v1'), where('homeId', '==', user.uid)) : null, [db, user?.uid]);
-  const tournamentAwayQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'tournament_matches_v1'), where('awayId', '==', user.uid)) : null, [db, user?.uid]);
-  const trainingHomeQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'training_matches_v1'), where('homeId', '==', user.uid)) : null, [db, user?.uid]);
-  const trainingAwayQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'training_matches_v1'), where('awayId', '==', user.uid)) : null, [db, user?.uid]);
-  const associationHostQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'association_matches_v1'), where('hostId', '==', user.uid)) : null, [db, user?.uid]);
-  const associationChallengerQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'association_matches_v1'), where('challengerId', '==', user.uid)) : null, [db, user?.uid]);
-  const { data: cupHomeMatches } = useCollection(cupHomeQuery);
-  const { data: cupAwayMatches } = useCollection(cupAwayQuery);
-  const { data: tournamentHomeMatches } = useCollection(tournamentHomeQuery);
-  const { data: tournamentAwayMatches } = useCollection(tournamentAwayQuery);
-  const { data: trainingHomeMatches } = useCollection(trainingHomeQuery);
-  const { data: trainingAwayMatches } = useCollection(trainingAwayQuery);
-  const { data: associationHostMatches } = useCollection(associationHostQuery);
-  const { data: associationChallengerMatches } = useCollection(associationChallengerQuery);
+  // Match modes accept both legacy club IDs and explicit manager UID fields.
+  // A single OR query per collection keeps the unread queue aligned with the
+  // server-side participant resolver without multiplying live listeners.
+  const friendlyReportsQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'friendly_matches_v1'), or(
+    where('hostId', '==', user.uid), where('challengerId', '==', user.uid),
+    where('homeId', '==', user.uid), where('awayId', '==', user.uid),
+    where('homeUid', '==', user.uid), where('awayUid', '==', user.uid),
+  )) : null, [db, user?.uid]);
+  const cupReportsQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'cup_matches'), or(
+    where('homeId', '==', user.uid), where('awayId', '==', user.uid),
+    where('homeUid', '==', user.uid), where('awayUid', '==', user.uid),
+  )) : null, [db, user?.uid]);
+  const tournamentReportsQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'tournament_matches_v1'), or(
+    where('homeId', '==', user.uid), where('awayId', '==', user.uid),
+    where('homeUid', '==', user.uid), where('awayUid', '==', user.uid),
+  )) : null, [db, user?.uid]);
+  const trainingReportsQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'training_matches_v1'), or(
+    where('homeId', '==', user.uid), where('awayId', '==', user.uid),
+    where('homeUid', '==', user.uid), where('awayUid', '==', user.uid),
+  )) : null, [db, user?.uid]);
+  const associationReportsQuery = useMemoFirebase(() => user?.uid && db ? query(collection(db, 'association_matches_v1'), or(
+    where('hostId', '==', user.uid), where('challengerId', '==', user.uid),
+    where('homeId', '==', user.uid), where('awayId', '==', user.uid),
+    where('homeUid', '==', user.uid), where('awayUid', '==', user.uid),
+  )) : null, [db, user?.uid]);
+  const { data: friendlyReports } = useCollection(friendlyReportsQuery);
+  const { data: cupReports } = useCollection(cupReportsQuery);
+  const { data: tournamentReports } = useCollection(tournamentReportsQuery);
+  const { data: trainingReports } = useCollection(trainingReportsQuery);
+  const { data: associationReports } = useCollection(associationReportsQuery);
 
   const nameMap = useMemo(() => {
     const names: Record<number, string> = {};
@@ -132,7 +141,7 @@ export default function ReportsPage() {
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'history', isUnread: true }));
 
-    const personal = [...officialLeagueReports, ...(personalHomeMatches || []), ...(personalAwayMatches || []), ...(cupHomeMatches || []), ...(cupAwayMatches || []), ...(tournamentHomeMatches || []), ...(tournamentAwayMatches || []), ...(trainingHomeMatches || []), ...(trainingAwayMatches || [])];
+    const personal = [...officialLeagueReports, ...(personalHomeMatches || []), ...(personalAwayMatches || []), ...(cupReports || []), ...(tournamentReports || []), ...(trainingReports || [])];
     const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
@@ -148,11 +157,11 @@ export default function ReportsPage() {
       .filter((m: any) => m.seen !== true && m.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'cup', isUnread: true }));
 
-    const friendly = [...currentClubPersonal.filter((m: any) => m?.type === 'friendly' || m?.matchType === 'friendly'), ...(friendlyHostReports || []), ...(friendlyAwayReports || [])]
+    const friendly = [...currentClubPersonal.filter((m: any) => m?.type === 'friendly' || m?.matchType === 'friendly'), ...(friendlyReports || [])]
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'friendly' || m?.matchType === 'friendly') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'friendly', isUnread: true }));
 
-    const association = [...(associationHostMatches || []), ...(associationChallengerMatches || [])]
+    const association = [...(associationReports || [])]
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'basket' || m?.matchType === 'basket' || m?.matchType === 'cw-basket') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'basket', isUnread: true }));
 
@@ -171,7 +180,7 @@ export default function ReportsPage() {
       const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
       return tb - ta;
     });
-  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, cupHomeMatches, cupAwayMatches, tournamentHomeMatches, tournamentAwayMatches, trainingHomeMatches, trainingAwayMatches, associationHostMatches, associationChallengerMatches, friendlyHostReports, friendlyAwayReports]);
+  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, cupReports, tournamentReports, trainingReports, associationReports, friendlyReports]);
 
   // «Обзор матча» — это вход непосредственно в просмотр.
   // Промежуточная карточка со сведениями о матче больше не показывается.
