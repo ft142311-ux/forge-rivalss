@@ -15,6 +15,9 @@ test('trial match request identity is stable and scoped to the authenticated man
 test('server returns the existing owned match for a retried request without awarding XP twice', () => {
   assert.match(action, /createTrialMatchAction\(idToken: string, requestId: string\)/);
   assert.match(action, /const matchId = buildTrialMatchId\(uid, requestId\)/);
+  assert.match(action, /const priorMatchSnap = await matchRef\.get\(\)/);
+  assert.match(action, /delete priorReport\.createdAt/);
+  assert.match(action, /delete safeReport\.createdAt/);
   assert.match(action, /if \(existing\.exists\)[\s\S]*?existingReport\.homeId !== uid[\s\S]*?return existingReport/);
   assert.match(action, /tx\.create\(matchRef, \{ \.\.\.report, createdAt: FieldValue\.serverTimestamp\(\) \}\)/);
 });
@@ -22,5 +25,7 @@ test('server returns the existing owned match for a retried request without awar
 test('client retains the same request ID after transport failure and clears it after a committed result', () => {
   assert.match(store, /forge-rivals:pending-trial-match:/);
   assert.match(store, /createTrialMatchAction\(idToken, requestId\)/);
+  assert.match(store, /pendingTrialMatchRequestRef = useRef/);
+  assert.match(store, /pendingTrialMatchRequestRef\.current = \{ uid: user\.uid, requestId \}/);
   assert.match(store, /localStorage\.removeItem\(pendingKey\)/);
 });
