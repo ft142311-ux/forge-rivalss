@@ -100,12 +100,12 @@ export default function ArenaPage() {
       locked: "B-Tier License Required",
       items: {
         capacity: { label: "Stadium Capacity", desc: "Current stadium seating capacity." },
-        pressCenterLevel: { label: "Press Center", desc: "The club receives income from TV broadcasts." },
-        cafeLevel: { label: "Food Court", desc: "Allows each visitor to spend extra money." },
-        shopLevel: { label: "Fan Shop", desc: "Regular income from the fan club." },
-        screensLevel: { label: "Digital Screens", desc: "Slightly increases attendance and income from TV broadcasts." },
-        parkingLevel: { label: "Parking", desc: "Increases stadium attendance." },
-        lightingLevel: { label: "Lighting System", desc: "Eliminates the negative impact of bad weather on attendance." }
+        pressCenterLevel: { label: "Press Center", desc: "Increases TV broadcast revenue by 0.05% per level." },
+        cafeLevel: { label: "Food Court", desc: "Adds 0.05 credits per attendee per level." },
+        shopLevel: { label: "Fan Shop", desc: "Adds 0.08 credits per attendee per level." },
+        screensLevel: { label: "Digital Screens", desc: "Increases attendance and TV revenue by 0.05% per level." },
+        parkingLevel: { label: "Parking", desc: "Increases attendance by 0.05% and parking spend by 0.03 credits per visitor per level." },
+        lightingLevel: { label: "Lighting System", desc: "Restores the 2% weather attendance penalty from level 1; adds 0.05% revenue scaling per level." }
       }
     },
     ru: {
@@ -136,12 +136,12 @@ export default function ArenaPage() {
       locked: "Нужна Лицензия B-Tier",
       items: {
         capacity: { label: "Вместимость стадиона", desc: "Текущая вместимость зрительских мест." },
-        pressCenterLevel: { label: "Пресс-центр", desc: "Клуб получает доход от телетрансляций." },
-        cafeLevel: { label: "Кафе и фуд-корт", desc: "Позволяет каждому посетителю потратить дополнительные деньги." },
-        shopLevel: { label: "Магазин атрибутики", desc: "Регулярный доход от фанклуба." },
-        screensLevel: { label: "Экраны и табло", desc: "Немного увеличивает посещаемость и доход от телетрансляций." },
-        parkingLevel: { label: "Парковка", desc: "Увеличивает посещаемость стадиона." },
-        lightingLevel: { label: "Система освещения", desc: "Устраняет негативные влияние плохой погоды на посещаемость." }
+        pressCenterLevel: { label: "Пресс-центр", desc: "Увеличивает доход от телетрансляций на 0,05% за уровень." },
+        cafeLevel: { label: "Кафе и фуд-корт", desc: "Добавляет 0,05 кредита за каждого посетителя за уровень." },
+        shopLevel: { label: "Магазин атрибутики", desc: "Добавляет 0,08 кредита за каждого посетителя за уровень." },
+        screensLevel: { label: "Экраны и табло", desc: "Увеличивает посещаемость и доход от ТВ на 0,05% за уровень." },
+        parkingLevel: { label: "Парковка", desc: "Увеличивает посещаемость на 0,05% и расходы на парковку на 0,03 кредита за посетителя за уровень." },
+        lightingLevel: { label: "Система освещения", desc: "Убирает штраф к посещаемости из-за погоды в 2% с первого уровня; каждый уровень добавляет 0,05% к доходу." }
       }
     }
   };
