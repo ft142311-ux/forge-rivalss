@@ -214,14 +214,17 @@ service cloud.firestore {
           'text', 'createdAt', 'read'
         ]);
 
+      // Only the recipient may acknowledge a message as read. A sender
+      // cannot forge delivery/read receipts for messages they authored.
       allow update: if signedIn()
-        && request.auth.uid in resource.data.participants
+        && request.auth.uid == resource.data.receiverId
         && request.resource.data.senderId == resource.data.senderId
         && request.resource.data.receiverId == resource.data.receiverId
         && request.resource.data.participants == resource.data.participants
         && request.resource.data.text == resource.data.text
+        && resource.data.read == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-        && request.resource.data.read is bool;
+        && request.resource.data.read == true;
 
       allow delete: if false;
     }
