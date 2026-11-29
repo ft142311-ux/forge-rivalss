@@ -191,7 +191,7 @@ const DEFAULT_STATE: GameState = {
   scoutCandidates: async () => false, recruitCandidate: async () => false, clearScoutingReport: async () => false,
   payStaffSalaries: async () => {}, healPlayer: () => {}, launchFanCampaign: () => {},
   addTrophy: () => {}, setWorldReady: () => {}, resetProfile: async () => {},
-  sendGift: async () => false, claimGift: async () => false, generateDailyGifts: () => {},
+  sendGift: async () => false, claimGift: async () => false, generateDailyGifts: async () => false,
   runTrialMatch: async () => null,
   saveToLocal: () => {}
 };
