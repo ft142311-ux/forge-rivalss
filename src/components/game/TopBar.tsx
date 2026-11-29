@@ -63,7 +63,7 @@ export function TopBar() {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [pathname, user, rank]);
+  }, [user, rank]);
 
   if (pathname === '/') {
     return (
