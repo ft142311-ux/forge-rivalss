@@ -274,6 +274,9 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
       const gift: any = received[giftIndex];
       const amount = Number(gift.value);
       if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('INVALID_GIFT_VALUE');
+      const senderUid = String(gift.senderId || '');
+      const senderRef = senderUid && senderUid !== uid ? db.collection('players_v14').doc(senderUid) : null;
+      const senderSnap = senderRef ? await tx.get(senderRef) : null;
 
       const now = Date.now();
       const nowIso = new Date(now).toISOString();
@@ -409,6 +412,23 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
       }
 
       tx.update(profileRef, patch);
+      if (senderRef && senderSnap?.exists) {
+        const senderProfile = senderSnap.data() || {};
+        const senderHistory = Array.isArray(senderProfile.giftHistory) ? senderProfile.giftHistory : [];
+        const senderHistoryIndex = senderHistory.findIndex((entry: any) =>
+          entry && entry.giftId === cleanGiftId && entry.direction === 'sent'
+        );
+        if (senderHistoryIndex >= 0) {
+          const updatedSenderHistory = senderHistory.slice();
+          updatedSenderHistory[senderHistoryIndex] = {
+            ...updatedSenderHistory[senderHistoryIndex],
+            status: 'claimed',
+            claimedAt: nowIso,
+            effect,
+          };
+          tx.update(senderRef, { giftHistory: updatedSenderHistory.slice(-50), updatedAt: FieldValue.serverTimestamp() });
+        }
+      }
       tx.create(receiptRef, {
         userId: uid,
         giftId: cleanGiftId,
