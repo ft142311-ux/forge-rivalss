@@ -156,7 +156,7 @@ export function isMatchSideForManager(
 }
 
 function resolveMatchReportMode(match: any, collectionName?: string): string {
-  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase().replace(/[\\s_]+/g, '-');
+  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase();
   if (explicitMode) {
     const aliases: Record<string, string> = {
       'cw-basket': 'association',
