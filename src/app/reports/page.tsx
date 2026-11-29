@@ -183,8 +183,14 @@ export default function ReportsPage() {
       .filter((m: any) => (m?.type === 'trial' || m?.matchType === 'trial' || m?.isTrial === true) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'trial', isUnread: true }));
 
+    // Training fixtures share the training_matches_v1 storage collection with
+    // trial matches, but remain a distinct report type in the review queue.
+    const training = currentClubPersonal
+      .filter((m: any) => (m?.type === 'training' || m?.matchType === 'training') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .map((m: any) => ({ ...m, source: 'training', isUnread: true }));
+
     const unique = new Map<string, any>();
-    [...history, ...league, ...cup, ...friendly, ...association, ...tournament, ...trial].forEach(m => { if (m?.id && !unique.has(m.id)) unique.set(m.id, m); });
+    [...history, ...league, ...cup, ...friendly, ...association, ...tournament, ...trial, ...training].forEach(m => { if (m?.id && !unique.has(m.id)) unique.set(m.id, m); });
     return [...unique.values()].sort((a, b) => {
       const ta = new Date(a.playedAt || a.resolvedAt || a.startTime || 0).getTime();
       const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
@@ -210,11 +216,11 @@ export default function ReportsPage() {
   const t = language === 'ru' ? {
     title: 'ОБЗОР МАТЧА', subtitle: 'Последовательный просмотр новых матчей', unread: 'НОВЫЙ', view: 'НАЧАТЬ ПРОСМОТР',
     noUnread: 'ВСЕ ОТЧЕТЫ ПРОСМОТРЕНЫ', noUnreadDesc: 'Новых завершенных матчей нет. Старые результаты доступны в «Матч-центр → Мои результаты».',
-    league: 'Лига', tournament: 'Турнир', friendly: 'Товарищеский', trial: 'Пробный матч', cup: 'Кубок', basket: 'КВ', scrim: 'Скрим'
+    league: 'Лига', tournament: 'Турнир', friendly: 'Товарищеский', trial: 'Пробный матч', cup: 'Кубок', basket: 'КВ', scrim: 'Скрим', training: 'Тренировка'
   } : {
     title: 'MATCH OVERVIEW', subtitle: 'Sequential review of new matches', unread: 'NEW', view: 'START REVIEW',
     noUnread: 'ALL REPORTS REVIEWED', noUnreadDesc: 'There are no new completed matches. Old results remain in Match Center → My Results.',
-    league: 'League', tournament: 'Tournament', friendly: 'Friendly', trial: 'Trial Match', cup: 'Cup', basket: 'CW', scrim: 'Scrim'
+    league: 'League', tournament: 'Tournament', friendly: 'Friendly', trial: 'Trial Match', cup: 'Cup', basket: 'CW', scrim: 'Scrim', training: 'Training'
   };
 
   return (
