@@ -131,6 +131,10 @@ test('report queue and unread badge cover every supported manager identity in no
   for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId']) {
     assert.ok(reportsPage.includes(`where('${field}', '==', user.uid)`), `report queue is missing ${field}`);
   }
+  assert.ok(reportsPage.includes('personalHomeUidQuery'));
+  assert.ok(reportsPage.includes('personalAwayUidQuery'));
+  assert.ok(reportsPage.includes('...(personalHomeUidMatches || [])'));
+  assert.ok(reportsPage.includes('...(personalAwayUidMatches || [])'));
   for (const collection of ['cup', 'friendly', 'association', 'tournament', 'trial']) {
     assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'homeUid'`));
     assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'awayUid'`));
