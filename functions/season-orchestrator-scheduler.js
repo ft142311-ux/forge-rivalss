@@ -193,18 +193,44 @@ async function invokeDailySettlement({
   let payload;
   try { payload = await response.json(); }
   catch { throw new Error('DAILY_SETTLEMENT_INVALID_RESPONSE'); }
-  if (payload?.success !== true) throw new Error('DAILY_SETTLEMENT_UNSUCCESSFUL');
+  const matches = payload?.matches;
+  const foundation = payload?.foundation;
+  const isNonNegativeSafeInteger = (value) => Number.isSafeInteger(value) && value >= 0;
+  const isValidDateKey = (value) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(value + 'T00:00:00.000Z');
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  };
 
-  const foundation = payload.foundation || {};
+  // Do not acknowledge a partial or malformed run as successful. The route
+  // must return explicit success from both subsystems and complete payroll
+  // accounting; otherwise Cloud Scheduler's bounded retry policy must run.
+  if (
+    payload?.success !== true ||
+    matches?.success !== true ||
+    !isNonNegativeSafeInteger(matches.count) ||
+    foundation?.success !== true ||
+    !isValidDateKey(foundation.date) ||
+    !isNonNegativeSafeInteger(foundation.scanned) ||
+    !isNonNegativeSafeInteger(foundation.pages) ||
+    !isNonNegativeSafeInteger(foundation.processed) ||
+    !isNonNegativeSafeInteger(foundation.paid) ||
+    !isNonNegativeSafeInteger(foundation.unpaid) ||
+    !isNonNegativeSafeInteger(foundation.failed) ||
+    foundation.failed !== 0
+  ) {
+    throw new Error('DAILY_SETTLEMENT_UNSUCCESSFUL');
+  }
+
   return {
     success: true,
     status: response.status,
-    date: typeof foundation.date === 'string' ? foundation.date : null,
-    processed: Number.isSafeInteger(foundation.processed) ? foundation.processed : 0,
-    paid: Number.isSafeInteger(foundation.paid) ? foundation.paid : 0,
-    unpaid: Number.isSafeInteger(foundation.unpaid) ? foundation.unpaid : 0,
-    failed: Number.isSafeInteger(foundation.failed) ? foundation.failed : 0,
-    matchSettlementSuccess: payload.matches?.success !== false,
+    date: foundation.date,
+    processed: foundation.processed,
+    paid: foundation.paid,
+    unpaid: foundation.unpaid,
+    failed: foundation.failed,
+    matchSettlementSuccess: true,
   };
 }
 

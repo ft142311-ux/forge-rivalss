@@ -243,8 +243,8 @@ test('daily settlement scheduler derives the protected route and reports Foundat
         status: 200,
         json: async () => ({
           success: true,
-          matches: { success: true },
-          foundation: { date: '2026-11-29', processed: 120, paid: 9000, unpaid: 250, failed: 0 },
+          matches: { success: true, count: 14 },
+          foundation: { success: true, date: '2026-11-29', scanned: 120, pages: 1, processed: 120, paid: 9000, unpaid: 250, failed: 0 },
         }),
       };
     },
@@ -275,6 +275,32 @@ test('daily settlement scheduler fails closed on HTTP, malformed JSON and unsucc
   await assert.rejects(scheduler.invokeDailySettlement({ seasonOrchestratorUrl: url, secret: '' }), /CRON_SECRET_MISSING_OR_INVALID/);
 });
 
+test('daily settlement scheduler rejects missing, partial and malformed subsystem success envelopes', async () => {
+  const validMatches = { success: true, count: 14 };
+  const validFoundation = {
+    success: true, date: '2026-11-29', scanned: 120, pages: 1,
+    processed: 120, paid: 9000, unpaid: 250, failed: 0,
+  };
+  const invalidPayloads = [
+    { success: true },
+    { success: true, matches: validMatches },
+    { success: true, matches: { success: false, count: 0 }, foundation: validFoundation },
+    { success: true, matches: validMatches, foundation: { ...validFoundation, success: false } },
+    { success: true, matches: validMatches, foundation: { ...validFoundation, failed: 1 } },
+    { success: true, matches: validMatches, foundation: { ...validFoundation, paid: -1 } },
+    { success: true, matches: { success: true, count: -1 }, foundation: validFoundation },
+    { success: true, matches: validMatches, foundation: { ...validFoundation, date: '2026-02-30' } },
+  ];
+
+  for (const payload of invalidPayloads) {
+    await assert.rejects(scheduler.invokeDailySettlement({
+      seasonOrchestratorUrl: url,
+      secret,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => payload }),
+    }), /DAILY_SETTLEMENT_UNSUCCESSFUL/);
+  }
+});
+
 test('Firebase daily settlement scheduler runs at 00:00 Moscow time with the shared secret', () => {
   const source = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
   const start = source.indexOf('exports.runDailySettlement = functions');
@@ -286,6 +312,15 @@ test('Firebase daily settlement scheduler runs at 00:00 Moscow time with the sha
   assert.ok(scheduledFunction.includes('invokeDailySettlement('));
   assert.ok(scheduledFunction.includes('maxInstances: 1'));
   assert.ok(scheduledFunction.includes("memory: '512MB'"));
+  assert.match(scheduledFunction, /\.retryConfig\(DAILY_SETTLEMENT_RETRY_CONFIG\)/);
+  const retryConfigStart = source.indexOf('const DAILY_SETTLEMENT_RETRY_CONFIG');
+  assert.notEqual(retryConfigStart, -1);
+  const retryConfig = source.slice(retryConfigStart, start);
+  assert.match(retryConfig, /retryCount:\s*4/);
+  assert.match(retryConfig, /maxRetryDuration:\s*'1h'/);
+  assert.match(retryConfig, /minBackoffDuration:\s*'30s'/);
+  assert.match(retryConfig, /maxBackoffDuration:\s*'5m'/);
+  assert.match(retryConfig, /maxDoublings:\s*3/);
 });
 
 test('daily settlement route executes match settlement and Foundation payroll/event cycle', () => {
@@ -293,5 +328,5 @@ test('daily settlement route executes match settlement and Foundation payroll/ev
   assert.match(route, /isCronAuthorized\(request\)/);
   assert.match(route, /resolveDailyMatches\(\)/);
   assert.match(route, /runFoundationDailyCycle\(process\.env\.CRON_SECRET \|\| ''\)/);
-  assert.match(route, /matches\?\.success !== false && foundation\?\.success !== false/);
+  assert.match(route, /matches\?\.success === true && foundation\?\.success === true/);
 });

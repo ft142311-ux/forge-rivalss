@@ -488,6 +488,17 @@ exports.runTournamentSweep = functions
     return result;
   });
 
+// Retry a failed daily cycle a bounded number of times. Every manager payroll
+// and match settlement is idempotent, so transient App Hosting/Firestore failures
+// can be recovered without waiting for the next Moscow midnight.
+const DAILY_SETTLEMENT_RETRY_CONFIG = Object.freeze({
+  retryCount: 4,
+  maxRetryDuration: '1h',
+  minBackoffDuration: '30s',
+  maxBackoffDuration: '5m',
+  maxDoublings: 3,
+});
+
 // Runs daily match settlement plus Foundation payroll/events at 00:00 Moscow time.
 exports.runDailySettlement = functions
   .region('us-central1')
@@ -498,6 +509,7 @@ exports.runDailySettlement = functions
     secrets: ['CRON_SECRET'],
   })
   .pubsub.schedule('0 21 * * *')
+  .retryConfig(DAILY_SETTLEMENT_RETRY_CONFIG)
   .timeZone('UTC')
   .onRun(async () => {
     const result = await invokeDailySettlement({
