@@ -265,6 +265,7 @@ export default function Home() {
             <div>
               <p className="text-[10px] font-black uppercase tracking-[.18em] text-cyan-200">{language === 'ru' ? `СЕЗОН ${effectiveSeason} · ЧЕМПИОНАТ` : `SEASON ${effectiveSeason} · LEAGUE`}</p>
               <h2 className="mt-1 text-sm font-black uppercase text-white">{language === 'ru' ? 'Путь к чемпионству' : 'Road to the title'}</h2>
+              <p className="mt-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">{selectedLeagueId || 'ALPHA'} · {language === 'ru' ? `ДИВИЗИОН ${leagueLevel} · ГРУППА ${groupId}` : `DIVISION ${leagueLevel} · GROUP ${groupId}`}</p>
             </div>
             <span className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-2.5 py-1.5 text-xs font-black tabular-nums text-cyan-100">{playedSeasonMatches.length}/14</span>
           </div>
