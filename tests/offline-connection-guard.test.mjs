@@ -6,7 +6,7 @@ const guard = readFileSync(new URL('../src/components/game/OfflineConnectionGuar
 const layout = readFileSync(new URL('../src/app/layout.tsx', import.meta.url), 'utf8');
 
 test('offline connection guard is mounted globally outside the game loading state', () => {
-  assert.match(layout, /import \{ OfflineConnectionGuard \} from '@\/components\/game\/OfflineConnectionGuard';/);
+  assert.ok(layout.includes('import { OfflineConnectionGuard } from "@/components/game/OfflineConnectionGuard";'));
   assert.ok(layout.indexOf('<OfflineConnectionGuard />') < layout.indexOf('<FirebaseClientProvider>'));
 });
 
