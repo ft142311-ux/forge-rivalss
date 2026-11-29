@@ -248,12 +248,21 @@ export default function FriendsListPage() {
                   const counterpart = entry.direction === 'sent' ? entry.recipientName : entry.senderName;
                   const date = new Date(entry.claimedAt || entry.createdAt);
                   const dateLabel = Number.isNaN(date.getTime()) ? '' : date.toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+                  const effect = entry.effect || {};
+                  const effectLabel = effect.currency
+                    ? '+' + Number(effect.amount || 0).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US') + (effect.currency === 'crystals' ? ' 💎' : ' €')
+                    : effect.hoursReduced ? (language === 'ru' ? 'Строительство: −' : 'Construction: −') + effect.hoursReduced + ' h'
+                    : effect.playersRestored ? (language === 'ru' ? 'Восстановлено игроков: ' : 'Players restored: ') + effect.playersRestored
+                    : effect.loot?.name ? (language === 'ru' ? 'Предмет: ' : 'Item: ') + effect.loot.name
+                    : effect.skill ? (language === 'ru' ? 'Навык: ' : 'Skill: ') + effect.skill
+                    : '';
                   return (
                     <div key={entry.giftId + ':' + entry.direction + ':' + index} className="flex items-center gap-3 rounded-lg bg-background/40 px-3 py-2">
                       <div className="rounded-lg bg-secondary/60 p-2"><GiftIcon className="h-4 w-4 text-muted-foreground" /></div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[11px] font-bold">{entry.label}</p>
                         <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{entry.direction === 'sent' ? t.sent : t.from + ': ' + (counterpart || 'Manager')} · {dateLabel}</p>
+                        {effectLabel && <p className="mt-0.5 truncate text-[9px] text-emerald-400">{effectLabel}</p>}
                       </div>
                       <Badge variant="outline" className="shrink-0 text-[8px]">{statusLabel}</Badge>
                     </div>
