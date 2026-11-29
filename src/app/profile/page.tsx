@@ -57,6 +57,12 @@ export default function ProfilePage() {
   const [isResetting, setIsResetting] = useState(false);
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [isClaiming, setIsClaiming] = useState<string | null>(null);
+  const [entitlementNow, setEntitlementNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setEntitlementNow(Date.now()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const userRef = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
@@ -64,7 +70,7 @@ export default function ProfilePage() {
   }, [db, user?.uid]);
   
   const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
-  const entitlements = resolveClubEntitlements(profile ?? vipFallback);
+  const entitlements = resolveClubEntitlements(profile ?? vipFallback, entitlementNow);
   const vipActive = entitlements.isVip;
   const vipExpiryLabel = entitlements.vipUntil
     ? new Date(entitlements.vipUntil).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
