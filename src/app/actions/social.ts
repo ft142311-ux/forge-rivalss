@@ -171,6 +171,7 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
       if (!Number.isFinite(Number(gift.value)) || Number(gift.value) < 0) throw new Error('INVALID_GIFT_VALUE');
 
       const received = Array.isArray(recipient.receivedGifts) ? recipient.receivedGifts : [];
+      if (received.length >= 100) throw new Error('GIFT_INBOX_FULL');
       if (received.some((item: any) => String(item?.id) === cleanGiftId && item?.senderId === uid)) {
         throw new Error('GIFT_ALREADY_RECEIVED');
       }
