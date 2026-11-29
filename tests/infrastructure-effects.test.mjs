@@ -138,7 +138,9 @@ test('server gameplay paths consume the canonical infrastructure effects', async
   assert.match(simulation, /tacticsBonus: getInfrastructureEffects\(data\)\.tacticalStrengthMultiplier/);
   assert.match(trial, /getInfrastructureEffects\(currentProfile\)\.managerXpMultiplier/);
   assert.match(universal, /getInfrastructureEffects\(homeData\)\.managerXpMultiplier/);
-  assert.match(fans, /getInfrastructureEffects\(profileSnap\.exists/);
+  assert.match(fans, /getInfrastructureEffects\(data\)/);
+  assert.match(fans, /readArenaAttendanceState\(data\)/);
+  assert.match(fans, /applyArenaAttendanceFacilities\(baseAttendance, arenaAttendance\)/);
   assert.match(staff, /clubInfrastructureData\(data, profileSnap\.exists/);
 });
 

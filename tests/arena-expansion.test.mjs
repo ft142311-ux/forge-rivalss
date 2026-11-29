@@ -10,11 +10,14 @@ test('new club arena capacity uses the canonical 5,000-seat baseline across regi
   const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
   const matchEconomy = readFileSync(new URL('../src/app/actions/match-economy.ts', import.meta.url), 'utf8');
   const matchEconomyRules = readFileSync(new URL('../src/app/lib/match-economy-rules.ts', import.meta.url), 'utf8');
+  const arenaAttendanceRules = readFileSync(new URL('../src/app/lib/arena-attendance-rules.ts', import.meta.url), 'utf8');
   assert.match(registration, /DEFAULT_ARENA_CAPACITY = 5000/);
   assert.match(infrastructure, /arena\.capacity \?\? ARENA_BASE_CAPACITY/);
   assert.match(store, /arena: \{ capacity: ARENA_BASE_CAPACITY \}/);
   assert.match(matchEconomy, /calculateMatchEconomyFromProfile\(home, match, scoreA, scoreB\)/);
-  assert.match(matchEconomyRules, /ARENA_BASE_CAPACITY/);
+  assert.match(matchEconomyRules, /readArenaAttendanceState\(home\)/);
+  assert.match(arenaAttendanceRules, /ARENA_BASE_CAPACITY/);
+  assert.match(arenaAttendanceRules, /ARENA_MIN_SUPPORTED_CAPACITY/);
   assert.match(matchEconomyRules, /readArenaCapacity/);
   assert.match(matchEconomyRules, /readInfrastructureLevel\(arena, 'pressCenterLevel'\)/);
 });
