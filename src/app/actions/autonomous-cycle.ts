@@ -5,6 +5,7 @@ import { isPlayerSkillKey } from '@/game/player-skills';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { resolveMatchInjury } from '@/app/lib/player-injury-rules';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { aggregatePlayerCombatStats } from '@/app/lib/player-combat-stats';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
@@ -695,8 +696,11 @@ export async function resolveDailyMatches() {
           awayManagerXpAttempt?.skippedReason ? { userId: awayId, reason: awayManagerXpAttempt.skippedReason } : null,
         ].filter(Boolean);
         const officialClub = true;
+        const matchResolvedAtMs = Date.now();
 
         const updatePostMatchPlayers = (clubData: any, side: 'home' | 'away') => {
+          const infrastructure = getInfrastructureEffects(clubData);
+          const trainingMultiplier = infrastructure.seniorTrainingMultiplier;
           const lineup = clubData.lineup || {};
           const ids = ['carry', 'mid', 'offlane', 'support', 'full_support'].map(slot => lineup[slot]).filter(Boolean);
           const gamesPlayed = Math.max(1, simulation.games.length);
@@ -735,7 +739,11 @@ export async function resolveDailyMatches() {
                 physical: nextPlayer.physical,
                 resilience: nextPlayer.resilience,
               };
-              const trained = applyTraining(foundationPlayer, focus as TrainingSkill, minutes).player;
+              const trained = applyTraining(
+                foundationPlayer,
+                focus as TrainingSkill,
+                Math.round(minutes * trainingMultiplier),
+              ).player;
               nextPlayer = { ...nextPlayer, proStats: trained.proStats, skillCaps: trained.skillCaps, trainingProgress: trained.trainingProgress };
             }
             const officialMatches = Number(nextPlayer.chemistryMatches || 0) + (officialClub ? 1 : 0);
@@ -753,10 +761,22 @@ export async function resolveDailyMatches() {
             season.successfulActions = Number(season.successfulActions || 0) + Math.max(0, kills + assists);
             season.warnings = Number(season.warnings || 0) + Number(nextPlayer.warningCount || 0);
             season.postMatchRating = Number(season.postMatchRating || 0) + Number(perf[0]?.rating || perf[0]?.performance || 0);
+            const injury = resolveMatchInjury(nextPlayer, {
+              matchId: matchDoc.id,
+              matchType: String(m.matchType || m.type || 'league'),
+              minutesPlayed: Math.min(120, Math.max(0, minutes)),
+              injuryRiskMultiplier: infrastructure.injuryRiskMultiplier,
+              healingSpeedMultiplier: infrastructure.healingSpeedMultiplier,
+              tactics: clubData.tactics || clubData.tacticalSettings || {},
+              nowMs: matchResolvedAtMs,
+            });
             return {
               ...nextPlayer,
+              ...(injury || {}),
               seasonStats: season,
-              fatigue: Math.max(0, Number(nextPlayer.fatigue ?? 100) - 16),
+              fatigue: Math.max(0, Math.min(100,
+                Number(nextPlayer.fatigue ?? 100) - 16 + infrastructure.postMatchFatigueRecovery,
+              )),
               form: Math.max(35, Math.min(100, Number(nextPlayer.form ?? 100) + (Number(minutes) >= 45 ? 1 : -1))),
               chemistryMatches: officialMatches,
               lineupMatches: Number(nextPlayer.lineupMatches || 0) + 1,
