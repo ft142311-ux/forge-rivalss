@@ -81,8 +81,18 @@ export default function ReportsPage() {
     if (!db || !user?.uid) return null;
     return query(collection(db, 'matches_v2'), where('awayId', '==', user.uid), where('isFinished', '==', true));
   }, [db, user?.uid]);
+  const personalHomeUidQuery = useMemoFirebase(() => {
+    if (!db || !user?.uid) return null;
+    return query(collection(db, 'matches_v2'), where('homeUid', '==', user.uid), where('isFinished', '==', true));
+  }, [db, user?.uid]);
+  const personalAwayUidQuery = useMemoFirebase(() => {
+    if (!db || !user?.uid) return null;
+    return query(collection(db, 'matches_v2'), where('awayUid', '==', user.uid), where('isFinished', '==', true));
+  }, [db, user?.uid]);
   const { data: personalHomeMatches } = useCollection(personalHomeQuery);
   const { data: personalAwayMatches } = useCollection(personalAwayQuery);
+  const { data: personalHomeUidMatches } = useCollection(personalHomeUidQuery);
+  const { data: personalAwayUidMatches } = useCollection(personalAwayUidQuery);
 
   // Match modes accept both legacy club IDs and explicit manager UID fields.
   // A single OR query per collection keeps the unread queue aligned with the
@@ -141,7 +151,7 @@ export default function ReportsPage() {
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'history', isUnread: true }));
 
-    const personal = [...officialLeagueReports, ...(personalHomeMatches || []), ...(personalAwayMatches || []), ...(cupReports || []), ...(tournamentReports || []), ...(trainingReports || [])];
+    const personal = [...officialLeagueReports, ...(personalHomeMatches || []), ...(personalAwayMatches || []), ...(personalHomeUidMatches || []), ...(personalAwayUidMatches || []), ...(cupReports || []), ...(tournamentReports || []), ...(trainingReports || [])];
     const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
@@ -180,7 +190,7 @@ export default function ReportsPage() {
       const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
       return tb - ta;
     });
-  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, cupReports, tournamentReports, trainingReports, associationReports, friendlyReports]);
+  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, personalHomeUidMatches, personalAwayUidMatches, cupReports, tournamentReports, trainingReports, associationReports, friendlyReports]);
 
   // «Обзор матча» — это вход непосредственно в просмотр.
   // Промежуточная карточка со сведениями о матче больше не показывается.
