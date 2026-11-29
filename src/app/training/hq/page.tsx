@@ -29,7 +29,7 @@ const ACCEL_CREWS = [
 
 export default function HQPage() {
   const { 
-    hq, hq, staff, credits, crystals, startHQConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
+    hq, staff, credits, crystals, startHQConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
   } = useGameState();
   const { toast } = useToast();
   
@@ -41,7 +41,7 @@ export default function HQPage() {
     } catch {
       return null;
     }
-  }, [selectedFacility, hq, hq, staff]);
+  }, [selectedFacility, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
