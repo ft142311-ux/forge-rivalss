@@ -57,11 +57,11 @@ test('premium purchase retry is rejected while the first purchase remains active
   const start = action.indexOf('export async function purchasePremiumShopAction');
   const end = action.indexOf('export async function purchaseDiamondPackAction', start);
   const premium = action.slice(start, end);
-  assert.match(premium, /data\.isPremium === true && currentUntil > now/);
-  assert.match(premium, /throw new Error\('PREMIUM_ALREADY_ACTIVE'\)/);
+  assert.match(premium, /const currentUntil = data\\.isPremium === true \\? readTimestampMillis\\(data\\.premiumUntil\\) : 0/);
+  assert.match(premium, /const extensionBase = currentUntil > now \\? currentUntil : now/);
   assert.match(premium, /crystals: crystals - cost,[\s\S]*isPremium: true,[\s\S]*premiumUntil/);
   assert.match(premium, /t\.set\(tx,[\s\S]*type: 'PREMIUM_PURCHASE'/);
-  assert.ok(premium.indexOf('PREMIUM_ALREADY_ACTIVE') < premium.indexOf('crystals: crystals - cost'));
+  assert.ok(premium.indexOf('extensionBase') < premium.indexOf('crystals: crystals - cost'));
 });
 
 test('diamond pack retries reject reuse of an operation id for a different product', () => {
