@@ -47,8 +47,7 @@ export default function ProfilePage() {
     isPremium, premiumUntil, resetProfile, trophies, receivedGifts = [], claimGift
   } = useGameState();
   const { user, isUserLoading } = useUser();
-  const entitlements = resolveClubEntitlements({ activeLicenseTier, isPremium, premiumUntil });
-  const vipActive = entitlements.isVip;
+  const vipFallback = { activeLicenseTier, isPremium, premiumUntil };
   const auth = useAuth();
   const db = useFirestore();
   const router = useRouter();
@@ -65,6 +64,11 @@ export default function ProfilePage() {
   }, [db, user?.uid]);
   
   const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
+  const entitlements = resolveClubEntitlements(profile ?? vipFallback);
+  const vipActive = entitlements.isVip;
+  const vipExpiryLabel = entitlements.vipUntil
+    ? new Date(entitlements.vipUntil).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
 
   useEffect(() => {
     if (!isUserLoading && !user) {
@@ -219,6 +223,17 @@ export default function ProfilePage() {
             <div className="flex items-center justify-center gap-2 mt-1">
               <Badge variant="outline" className="text-[8px] border-primary/30 text-primary uppercase font-black">{entitlements.licenseName}</Badge>
               {vipActive && <Badge className="text-[8px] bg-yellow-500 text-black uppercase font-black"><Crown className="w-3 h-3 mr-1" />VIP</Badge>}
+            </div>
+            <div className="mt-2 text-center space-y-1">
+              <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+                {language === 'ru' ? 'Лимит состава' : 'Senior roster limit'}: {entitlements.squadLimit}
+                {' · '}{entitlements.managerXpMultiplier}x XP
+              </p>
+              {vipActive && vipExpiryLabel && (
+                <p className="text-[9px] font-semibold text-yellow-500">
+                  {language === 'ru' ? 'VIP действует до' : 'VIP active until'}: {vipExpiryLabel}
+                </p>
+              )}
             </div>
           </div>
         </div>
