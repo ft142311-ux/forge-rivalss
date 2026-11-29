@@ -13,6 +13,7 @@ import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { isTournamentMatchLeaseExpired, TOURNAMENT_MATCH_LEASE_MS } from '@/app/lib/tournament-match-lease';
 import { TOURNAMENT_MATCH_MAX_ATTEMPTS, TOURNAMENT_MATCH_RETRY_EXHAUSTED } from '@/app/lib/tournament-match-health';
 import { reconcileTournamentOperationalHealth } from '@/app/lib/tournament-cycle-health-firestore';
+import { mergeTournamentCatalogEntries } from '@/app/lib/tournament-catalog';
 import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
 import { getTournamentRegistrationCapacity, getTournamentRegistrationWindow, normalizeTournamentRegisteredIds } from '@/app/lib/tournament-registration-window';
 import { isTournamentStageFixtureCompatible } from '@/app/lib/tournament-stage-transition';
@@ -1106,8 +1107,20 @@ export async function getTournamentCatalogAction(idToken: string) {
     await requireServerActor(idToken);
     const db = getAdminDb();
     const date = getMoscowDateString();
-    const snap = await db.collection('tournaments_v1').where('date', '==', date).get();
-    return { success: true, tournaments: toSerializable(snap.docs.map(d => ({ id: d.id, ...d.data() }))) };
+    const tournamentsRef = db.collection('tournaments_v1');
+    // Keep a tournament discoverable until it finishes, even if delayed matches
+    // carry it past Moscow midnight. Registration remains scoped to today's set.
+    const [todaySnap, activeSnap] = await Promise.all([
+      tournamentsRef.where('date', '==', date).get(),
+      tournamentsRef.where('status', 'in', ['initializing', 'groups', 'active']).get(),
+    ]);
+    return {
+      success: true,
+      tournaments: toSerializable(mergeTournamentCatalogEntries(
+        todaySnap.docs.map((doc: any) => ({ ...doc.data(), id: doc.id })),
+        activeSnap.docs.map((doc: any) => ({ ...doc.data(), id: doc.id })),
+      )),
+    };
   } catch (e: any) {
     return { success: false, error: e?.message || 'TOURNAMENT_LIST_FAILED', tournaments: [] };
   }
