@@ -127,3 +127,21 @@ test('the menu badge and report queue share the same one-time historical unread 
   assert.match(matchReportAction, /rawUnreadCutoff: unknown = 0/);
   assert.match(matchReportAction, /Math\.min\(requestedCutoff, Date\.now\(\)\)/);
 });
+
+
+test('report queue and unread badge cover every supported manager identity in non-league modes', () => {
+  for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid']) {
+    assert.match(reportsPage, new RegExp(`where\\('\\$\{field\}', '==', user\\.uid\\)`));
+  }
+  for (const field of ['hostId', 'challengerId']) {
+    assert.match(reportsPage, new RegExp(`where\\('\\$\{field\}', '==', user\\.uid\\)`));
+  }
+  for (const collection of ['cup', 'friendly', 'association', 'tournament', 'trial']) {
+    assert.match(matchReportAction, new RegExp(`collectionName: MATCH_COLLECTIONS\\.\\$\{collection\}, field: 'homeUid'`));
+    assert.match(matchReportAction, new RegExp(`collectionName: MATCH_COLLECTIONS\\.\\$\{collection\}, field: 'awayUid'`));
+  }
+  assert.match(reportsPage, /const cupReportsQuery[\\s\\S]*?or\\(/);
+  assert.match(reportsPage, /const friendlyReportsQuery[\\s\\S]*?or\\(/);
+  assert.match(reportsPage, /const associationReportsQuery[\\s\\S]*?or\\(/);
+  assert.doesNotMatch(reportsPage, /cupHomeMatches|cupAwayMatches|friendlyHostReports|friendlyAwayReports|associationHostMatches|associationChallengerMatches/);
+});
