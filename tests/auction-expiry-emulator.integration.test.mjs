@@ -19,7 +19,21 @@ async function withIsolatedFirestore(t) {
   const prefix = `auctionExpiryTest_${randomUUID().replaceAll('-', '')}_`;
   const names = ['market_v7', 'players_v14', 'economy_transactions', 'transfer_history', 'notifications_v7', 'system_v1', 'system_jobs_v1'];
   const db = {
-    collection: name => firestore.collection(prefix + name),
+    collection: name => {
+      const collection = firestore.collection(prefix + name);
+      if (name !== 'players_v14') return collection;
+      // Auction integration fixtures default to S-Tier so these scenarios test
+      // escrow, refunds and settlement independently of bid-cap policy.
+      // Dedicated bid-limit tests cover the lower license tiers.
+      const originalDoc = collection.doc.bind(collection);
+      collection.doc = (...args) => {
+        const ref = originalDoc(...args);
+        const originalSet = ref.set.bind(ref);
+        ref.set = (data, ...options) => originalSet({ activeLicenseTier: 1, ...data }, ...options);
+        return ref;
+      };
+      return collection;
+    },
     runTransaction: callback => firestore.runTransaction(callback),
   };
   t.after(async () => {
