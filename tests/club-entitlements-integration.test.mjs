@@ -12,6 +12,7 @@ test('match XP, daily reward, association permissions and roster creation use sh
   assert.match(source('../src/app/actions/associations.ts'), /resolveClubEntitlements\(profile\)\.canJoinAssociation/);
   assert.match(source('../src/app/actions/associations.ts'), /resolveClubEntitlements\(profile\)\.canCreateAssociation/);
   assert.match(source('../src/app/actions/shop.ts'), /owned\.length >= resolveClubEntitlements\(data\)\.squadLimit/);
+  assert.match(source('../src/app/lib/youth-academy.ts'), /owned\.length >= resolveClubEntitlements\(profile, nowMs\)\.squadLimit/);
 });
 
 test('both auction transaction paths cap bids using the bidder entitlement', () => {
