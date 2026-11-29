@@ -16,6 +16,41 @@ export function getMatchCollectionName(mode: MatchStorageMode): string {
   return MATCH_COLLECTIONS[mode];
 }
 
+/**
+ * Resolve the canonical storage collection for a report copy.
+ *
+ * Explicit aliases are normalized without rewriting arbitrary characters.
+ * Unknown explicit modes are deliberately not treated as league reports.
+ * Only mode-less legacy records retain the historical league fallback.
+ */
+export function getCanonicalMatchReportCollection(match: any): string | null {
+  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase();
+  if (explicitMode) {
+    const normalizedMode = explicitMode.replace(/[\\s_]+/g, '-');
+    const modeToCollection: Record<string, string> = {
+      league: MATCH_COLLECTIONS.league,
+      cup: MATCH_COLLECTIONS.cup,
+      'pyramid-cup': MATCH_COLLECTIONS.cup,
+      tournament: MATCH_COLLECTIONS.tournament,
+      friendly: MATCH_COLLECTIONS.friendly,
+      'friendly-match': MATCH_COLLECTIONS.friendly,
+      association: MATCH_COLLECTIONS.association,
+      basket: MATCH_COLLECTIONS.association,
+      'cw-basket': MATCH_COLLECTIONS.association,
+      trial: MATCH_COLLECTIONS.trial,
+      'trial-match': MATCH_COLLECTIONS.trial,
+      training: MATCH_COLLECTIONS.training,
+    };
+    return modeToCollection[normalizedMode] || null;
+  }
+
+  const declaredCollection = String(match?.reportCollection || '').trim();
+  if ((MATCH_REPORT_COLLECTIONS as readonly string[]).includes(declaredCollection)) {
+    return declaredCollection;
+  }
+  return MATCH_COLLECTIONS.league;
+}
+
 /** Collections searched by the Match Center when opening a report by ID. */
 export const MATCH_REPORT_COLLECTIONS = [
   MATCH_COLLECTIONS.league,

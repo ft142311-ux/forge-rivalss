@@ -3,7 +3,7 @@
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { FieldValue } from 'firebase-admin/firestore';
-import { MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
+import { getCanonicalMatchReportCollection, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
 import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 
@@ -18,14 +18,7 @@ function isMatchReportParticipant(match: any, uid: string): boolean {
 }
 
 function isCanonicalMatchReportCopy(collectionName: string, match: any): boolean {
-  const mode = String(match?.matchType || match?.type || 'league').toLowerCase();
-  const expectedCollection = mode === 'cup' ? MATCH_COLLECTIONS.cup
-    : mode === 'friendly' ? MATCH_COLLECTIONS.friendly
-    : mode === 'association' || mode === 'cw-basket' ? MATCH_COLLECTIONS.association
-    : mode === 'tournament' ? MATCH_COLLECTIONS.tournament
-    : mode === 'trial' || mode === 'training' ? MATCH_COLLECTIONS.trial
-    : MATCH_COLLECTIONS.league;
-  return collectionName === expectedCollection;
+  return getCanonicalMatchReportCollection(match) === collectionName;
 }
 
 /**
