@@ -106,16 +106,14 @@ test('legacy rank-based report access requires exact league, group and division 
 });
 
 
-test('reports queue aggregates the trial match collection queried for the current manager', () => {
+test('reports queue aggregates the canonical training collection for trial reports', () => {
   const aggregationStart = reportsPage.indexOf('const personal = [');
   const aggregationEnd = reportsPage.indexOf(';', aggregationStart);
   assert.ok(aggregationStart >= 0 && aggregationEnd > aggregationStart);
   const aggregation = reportsPage.slice(aggregationStart, aggregationEnd);
-  assert.match(aggregation, /\.\.\.\(trainingHomeMatches \|\| \[\]\)/);
-  assert.match(aggregation, /\.\.\.\(trainingAwayMatches \|\| \[\]\)/);
-  assert.equal((aggregation.match(/\.\.\.\(trainingHomeMatches \|\| \[\]\)/g) || []).length, 1);
-  assert.equal((aggregation.match(/\.\.\.\(trainingAwayMatches \|\| \[\]\)/g) || []).length, 1);
-  assert.match(reportsPage, /m\?\.type === 'trial'.*m\?\.matchType === 'trial'.*m\?\.isTrial === true/);
+  assert.match(aggregation, /\\.\\.\\.\\(trainingReports \\|\\| \\[\\]\\)/);
+  assert.equal((aggregation.match(/\\.\\.\\.\\(trainingReports \\|\\| \\[\\]\\)/g) || []).length, 1);
+  assert.match(reportsPage, /m\\?\\.type === 'trial'.*m\\?\\.matchType === 'trial'.*m\\?\\.isTrial === true/);
 });
 
 test('the menu badge and report queue share the same one-time historical unread cutoff', () => {
@@ -130,15 +128,12 @@ test('the menu badge and report queue share the same one-time historical unread 
 
 
 test('report queue and unread badge cover every supported manager identity in non-league modes', () => {
-  for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid']) {
-    assert.match(reportsPage, new RegExp(`where\\('\\$\{field\}', '==', user\\.uid\\)`));
-  }
-  for (const field of ['hostId', 'challengerId']) {
-    assert.match(reportsPage, new RegExp(`where\\('\\$\{field\}', '==', user\\.uid\\)`));
+  for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId']) {
+    assert.ok(reportsPage.includes(`where('${field}', '==', user.uid)`), `report queue is missing ${field}`);
   }
   for (const collection of ['cup', 'friendly', 'association', 'tournament', 'trial']) {
-    assert.match(matchReportAction, new RegExp(`collectionName: MATCH_COLLECTIONS\\.\\$\{collection\}, field: 'homeUid'`));
-    assert.match(matchReportAction, new RegExp(`collectionName: MATCH_COLLECTIONS\\.\\$\{collection\}, field: 'awayUid'`));
+    assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'homeUid'`));
+    assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'awayUid'`));
   }
   assert.match(reportsPage, /const cupReportsQuery[\\s\\S]*?or\\(/);
   assert.match(reportsPage, /const friendlyReportsQuery[\\s\\S]*?or\\(/);
