@@ -7,15 +7,20 @@ const cycle = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', imp
 const expirySweep = readFileSync(new URL('../src/app/lib/auction-expiry-sweep.ts', import.meta.url), 'utf8');
 const proMarket = readFileSync(new URL('../src/app/actions/pro-market.ts', import.meta.url), 'utf8');
 const bidCore = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.meta.url), 'utf8');
+const bidLimitsCore = readFileSync(new URL('../src/app/lib/auction-settlement.ts', import.meta.url), 'utf8');
 
-test('PRO and Youth auction bid ceilings are enforced by the server to match their interfaces', () => {
-  assert.match(bidCore, /const minimumBid = Math\.ceil\(currentBid \* 1\.03\)/);
-  assert.match(bidCore, /const entitlementMaxBid = Math\.floor\(maxBidBase \* entitlements\.maxBidMultiplier\)/);
-  assert.match(bidCore, /const defaultMaxBid = marketKind === 'youth' \? Math\.min\(currentBid \* 4, entitlementMaxBid\) : entitlementMaxBid/);
-  assert.match(bidCore, /const maxBid = Math\.min\(resolveAuctionMaxBid\(lot\.maxBid, defaultMaxBid\), entitlementMaxBid\)/);
-  assert.equal((bidCore.match(/resolveAuctionMaxBid\(lot\.startingPrice, currentBid\)/g) || []).length, 2);
-  assert.match(bidCore, /if \(bid < minimumBid\) throw new Error\('BID_TOO_LOW'\)/);
-  assert.match(bidCore, /if \(bid > maxBid\) throw new Error\('BID_TOO_HIGH'\)/);
+test('PRO and Youth auction bid ceilings are enforced by the shared server/UI resolver', () => {
+  assert.match(bidCore, /const minimumBid = Math\\.ceil\\(currentBid \\* 1\\.03\\)/);
+  assert.equal((bidCore.match(/resolveAuctionBidLimits\\(\\{/g) || []).length, 2);
+  assert.ok(bidCore.includes('maxBidMultiplier: resolveClubEntitlements(bidder).maxBidMultiplier'));
+  assert.ok(bidCore.includes('maxBidMultiplier: resolveClubEntitlements(bidderData).maxBidMultiplier'));
+  assert.ok(bidLimitsCore.includes("marketKind === 'youth'"));
+  assert.ok(bidLimitsCore.includes('Math.max(currentBid, resolveAuctionMaxBid(startingPrice, currentBid))'));
+  assert.ok(bidLimitsCore.includes('Math.floor(maxBidBase * maxBidMultiplier)'));
+  assert.ok(bidLimitsCore.includes('Math.min(currentBid * 4, entitlementMaxBid)'));
+  assert.ok(bidLimitsCore.includes('Math.min(resolveAuctionMaxBid(configuredMaxBid, defaultMaxBid), entitlementMaxBid)'));
+  assert.match(bidCore, /if \\(bid < minimumBid\\) throw new Error\\('BID_TOO_LOW'\\)/);
+  assert.match(bidCore, /if \\(bid > maxBid\\) throw new Error\\('BID_TOO_HIGH'\\)/);
   assert.match(bidCore, /typeof amount !== 'number'/);
   assert.match(bidCore, /typeof marketId !== 'string'/);
 });
