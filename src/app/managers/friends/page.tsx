@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { cn } from '@/lib/utils';
 import { getMoscowTime } from '@/app/lib/time-utils';
+import { normalizeFriendConnections } from '@/app/lib/friends';
 import { useToast } from '@/hooks/use-toast';
 import {
   Dialog,
@@ -62,16 +63,11 @@ export default function FriendsListPage() {
   const { data: outgoingFriends, isLoading: isOutLoading } = useCollection(outgoingQuery);
   const { data: incomingFriends, isLoading: isInLoading } = useCollection(incomingQuery);
 
-  const friends = useMemo(() => {
-    const list: any[] = [];
-    if (outgoingFriends) {
-      outgoingFriends.forEach(f => list.push({ id: f.toId, name: f.toName }));
-    }
-    if (incomingFriends) {
-      incomingFriends.forEach(f => list.push({ id: f.fromId, name: f.fromName }));
-    }
-    return list;
-  }, [outgoingFriends, incomingFriends]);
+  const friends = useMemo(() => normalizeFriendConnections(
+    outgoingFriends || [],
+    incomingFriends || [],
+    user?.uid || '',
+  ), [outgoingFriends, incomingFriends, user?.uid]);
 
   useEffect(() => {
     if (!isUserLoading && !user) {
