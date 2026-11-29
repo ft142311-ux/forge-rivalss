@@ -81,7 +81,7 @@ export default function HQPage() {
       finishAt: "Finalizing at",
       facilities: "Department Upgrades",
       items: {
-        hrLevel: { label: "HR Department", desc: "Adds one staff slot per level (base capacity: 2)." },
+        hrLevel: { label: "HR Department", desc: "Sets staff capacity to level + 1, with a minimum of 2 employees." },
         financeLevel: { label: "Finance Dept", desc: "Reduces construction costs by 1% per level, capped at 20%." },
         scoutsLevel: { label: "Scouting Center", desc: "Unlocks the analyst role, whose match-analysis bonus strengthens the team." },
         pressOfficeLevel: { label: "Press Service", desc: "Boosts fan-group growth by 1% per level (max 25%) and TV revenue." },
@@ -108,7 +108,7 @@ export default function HQPage() {
       finishAt: "Завершение в",
       facilities: "Улучшение отделов",
       items: {
-        hrLevel: { label: "Отдел кадров", desc: "Добавляет 1 место для сотрудника за уровень (базовая вместимость — 2)." },
+        hrLevel: { label: "Отдел кадров", desc: "Вместимость персонала равна уровню +1, минимум 2 сотрудника." },
         financeLevel: { label: "Финансы", desc: "Снижает стоимость строительства на 1% за уровень, максимум на 20%." },
         scoutsLevel: { label: "Скауты", desc: "Открывает найм аналитика: его бонус усиливает команду в матчах." },
         pressOfficeLevel: { label: "Пресс-служба", desc: "Увеличивает прирост фан-групп на 1% за уровень (до 25%) и доход от ТВ." },
