@@ -113,9 +113,14 @@ export async function placeSpecialMarketBidWithDb(
 
     const currentBid = resolveAuctionPrice(lot.currentBid, lot.startingPrice, 0);
     const minimumBid = Math.ceil(currentBid * 1.03);
+    const currency = marketKind === 'pro' ? 'crystals' : 'credits';
+    const previousBidderId = resolveAuctionBidderId(lot);
+    if (previousBidderId && previousBidderId === sellerId) {
+      throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
+    }
     const maxBidBase = marketKind === 'youth'
       ? currentBid
-      : resolveAuctionMaxBid(lot.startingPrice, currentBid);
+      : Math.max(currentBid, resolveAuctionMaxBid(lot.startingPrice, currentBid));
     const entitlements = resolveClubEntitlements(bidder);
     const entitlementMaxBid = Math.floor(maxBidBase * entitlements.maxBidMultiplier);
     const defaultMaxBid = marketKind === 'youth' ? Math.min(currentBid * 4, entitlementMaxBid) : entitlementMaxBid;
@@ -125,11 +130,6 @@ export async function placeSpecialMarketBidWithDb(
     }
     if (bid < minimumBid) throw new Error('BID_TOO_LOW');
     if (bid > maxBid) throw new Error('BID_TOO_HIGH');
-    const currency = marketKind === 'pro' ? 'crystals' : 'credits';
-    const previousBidderId = resolveAuctionBidderId(lot);
-    if (previousBidderId && previousBidderId === sellerId) {
-      throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
-    }
     const previousEscrow = resolvePreviousAuctionBidEscrow({
       currency,
       escrowCurrency: lot.escrowCurrency,
@@ -297,7 +297,13 @@ export async function placeStandardMarketBidWithDb(
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
     const minimumBid = Math.ceil(currentBid * 1.03);
-    const maxBidBase = resolveAuctionMaxBid(lot.startingPrice, currentBid);
+    const previousBidderId = resolveAuctionBidderId(lot);
+    // A legacy or corrupt lot must not refund a seller-funded self-bid to the seller
+    // while allowing a third party to buy the player at the inflated price.
+    if (previousBidderId && previousBidderId === sellerId) {
+      throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
+    }
+    const maxBidBase = Math.max(currentBid, resolveAuctionMaxBid(lot.startingPrice, currentBid));
     const entitlementMaxBid = Math.floor(maxBidBase * resolveClubEntitlements(bidderData).maxBidMultiplier);
     const maxBid = Math.min(resolveAuctionMaxBid(lot.maxBid, entitlementMaxBid), entitlementMaxBid);
     if (!Number.isSafeInteger(minimumBid) || !Number.isSafeInteger(maxBid) || maxBid < minimumBid) {
@@ -306,12 +312,6 @@ export async function placeStandardMarketBidWithDb(
     if (amount < minimumBid) throw new Error('BID_TOO_LOW');
     if (amount > maxBid) throw new Error('BID_TOO_HIGH');
 
-    const previousBidderId = resolveAuctionBidderId(lot);
-    // A legacy or corrupt lot must not refund a seller-funded self-bid to the seller
-    // while allowing a third party to buy the player at the inflated price.
-    if (previousBidderId && previousBidderId === sellerId) {
-      throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
-    }
     const previousEscrow = resolvePreviousAuctionBidEscrow({
       currency,
       escrowCurrency: lot.escrowCurrency,
