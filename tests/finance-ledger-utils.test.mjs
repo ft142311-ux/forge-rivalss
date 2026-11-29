@@ -58,7 +58,7 @@ test('Moscow midnight separates transactions into different game days', () => {
   ], Date.parse('2026-11-29T12:00:00.000Z'));
 
   const nonZero = result.chartData.filter(day => day.netChange !== 0);
-  assert.deepEqual(nonZero.map(day => [day.day, day.netChange]), [['28', 10], ['29', 20]]);
+  assert.deepEqual(nonZero.map(day => [day.day, day.netChange]), [['11-28', 10], ['11-29', 20]]);
 });
 
 test('recent transactions are sorted newest first and match revenue is isolated', () => {
