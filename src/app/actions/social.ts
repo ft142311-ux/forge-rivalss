@@ -207,7 +207,7 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
 
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { readFoundationRoster } from '@/game/foundation/guards';
-import { applyFoundationDailyTrainingBonus, applyTraining } from '@/game/foundation/training';
+import { applyFoundationDailyTrainingBonus, readFoundationDailyTrainingBonus, trainingCap } from '@/game/foundation/training';
 import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
 import { getConstructionFinishMillis } from '@/app/lib/infrastructure-construction';
 
@@ -307,12 +307,17 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
           if (![1, 3, 6].includes(amount)) throw new Error('INVALID_GIFT_VALUE');
           const roster = readFoundationRoster(profile.ownedPlayers || []);
           if (!roster.length) throw new Error('ROSTER_EMPTY');
-          const trainingBonus = Math.min(0.24, amount * 0.04);
+          const requestedTrainingBonus = Math.min(0.24, amount * 0.04);
+          let appliedTrainingBonus = 0;
           patch.ownedPlayers = roster.map((player) => {
             const rested = { ...player, form: 100, fatigue: 0 };
-            return applyFoundationDailyTrainingBonus(rested, trainingBonus, today);
+            const currentBonus = readFoundationDailyTrainingBonus(rested, today);
+            const bonus = Math.min(requestedTrainingBonus, Math.max(0, 0.25 - currentBonus));
+            if (bonus <= 0) return rested;
+            appliedTrainingBonus = Math.max(appliedTrainingBonus, bonus);
+            return applyFoundationDailyTrainingBonus(rested, bonus, today);
           });
-          effect = { playersRestored: roster.length, dailyTrainingBonus: trainingBonus };
+          effect = { playersRestored: roster.length, dailyTrainingBonus: appliedTrainingBonus };
           break;
         }
         case 'curse': {
@@ -323,10 +328,18 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
           const skillIndex = giftStableIndex(uid + ':' + cleanGiftId + ':skill', PLAYER_SKILL_KEYS.length);
           const player = roster[playerIndex];
           const skill = PLAYER_SKILL_KEYS[skillIndex];
-          const trained = applyTraining(player, skill, amount * 90).player;
-          const fatigue = Number(trained.fatigue);
+          const currentSkill = Number(player.proStats?.[skill] ?? 0);
+          const skillCap = trainingCap(player, skill);
+          const nextSkill = Math.min(skillCap, currentSkill + amount * 2);
+          const fatigue = Number(player.fatigue);
+          if (!Number.isFinite(currentSkill) || currentSkill < 0 || currentSkill > 100) throw new Error('PLAYER_SKILL_INVALID');
           if (!Number.isFinite(fatigue) || fatigue < 0 || fatigue > 100) throw new Error('PLAYER_FATIGUE_INVALID');
-          const nextPlayer = { ...trained, fatigue: Math.min(100, fatigue + amount * 5) };
+          const nextPlayer = {
+            ...player,
+            proStats: { ...player.proStats, [skill]: nextSkill },
+            trainingProgress: { ...(player.trainingProgress || {}), [skill]: nextSkill >= skillCap ? 0 : Number(player.trainingProgress?.[skill] || 0) },
+            fatigue: Math.min(100, fatigue + amount * 5),
+          };
           patch.ownedPlayers = roster.map((item, index) => index === playerIndex ? nextPlayer : item);
           effect = { playerId: player.id, playerName: String((player as any).name || ''), skill, fatigueAdded: amount * 5 };
           break;
