@@ -16,6 +16,27 @@ service cloud.firestore {
       return signedIn() && (data.fromId == request.auth.uid || data.toId == request.auth.uid);
     }
 
+    function managerDisplayName(userId) {
+      let profile = get(/databases/$(database)/documents/players_v14/$(userId)).data;
+      return profile.get('displayName', '') is string
+        && profile.get('displayName', '') != ''
+        ? profile.get('displayName', '')
+        : 'Manager';
+    }
+
+    function managerClubName(userId) {
+      let profile = get(/databases/$(database)/documents/players_v14/$(userId)).data;
+      return profile.get('clubName', '') is string
+        && profile.get('clubName', '') != ''
+        ? profile.get('clubName', '')
+        : managerDisplayName(userId);
+    }
+
+    function managerClubLogo(userId) {
+      let profile = get(/databases/$(database)/documents/players_v14/$(userId)).data;
+      return profile.get('clubLogo', '') is string ? profile.get('clubLogo', '') : '';
+    }
+
     // Presence timestamps are written/read only by trusted server actions.
     // Public clients receive only a derived online boolean from the manager directory.
     match /manager_presence_v1/{userId} {
@@ -177,7 +198,11 @@ service cloud.firestore {
         && request.resource.data.participants[0] != request.resource.data.participants[1]
         && request.resource.data.senderId in request.resource.data.participants
         && request.resource.data.receiverId in request.resource.data.participants
-        // Premium identity is authoritative profile state, not client input.
+        // Sender identity and Premium state are authoritative profile data,
+        // never values a client can forge in a private message.
+        && request.resource.data.senderName == managerDisplayName(request.auth.uid)
+        && request.resource.data.senderClubName == managerClubName(request.auth.uid)
+        && request.resource.data.senderClubLogo == managerClubLogo(request.auth.uid)
         && request.resource.data.senderIsPremium == (
           get(/databases/$(database)/documents/players_v14/$(request.auth.uid)).data.isPremium == true
         )
