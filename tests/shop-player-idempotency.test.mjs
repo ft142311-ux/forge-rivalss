@@ -49,7 +49,7 @@ test('license purchase retry cannot debit twice because the tier transition is s
   const license = action.slice(start, end);
   assert.match(license, /tier !== current - 1/);
   assert.match(license, /crystals: crystals - cost,[\s\S]*activeLicenseTier: tier/);
-  assert.match(license, /t\.set\(tx,[\s\S]*type: 'LICENSE_PURCHASE'/);
+  assert.match(license, /t\.create\(tx,[\s\S]*type: 'LICENSE_PURCHASE'/);
   assert.ok(license.indexOf('tier !== current - 1') < license.indexOf('crystals: crystals - cost'));
 });
 
@@ -57,10 +57,10 @@ test('premium renewal extends the active term and the transaction receipt preven
   const start = action.indexOf('export async function purchasePremiumShopAction');
   const end = action.indexOf('export async function purchaseDiamondPackAction', start);
   const premium = action.slice(start, end);
-  assert.match(premium, /const currentUntil = data\\.isPremium === true \\? readTimestampMillis\\(data\\.premiumUntil\\) : 0/);
+  assert.match(premium, /const currentUntil = data\.isPremium === true \? readTimestampMillis\(data\.premiumUntil\) : 0/);
   assert.match(premium, /const extensionBase = currentUntil > now \\? currentUntil : now/);
   assert.match(premium, /crystals: crystals - cost,[\s\S]*isPremium: true,[\s\S]*premiumUntil/);
-  assert.match(premium, /t\.set\(tx,[\s\S]*type: 'PREMIUM_PURCHASE'/);
+  assert.match(premium, /t\.create\(tx,[\s\S]*type: 'PREMIUM_PURCHASE'/);
   assert.ok(premium.indexOf('extensionBase') < premium.indexOf('crystals: crystals - cost'));
 });
 
