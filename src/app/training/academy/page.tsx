@@ -64,9 +64,9 @@ export default function AcademyPage() {
       finishAt: "Finalizing at",
       facilities: "Academy Objects",
       items: {
-        youthBootcampLevel: { label: "Youth Bootcamp", desc: "Significantly speeds up the training process for all youth students." },
-        streamingLevel: { label: "Streaming Center", desc: "Slightly increases fan base and total number of students in the academy." },
-        scoutsLevel: { label: "Academy Scouts", desc: "Enables discovery of more gifted and talented players during recruitment." },
+        youthBootcampLevel: { label: "Youth Bootcamp", desc: "Adds one academy slot and 3% youth training per level (training bonus capped at 25%)." },
+        streamingLevel: { label: "Streaming Center", desc: "Boosts fan-group growth by 0.5% per level, capped at 15%." },
+        scoutsLevel: { label: "Academy Scouts", desc: "Adds 1.25 scouting talent points per level, capped at 20 levels." },
         discoLevel: { label: "Youth Club", desc: "Base daily departure chance is 0.5% per eligible youth. Each level reduces it by 7.5%, up to 75%." }
       }
     },
@@ -88,9 +88,9 @@ export default function AcademyPage() {
       finishAt: "Завершение в",
       facilities: "Объекты Академии",
       items: {
-        youthBootcampLevel: { label: "Молодежный Буткемп", desc: "Значительно ускоряет процесс тренировки всех юниоров академии." },
-        streamingLevel: { label: "Стриминг", desc: "Немного увеличивает фанбазу и общее количество занимающихся в школе игроков." },
-        scoutsLevel: { label: "Скауты", desc: "Позволяет находить более одаренных и талантливых игроков при наборе." },
+        youthBootcampLevel: { label: "Молодежный Буткемп", desc: "Добавляет 1 место в академии и 3% к тренировке юниоров за уровень (бонус тренировки максимум 25%)." },
+        streamingLevel: { label: "Стриминг", desc: "Увеличивает прирост фан-групп на 0,5% за уровень, максимум на 15%." },
+        scoutsLevel: { label: "Скауты", desc: "Добавляет 1,25 пункта таланта при наборе за уровень, максимум 20 уровней." },
         discoLevel: { label: "Дискотека", desc: "Базовый ежедневный шанс ухода — 0,5% для каждого подходящего юниора. Каждый уровень снижает его на 7,5%, максимум на 75%." }
       }
     }
