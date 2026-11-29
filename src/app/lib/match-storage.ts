@@ -26,7 +26,7 @@ export function getMatchCollectionName(mode: MatchStorageMode): string {
 export function getCanonicalMatchReportCollection(match: any): string | null {
   const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase();
   if (explicitMode) {
-    const normalizedMode = explicitMode.replace(/[\\s_]+/g, '-');
+    const normalizedMode = explicitMode.replaceAll('_', '-').split(' ').filter(Boolean).join('-');
     const modeToCollection: Record<string, string> = {
       league: MATCH_COLLECTIONS.league,
       cup: MATCH_COLLECTIONS.cup,
