@@ -2062,5 +2062,5 @@ test('Firestore Emulator preserves exact-expiry lockless legacy standard listing
   assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), []);
   assert.equal((await sellerRef.get()).get('credits'), 285);
   assert.equal((await buyerRef.get()).get('credits'), 700);
-  assert.deepEqual((await buyerRef.get()).get('ownedPlayers').map((entry: any) => entry.id), ['lockless-legacy-player']);
+  assert.deepEqual((await buyerRef.get()).get('ownedPlayers').map(entry => entry.id), ['lockless-legacy-player']);
 });

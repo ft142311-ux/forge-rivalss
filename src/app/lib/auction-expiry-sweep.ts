@@ -69,9 +69,6 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const sellerHasCrossRosterDuplicate = lot.isYouth === true &&
           sellerOwnedPlayers.some((player: any) => String(player?.id) === playerId);
         const sellerIndex = sellerPlayers.findIndex((player: any) => String(player?.id) === playerId);
-        const sellerPlayerLockId = sellerIndex >= 0
-          ? String(sellerPlayers[sellerIndex]?.transferMarketId || '').trim()
-          : '';
         // A stale lot must not sell or unlock a player already reserved by a
         // newer listing. Only non-youth legacy lots may omit their lock ID.
         const sellerPlayerLockIdMatchesLot = lot.isYouth === true
