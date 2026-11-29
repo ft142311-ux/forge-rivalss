@@ -33,10 +33,11 @@ export default function FriendsListPage() {
   const router = useRouter();
   const db = useFirestore();
   const { toast } = useToast();
-  const { language, isLoaded, activeLicenseTier, availableGiftsToSend = [], sendGift } = useGameState();
+  const { language, isLoaded, activeLicenseTier, availableGiftsToSend = [], receivedGifts = [], giftLootInventory = [], sendGift, claimGift } = useGameState();
   const [selectedFriend, setSelectedFriend] = useState<{id: string, name: string} | null>(null);
   const [showGiftModal, setShowGiftModal] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [claimingGiftId, setClaimingGiftId] = useState<string | null>(null);
   const [isActionProcessing, setIsActionProcessing] = useState(false);
 
   const isSTier = activeLicenseTier === 1;
@@ -96,7 +97,8 @@ export default function FriendsListPage() {
       giftSub: "Select a gift to send to",
       noGifts: "No gifts available today",
       noGiftsDesc: "Gifts reset every 24 hours at 00:00 MSK.",
-      offline: "OFFLINE: Alliance node unavailable."
+      offline: "OFFLINE: Alliance node unavailable.",
+      inbox: "RECEIVED GIFTS", claim: "CLAIM", loot: "SECRET CHEST LOOT", from: "FROM"
     },
     ru: {
       title: "МОИ ДРУЗЬЯ",
@@ -118,7 +120,8 @@ export default function FriendsListPage() {
       giftSub: "Выберите подарок для",
       noGifts: "На сегодня подарков нет",
       noGiftsDesc: "Подарки выдаются каждые 24 часа в 00:00 МСК.",
-      offline: "ОФЛАЙН: Узел альянса недоступен."
+      offline: "ОФЛАЙН: Узел альянса недоступен.",
+      inbox: "ПОЛУЧЕННЫЕ ПОДАРКИ", claim: "ЗАБРАТЬ", loot: "ДОБЫЧА СЕКРЕТНОГО СУНДУКА", from: "ОТ"
     }
   }[language as 'en' | 'ru'];
 
@@ -204,6 +207,50 @@ export default function FriendsListPage() {
           <p className="text-muted-foreground text-[10px] uppercase tracking-widest">{t.subtitle}</p>
         </div>
       </header>
+
+      {(receivedGifts.length > 0 || giftLootInventory.length > 0) && (
+        <section className="mb-6 space-y-3">
+          {receivedGifts.length > 0 && (
+            <Card className="glass-card border-accent/20 bg-accent/5">
+              <CardContent className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-black uppercase tracking-widest text-accent">{t.inbox}</h2>
+                  <Badge variant="outline" className="border-accent/30 text-accent">{receivedGifts.length}</Badge>
+                </div>
+                {receivedGifts.map((gift: Gift) => (
+                  <div key={gift.id} className="rounded-xl border border-white/10 bg-background/50 p-3 flex items-center gap-3">
+                    <div className="rounded-lg bg-accent/10 p-2"><GiftIcon className="w-5 h-5 text-accent" /></div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold uppercase text-white truncate">{gift.label}</p>
+                      <p className="text-[9px] text-muted-foreground uppercase mt-1">{t.from}: {gift.senderName || 'Manager'}</p>
+                    </div>
+                    <Button size="sm" className="h-8 px-3 text-[9px] font-black uppercase" disabled={!!claimingGiftId}
+                      onClick={async () => {
+                        setClaimingGiftId(gift.id);
+                        try { await claimGift(gift); } finally { setClaimingGiftId(null); }
+                      }}>
+                      {claimingGiftId === gift.id ? <Loader2 className="w-4 h-4 animate-spin" /> : t.claim}
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+          {giftLootInventory.length > 0 && (
+            <Card className="glass-card border-yellow-500/20 bg-yellow-500/5">
+              <CardContent className="p-4 space-y-2">
+                <h2 className="text-xs font-black uppercase tracking-widest text-yellow-400">{t.loot}</h2>
+                {giftLootInventory.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between rounded-lg bg-background/40 px-3 py-2">
+                    <span className="text-xs font-bold text-white">{item.name}</span>
+                    <Badge variant="outline" className="border-yellow-500/30 text-yellow-400">{item.rarity}</Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </section>
+      )}
 
       <div className="space-y-2">
         {(isOutLoading || isInLoading) ? (
