@@ -46,8 +46,7 @@ export function OfflineConnectionGuard() {
       setOffline(true);
     };
     const handleOnline = () => {
-      // The browser's online event is the signal to resume; reload only the
-      // current page so React/Firebase can re-establish their subscriptions.
+      // The browser reports that a network connection is available again.
       setChecking(false);
       setOffline(false);
     };
