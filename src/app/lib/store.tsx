@@ -602,7 +602,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     try {
       const result = await sendFriendGiftAction(await user.getIdToken(true), gift.id, friendId, state.language === 'ru' ? 'ru' : 'en');
       if (!result.success) {
-        toast({ variant: 'destructive', title: result.error || 'GIFT_SEND_FAILED' });
+        toast({ variant: 'destructive', title: ('error' in result ? result.error : undefined) || 'GIFT_SEND_FAILED' });
         return false;
       }
       return true;
@@ -621,7 +621,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         state.language === 'ru' ? 'ru' : 'en',
       );
       if (!result.success) {
-        const code = result.error || 'GIFT_CLAIM_FAILED';
+        const code = ('error' in result ? result.error : undefined) || 'GIFT_CLAIM_FAILED';
         const ruMessages: Record<string, string> = {
           NO_ACTIVE_CONSTRUCTION: 'Нет активного строительства. Подарок сохранён — попробуйте забрать его позже.',
           ROSTER_EMPTY: 'В составе пока нет игроков. Подарок сохранён.',
@@ -654,8 +654,9 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         state.language === 'ru' ? 'ru' : 'en',
       );
       if (!result.success) {
-        if (result.error !== 'S_TIER_REQUIRED') {
-          console.warn('[GIFTS] Daily gift generation failed:', result.error || 'GIFT_GENERATION_FAILED');
+        const errorCode = 'error' in result ? result.error : undefined;
+        if (errorCode !== 'S_TIER_REQUIRED') {
+          console.warn('[GIFTS] Daily gift generation failed:', errorCode || 'GIFT_GENERATION_FAILED');
         }
         return false;
       }
