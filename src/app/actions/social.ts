@@ -187,12 +187,27 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
         createdAt: new Date().toISOString(),
         claimed: false,
       };
+      const sentHistory = Array.isArray(sender.giftHistory) ? sender.giftHistory : [];
+      const receivedHistory = Array.isArray(recipient.giftHistory) ? recipient.giftHistory : [];
+      const historyBase = {
+        giftId: cleanGiftId,
+        giftType: transferredGift.type,
+        label: transferredGift.label,
+        value: transferredGift.value,
+        senderId: uid,
+        senderName,
+        recipientId: cleanFriendId,
+        recipientName: String(recipient.clubName || recipient.displayName || 'Manager').slice(0, 80),
+        createdAt: transferredGift.createdAt,
+      };
       tx.update(senderRef, {
         availableGiftsToSend: available.filter((item: any) => String(item?.id) !== cleanGiftId),
+        giftHistory: [...sentHistory, { ...historyBase, direction: 'sent', status: 'sent' }].slice(-50),
         updatedAt: FieldValue.serverTimestamp(),
       });
       tx.update(recipientRef, {
         receivedGifts: [...received, transferredGift],
+        giftHistory: [...receivedHistory, { ...historyBase, direction: 'received', status: 'received' }].slice(-50),
         updatedAt: FieldValue.serverTimestamp(),
       });
       tx.create(receiptRef, {
@@ -264,8 +279,28 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
       const nowIso = new Date(now).toISOString();
       const today = moscowCalendarDate(new Date(now));
       const updatedReceived = received.filter((_: any, index: number) => index !== giftIndex);
+      const giftHistory = Array.isArray(profile.giftHistory) ? profile.giftHistory : [];
+      const historyIndex = giftHistory.findIndex((entry: any) =>
+        entry && entry.giftId === cleanGiftId && entry.direction === 'received'
+      );
+      const nextGiftHistory = giftHistory.slice();
+      const claimedHistory = {
+        giftId: cleanGiftId,
+        giftType: String(gift.type),
+        label: String(gift.label || 'Gift').slice(0, 120),
+        value: amount,
+        senderId: String(gift.senderId || ''),
+        senderName: String(gift.senderName || 'Manager').slice(0, 80),
+        direction: 'received',
+        status: 'claimed',
+        createdAt: String(gift.createdAt || nowIso),
+        claimedAt: nowIso,
+      };
+      if (historyIndex >= 0) nextGiftHistory[historyIndex] = { ...nextGiftHistory[historyIndex], ...claimedHistory };
+      else nextGiftHistory.push(claimedHistory);
       const patch: Record<string, any> = {
         receivedGifts: updatedReceived,
+        giftHistory: nextGiftHistory.slice(-50),
         updatedAt: FieldValue.serverTimestamp(),
       };
       let effect: Record<string, any> = {};
