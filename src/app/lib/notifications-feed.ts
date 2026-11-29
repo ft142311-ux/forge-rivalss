@@ -1,0 +1,109 @@
+export type ClubNotification = {
+  id: string;
+  kind: 'gift' | 'youth_departure' | 'daily_reward' | 'next_match';
+  title: string;
+  description: string;
+  createdAt: number;
+  href: string;
+};
+
+function timestamp(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (value && typeof value === 'object') {
+    const candidate = value as Record<string, unknown>;
+    if (typeof candidate.toMillis === 'function') {
+      try {
+        const parsed = Number((candidate.toMillis as () => unknown)());
+        return Number.isFinite(parsed) ? parsed : 0;
+      } catch { return 0; }
+    }
+    const seconds = Number(candidate.seconds ?? candidate._seconds);
+    if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;
+  }
+  return 0;
+}
+
+export function buildClubNotifications(input: {
+  gifts?: unknown;
+  youthDepartures?: unknown;
+  lastRewardClaimDate?: unknown;
+  today: string;
+  rewardDay?: number;
+  nextMatch?: unknown;
+  nowMs?: number;
+}): ClubNotification[] {
+  const now = Number.isFinite(input.nowMs) ? Number(input.nowMs) : Date.now();
+  const items: ClubNotification[] = [];
+
+  const gifts = Array.isArray(input.gifts) ? input.gifts : [];
+  for (const value of gifts) {
+    if (!value || typeof value !== 'object') continue;
+    const gift = value as Record<string, any>;
+    const id = String(gift.id ?? '').trim();
+    if (!id || gift.claimed === true) continue;
+    const sender = String(gift.senderName || '').trim();
+    const label = String(gift.label || gift.type || 'Gift').trim();
+    items.push({
+      id: `gift:${id}`,
+      kind: 'gift',
+      title: 'Новое послание клуба',
+      description: sender ? `${sender} отправил вам: ${label}` : `Вам отправлено: ${label}`,
+      createdAt: timestamp(gift.createdAt) || now,
+      href: '/profile',
+    });
+  }
+
+  const departures = Array.isArray(input.youthDepartures) ? input.youthDepartures : [];
+  for (const value of departures) {
+    if (!value || typeof value !== 'object') continue;
+    const departure = value as Record<string, any>;
+    const id = String(departure.id ?? '').trim();
+    if (!id) continue;
+    const name = String(departure.name || 'Игрок академии');
+    items.push({
+      id: `youth-departure:${id}`,
+      kind: 'youth_departure',
+      title: 'Изменения в академии',
+      description: `${name} завершил карьеру в академии`,
+      createdAt: timestamp(departure.date) || now,
+      href: '/youth-academy/squad',
+    });
+  }
+
+  const lastClaim = String(input.lastRewardClaimDate ?? '').trim();
+  if (input.today && lastClaim !== input.today) {
+    items.push({
+      id: `daily-reward:${input.today}`,
+      kind: 'daily_reward',
+      title: 'Ежедневная награда доступна',
+      description: `Можно получить награду за день ${Math.max(1, Number(input.rewardDay) || 1)}`,
+      createdAt: now,
+      href: '/',
+    });
+  }
+
+  if (input.nextMatch && typeof input.nextMatch === 'object') {
+    const match = input.nextMatch as Record<string, any>;
+    const matchAt = timestamp(match.startTime ?? match.scheduledAt ?? match.date);
+    if (matchAt > now) {
+      const id = String(match.id ?? match.matchId ?? matchAt);
+      const opponent = String(match.opponentName || match.awayName || match.homeName || 'Следующий соперник');
+      items.push({
+        id: `next-match:${id}`,
+        kind: 'next_match',
+        title: 'Приближается матч',
+        description: `Следующая игра: ${opponent}`,
+        createdAt: matchAt,
+        href: match.id || match.matchId ? `/match?id=${encodeURIComponent(id)}` : '/events',
+      });
+    }
+  }
+
+  const unique = new Map<string, ClubNotification>();
+  for (const item of items) unique.set(item.id, item);
+  return [...unique.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
