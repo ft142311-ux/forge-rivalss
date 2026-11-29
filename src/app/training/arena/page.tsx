@@ -20,6 +20,8 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { PlaceHolderImages } from '@/app/lib/placeholder-images';
 import { ARENA_BASE_CAPACITY, getArenaExpansionQuote } from '@/app/lib/arena-expansion';
+import { getInfrastructureConstructionQuote } from '@/app/lib/infrastructure-construction';
+import { applyInfrastructureCostDiscount } from '@/app/lib/infrastructure-effects';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -29,12 +31,20 @@ const ACCEL_CREWS = [
 
 export default function ArenaPage() {
   const { 
-    arena, credits, crystals, startCapacityExpansion, startArenaConstruction, 
+    arena, hq, staff, credits, crystals, startCapacityExpansion, startArenaConstruction, 
     accelerateConstruction, checkConstructions, language, isLoaded, activeLicenseTier, isPremium
   } = useGameState();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
+  const selectedConstructionQuote = useMemo(() => {
+    if (!selectedFacility) return null;
+    try {
+      return getInfrastructureConstructionQuote('arena', selectedFacility, (arena as any)[selectedFacility], { hq, staff });
+    } catch {
+      return null;
+    }
+  }, [selectedFacility, arena, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [showCapacityDialog, setShowCapacityDialog] = useState(false);
   const [isExpanding, setIsExpanding] = useState(false);
@@ -42,6 +52,11 @@ export default function ArenaPage() {
   const selectedExpansionSeats = expansionSeats[0] || 500;
   const currentArenaCapacity = Number(arena?.capacity ?? ARENA_BASE_CAPACITY);
   const expansionQuote = useMemo(() => getArenaExpansionQuote(selectedExpansionSeats, currentArenaCapacity), [selectedExpansionSeats, currentArenaCapacity]);
+  const expansionCost = useMemo(
+    () => applyInfrastructureCostDiscount(expansionQuote.cost, { hq, staff }),
+    [expansionQuote.cost, hq, staff],
+  );
+  const expansionSavings = expansionQuote.cost - expansionCost;
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -161,10 +176,8 @@ export default function ArenaPage() {
   }, [arena]);
 
   const handleFacilityUpgrade = async () => {
-    if (!selectedFacility) return;
-    const currentLevel = (arena as any)[selectedFacility];
-    const cost = 15000 * (currentLevel + 1);
-    if (await startArenaConstruction(selectedFacility as any, cost)) {
+    if (!selectedFacility || !selectedConstructionQuote) return;
+    if (await startArenaConstruction(selectedFacility as any)) {
       toast({ title: t.inProgress });
       setSelectedFacility(null);
     }
@@ -355,7 +368,13 @@ export default function ArenaPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                 <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                <p className="text-sm font-bold text-accent">€ {expansionQuote.cost.toLocaleString('de-DE')}</p>
+                {expansionSavings > 0 && (
+                  <p className="text-[9px] text-muted-foreground line-through">€ {expansionQuote.cost.toLocaleString('de-DE')}</p>
+                )}
+                <p className="text-sm font-bold text-accent">€ {expansionCost.toLocaleString('de-DE')}</p>
+                {expansionSavings > 0 && (
+                  <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {expansionSavings.toLocaleString('de-DE')}</p>
+                )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                 <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
@@ -368,14 +387,14 @@ export default function ArenaPage() {
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-muted-foreground">{language === 'ru' ? 'Ваш баланс' : 'Your balance'}</span>
-              <strong className={credits < expansionQuote.cost ? 'text-red-400' : 'text-white'}>€ {credits.toLocaleString('de-DE')}</strong>
+              <strong className={credits < expansionCost ? 'text-red-400' : 'text-white'}>€ {credits.toLocaleString('de-DE')}</strong>
             </div>
           </div>
           <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
             <Button
               className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]"
               onClick={handleCapacityExpansion}
-              disabled={isExpanding || credits < expansionQuote.cost}
+              disabled={isExpanding || credits < expansionCost}
             >
               {isExpanding ? (language === 'ru' ? 'Начинаем строительство...' : 'Starting construction...') : t.confirm}
             </Button>
@@ -397,15 +416,22 @@ export default function ArenaPage() {
             <div className="p-6 grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5 shadow-inner">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                 <p className="text-sm font-bold text-accent italic">€ {(15000 * (((arena as any)[selectedFacility] || 0) + 1)).toLocaleString()}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[9px] text-muted-foreground line-through">€ {selectedConstructionQuote.grossCost.toLocaleString('de-DE')}</p>
+                 )}
+                 <p className="text-sm font-bold text-accent italic">€ {selectedConstructionQuote?.cost.toLocaleString('de-DE') ?? '—'}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {selectedConstructionQuote.discountAmount.toLocaleString('de-DE')}</p>
+                 )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5 shadow-inner">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
-                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {4 * (((arena as any)[selectedFacility] || 0) + 1)} {t.hours}</p>
+                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {selectedConstructionQuote?.durationHours ?? '—'} {t.hours}</p>
               </div>
             </div>
             <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
-              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}>
+              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}
+                  disabled={!selectedConstructionQuote || credits < selectedConstructionQuote.cost}>
                 {t.confirm}
               </Button>
             </DialogFooter>

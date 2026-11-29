@@ -1,4 +1,5 @@
 import { ARENA_BASE_CAPACITY, getArenaExpansionQuote } from './arena-expansion';
+import { applyInfrastructureCostDiscount } from './infrastructure-effects';
 
 export type ConstructionSection = 'arena' | 'hq' | 'bootcamp' | 'academy' | 'medical';
 
@@ -9,6 +10,53 @@ export const ALLOWED_CONSTRUCTION_IDS: Record<ConstructionSection, string[]> = {
   academy: ['youthBootcampLevel', 'streamingLevel', 'scoutsLevel', 'discoLevel'],
   medical: ['physiotherapyLevel', 'massageLevel', 'psychiatristLevel', 'labLevel', 'psychologistLevel'],
 };
+
+export const CONSTRUCTION_CONFIG: Record<ConstructionSection, { baseCost: number; baseHours: number }> = {
+  arena: { baseCost: 15000, baseHours: 4 },
+  hq: { baseCost: 25000, baseHours: 4 },
+  bootcamp: { baseCost: 40000, baseHours: 4 },
+  academy: { baseCost: 35000, baseHours: 4 },
+  medical: { baseCost: 30000, baseHours: 4 },
+};
+
+export type InfrastructureConstructionQuote = {
+  nextLevel: number;
+  grossCost: number;
+  cost: number;
+  discountAmount: number;
+  durationHours: number;
+  durationMs: number;
+};
+
+/** One authoritative quote for server charging and player-facing estimates. */
+export function getInfrastructureConstructionQuote(
+  section: ConstructionSection,
+  id: string,
+  currentValue: unknown,
+  profile: unknown,
+): InfrastructureConstructionQuote {
+  const config = CONSTRUCTION_CONFIG[section];
+  if (!config || !ALLOWED_CONSTRUCTION_IDS[section]?.includes(id)) {
+    throw new Error('INVALID_CONSTRUCTION');
+  }
+  const nextLevel = getNextConstructionLevel(currentValue);
+  const grossCost = config.baseCost * nextLevel;
+  const durationHours = config.baseHours * nextLevel;
+  const durationMs = durationHours * 60 * 60 * 1000;
+  if (!Number.isSafeInteger(grossCost) || grossCost < 0 ||
+      !Number.isSafeInteger(durationMs) || durationMs <= 0) {
+    throw new Error('INVALID_CONSTRUCTION_STATE');
+  }
+  const cost = applyInfrastructureCostDiscount(grossCost, profile);
+  return {
+    nextLevel,
+    grossCost,
+    cost,
+    discountAmount: grossCost - cost,
+    durationHours,
+    durationMs,
+  };
+}
 
 function readNonNegativeInteger(value: unknown, fallback: number): number {
   if (value === undefined || value === null) {

@@ -8,20 +8,13 @@ import {
   ALLOWED_CONSTRUCTION_IDS,
   getConstructionFinishMillis,
   getConstructionStartBlocker,
-  getNextConstructionLevel,
+  CONSTRUCTION_CONSTRUCTION_CONFIG,
+  getInfrastructureConstructionQuote,
   resolveConstructionFinalization,
   type ConstructionSection,
 } from '@/app/lib/infrastructure-construction';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { applyInfrastructureCostDiscount } from '@/app/lib/infrastructure-effects';
-
-const CONFIG: Record<ConstructionSection, { baseCost: number; baseHours: number }> = {
-  arena: { baseCost: 15000, baseHours: 4 },
-  hq: { baseCost: 25000, baseHours: 4 },
-  bootcamp: { baseCost: 40000, baseHours: 4 },
-  academy: { baseCost: 35000, baseHours: 4 },
-  medical: { baseCost: 30000, baseHours: 4 },
-};
 
 function errorMessage(error: any) {
   return error instanceof Error ? error.message : String(error || 'CONSTRUCTION_FAILED');
@@ -30,7 +23,7 @@ function errorMessage(error: any) {
 export async function startConstructionAction(idToken: string, section: ConstructionSection, id: string) {
   try {
     const { uid } = await requireServerActor(idToken);
-    if (!CONFIG[section] || !ALLOWED_CONSTRUCTION_IDS[section]?.includes(id)) throw new Error('INVALID_CONSTRUCTION');
+    if (!CONSTRUCTION_CONFIG[section] || !ALLOWED_CONSTRUCTION_IDS[section]?.includes(id)) throw new Error('INVALID_CONSTRUCTION');
 
     const db = getAdminDb();
     const playerRef = db.collection('players_v14').doc(uid);
@@ -49,14 +42,14 @@ export async function startConstructionAction(idToken: string, section: Construc
       const startBlocker = getConstructionStartBlocker(finishes, now);
       if (startBlocker) throw new Error(startBlocker);
 
-      const nextLevel = getNextConstructionLevel(sectionState[id]);
-      const grossCost = CONFIG[section].baseCost * nextLevel;
-      const cost = applyInfrastructureCostDiscount(grossCost, p);
+      const quote = getInfrastructureConstructionQuote(section, id, sectionState[id], p);
+      const { nextLevel, grossCost, cost, discountAmount, durationMs } = quote;
       const credits = Number(p.credits || 0);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
-      const startIso = new Date().toISOString();
-      const finishIso = new Date(Date.now() + CONFIG[section].baseHours * nextLevel * 3600000).toISOString();
+      const now = Date.now();
+      const startIso = new Date(now).toISOString();
+      const finishIso = new Date(now + durationMs).toISOString();
       const targets = { ...(sectionState.constructionTargets || {}) };
       const accelerated = { ...(sectionState.isAccelerated || {}) };
 
@@ -85,7 +78,7 @@ export async function startConstructionAction(idToken: string, section: Construc
         referenceId: `${section}:${id}:L${nextLevel}`,
         description: `Construction ${section}/${id} level ${nextLevel}`,
         grossAmount: grossCost,
-        discountAmount: grossCost - cost,
+        discountAmount,
         balanceBefore: credits,
         balanceAfter: credits - cost,
         timestamp: FieldValue.serverTimestamp(),
@@ -180,7 +173,7 @@ export async function accelerateConstructionAction(idToken: string, section: str
   try {
     const { uid } = await requireServerActor(idToken);
     const isArenaCapacity = section === 'arena' && id === 'capacity';
-    if (!(section in CONFIG) || (!isArenaCapacity && !ALLOWED_CONSTRUCTION_IDS[section as ConstructionSection]?.includes(id))) {
+    if (!(section in CONSTRUCTION_CONFIG) || (!isArenaCapacity && !ALLOWED_CONSTRUCTION_IDS[section as ConstructionSection]?.includes(id))) {
       throw new Error('INVALID_ACCELERATION_TARGET');
     }
     const allowedMultiplierPrices: Record<number, number> = { 2: 100, 4: 250, 8: 600 };
@@ -249,7 +242,7 @@ export async function finalizeConstructionsAction(idToken: string) {
       const p = snap.data() || {};
       const updates: Record<string, any> = { updatedAt: FieldValue.serverTimestamp() };
 
-      for (const section of Object.keys(CONFIG) as ConstructionSection[]) {
+      for (const section of Object.keys(CONSTRUCTION_CONFIG) as ConstructionSection[]) {
         const state = { ...(p[section] || {}) };
         const finishes = { ...(state.constructionFinishes || {}) };
         const starts = { ...(state.constructionStarts || {}) };

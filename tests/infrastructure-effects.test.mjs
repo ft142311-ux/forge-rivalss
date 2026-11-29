@@ -136,7 +136,8 @@ test('server gameplay paths consume the canonical infrastructure effects', async
     readFile(new URL('../src/app/actions/foundation-advanced.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/foundation-staff.ts', import.meta.url), 'utf8'),
   ]);
-  assert.match(construction, /applyInfrastructureCostDiscount\(grossCost, p\)/);
+  assert.match(construction, /getInfrastructureConstructionQuote\(section, id, sectionState\[id\], p\)/);
+  assert.match(construction, /applyInfrastructureCostDiscount\(quote\.cost, p\)/);
   assert.match(training, /getInfrastructureEffects\(data\)/);
   assert.match(match, /getInfrastructureEffects\(profile\)/);
   assert.match(simulation, /tacticsBonus: getInfrastructureEffects\(data\)\.tacticalStrengthMultiplier/);
