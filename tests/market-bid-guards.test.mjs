@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 
 const expirySweepSource = readFileSync(new URL('../src/app/lib/auction-expiry-sweep.ts', import.meta.url), 'utf8');
 import {
+  isStandardMarketReservationOwnedByLot,
+  isStandardMarketReservationValidForBid,
   resolveMarketBidExpiryMs,
   resolveMarketBidPrice,
 } from '../src/app/lib/market-bid-guards.ts';
@@ -118,7 +120,51 @@ test('standard transfer bids verify that the seller still owns the uniquely list
   assert.match(helper, /async function assertStandardMarketSellerListing/);
   assert.match(helper, /const sellerSnap = await tx\.get\(sellerRef\)/);
   assert.match(helper, /matches\.length !== 1/);
-  assert.match(helper, /lockId !== marketId/);
+  assert.match(helper, /isStandardMarketReservationValidForBid/);
   assert.match(helper, /MARKET_LOT_STALE/);
-  assert.match(helper, /await assertStandardMarketSellerListing\(tx, db, lot, marketId, now\)/);
+  assert.match(helper, /await assertStandardMarketSellerListing\(tx, db, lot, marketId, now, expiresAt\)/);
+});
+
+
+test('standard bid reservation must identify this lot and cover its full expiry', () => {
+  const now = 2_000_000;
+  const expiry = now + 60_000;
+  assert.equal(isStandardMarketReservationValidForBid({
+    transferMarketId: 'lot-1',
+    onTransferUntil: new Date(expiry + 1_000).toISOString(),
+  }, 'lot-1', expiry, now), true);
+  assert.equal(isStandardMarketReservationValidForBid({
+    transferMarketId: 'other-lot',
+    onTransferUntil: new Date(expiry + 1_000).toISOString(),
+  }, 'lot-1', expiry, now), false);
+  assert.equal(isStandardMarketReservationValidForBid({
+    transferMarketId: 'lot-1',
+    onTransferUntil: null,
+  }, 'lot-1', expiry, now), false);
+  assert.equal(isStandardMarketReservationValidForBid({
+    onTransferUntil: new Date(expiry).toISOString(),
+  }, 'lot-1', expiry, now), true, 'exact-expiry legacy reservation remains supported');
+  assert.equal(isStandardMarketReservationValidForBid({
+    onTransferUntil: new Date(expiry + 1_000).toISOString(),
+  }, 'lot-1', expiry, now), false, 'a lockless record cannot identify a newer lot');
+  assert.equal(isStandardMarketReservationValidForBid({}, 'lot-1', expiry, now), false);
+});
+
+test('standard expiry settlement requires a matching lot reservation but preserves identified legacy locks', () => {
+  const expiry = 2_000_000;
+  assert.equal(isStandardMarketReservationOwnedByLot({
+    transferMarketId: 'lot-1',
+    onTransferUntil: 'reserved',
+  }, 'lot-1', expiry), true, 'existing identified legacy lot can finish');
+  assert.equal(isStandardMarketReservationOwnedByLot({
+    transferMarketId: 'newer-lot',
+    onTransferUntil: new Date(expiry).toISOString(),
+  }, 'lot-1', expiry), false);
+  assert.equal(isStandardMarketReservationOwnedByLot({
+    onTransferUntil: new Date(expiry).toISOString(),
+  }, 'lot-1', expiry), true, 'exact-expiry lockless legacy lot can finish');
+  assert.equal(isStandardMarketReservationOwnedByLot({}, 'lot-1', expiry), false);
+  assert.equal(isStandardMarketReservationOwnedByLot({
+    onTransferUntil: new Date(expiry + 1).toISOString(),
+  }, 'lot-1', expiry), false);
 });

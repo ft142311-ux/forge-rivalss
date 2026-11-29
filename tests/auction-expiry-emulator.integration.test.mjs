@@ -1939,3 +1939,128 @@ test('Firestore Emulator rejects standard bids when the seller market ID exists 
   assert.equal((await lotRef.get()).get('currentBid'), 200);
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
 });
+
+
+test('Firestore Emulator rejects a standard bid when a legacy seller has no reservation at all', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('unreserved-legacy-seller');
+  const bidderRef = db.collection('players_v14').doc('unreserved-legacy-bidder');
+  const lotRef = db.collection('market_v7').doc('unreserved-legacy-lot');
+
+  await sellerRef.set({
+    credits: 0,
+    ownedPlayers: [{ id: 'unreserved-legacy-player', name: 'Unreserved Legacy Player' }],
+  });
+  await bidderRef.set({ credits: 1000, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: 'unreserved-legacy-seller',
+    marketType: 'player',
+    currency: 'credits',
+    currentBid: 200,
+    startingPrice: 200,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'unreserved-legacy-player', name: 'Unreserved Legacy Player' },
+    isPro: false,
+    isYouth: false,
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, 'unreserved-legacy-bidder', 'unreserved-legacy-lot', 300),
+    /MARKET_LOT_STALE/,
+  );
+  assert.equal((await bidderRef.get()).get('credits'), 1000);
+  assert.equal((await lotRef.get()).get('highestBidderId'), null);
+  assert.equal((await lotRef.get()).get('currentBid'), 200);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator refunds an expired standard lot whose seller no longer has its reservation', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerRef = db.collection('players_v14').doc('unreserved-expiry-seller');
+  const buyerRef = db.collection('players_v14').doc('unreserved-expiry-buyer');
+  const lotRef = db.collection('market_v7').doc('unreserved-expiry-lot');
+  const expiresAt = new Date(Date.now() - 60_000).toISOString();
+  const originalPlayer = { id: 'unreserved-expiry-player', name: 'Unreserved Expiry Player' };
+
+  await sellerRef.set({ credits: 25, ownedPlayers: [originalPlayer] });
+  await buyerRef.set({ credits: 0, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: 'unreserved-expiry-seller',
+    highestBidderId: 'unreserved-expiry-buyer',
+    currentBid: 1000,
+    startingPrice: 500,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 1000,
+    expiresAt,
+    heroData: originalPlayer,
+    isYouth: false,
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(result.success, true);
+  assert.equal(result.sold, 0);
+  assert.equal(result.expiredWithoutSale, 1);
+  assert.equal((await lotRef.get()).exists, false);
+  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), [originalPlayer]);
+  assert.equal((await sellerRef.get()).get('credits'), 25);
+  assert.equal((await buyerRef.get()).get('credits'), 1000);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+  const refunds = await db.collection('economy_transactions').where('referenceId', '==', 'unreserved-expiry-lot').get();
+  assert.equal(refunds.size, 1);
+  assert.equal(refunds.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
+});
+
+test('Firestore Emulator preserves exact-expiry lockless legacy standard listings through bid and settlement', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('lockless-legacy-seller');
+  const buyerRef = db.collection('players_v14').doc('lockless-legacy-buyer');
+  const lotRef = db.collection('market_v7').doc('lockless-legacy-lot');
+  const player = {
+    id: 'lockless-legacy-player',
+    name: 'Lockless Legacy Player',
+    onTransferUntil: expiresAt,
+  };
+
+  await sellerRef.set({ credits: 0, ownedPlayers: [player] });
+  await buyerRef.set({ credits: 1000, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: 'lockless-legacy-seller',
+    marketType: 'player',
+    currency: 'credits',
+    currentBid: 200,
+    startingPrice: 200,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: player,
+    isPro: false,
+    isYouth: false,
+  });
+
+  await placeStandardMarketBidWithDb(db, 'lockless-legacy-buyer', 'lockless-legacy-lot', 300);
+  assert.equal((await buyerRef.get()).get('credits'), 700);
+  assert.equal((await lotRef.get()).get('escrowedAmount'), 300);
+
+  const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now + 2 * 60 * 60 * 1000 });
+  assert.equal(result.success, true);
+  assert.equal(result.sold, 1);
+  assert.equal(result.expiredWithoutSale, 0);
+  assert.equal((await lotRef.get()).exists, false);
+  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), []);
+  assert.equal((await sellerRef.get()).get('credits'), 285);
+  assert.equal((await buyerRef.get()).get('credits'), 700);
+  assert.deepEqual((await buyerRef.get()).get('ownedPlayers').map((entry: any) => entry.id), ['lockless-legacy-player']);
+});

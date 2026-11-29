@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { isSystemAuctionSeller, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionEscrow, resolveAuctionPrice, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
-import { resolveMarketBidExpiryMs } from './market-bid-guards';
+import { isStandardMarketReservationOwnedByLot, resolveMarketBidExpiryMs } from './market-bid-guards';
 import { readFoundationRoster } from '@/game/foundation/guards';
 import {
   canAcceptYouthAuctionPurchase,
@@ -76,7 +76,11 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         // newer listing. Only non-youth legacy lots may omit their lock ID.
         const sellerPlayerLockIdMatchesLot = lot.isYouth === true
           ? isYouthMarketLockOwnedByLot(sellerIndex >= 0 ? sellerPlayers[sellerIndex] : null, candidate.id)
-          : !sellerPlayerLockId || sellerPlayerLockId === candidate.id;
+          : isStandardMarketReservationOwnedByLot(
+              sellerIndex >= 0 ? sellerPlayers[sellerIndex] : null,
+              candidate.id,
+              expiryMs,
+            );
         const sellerLockUntilMs = sellerIndex >= 0
           ? resolveMarketBidExpiryMs(sellerPlayers[sellerIndex]?.onTransferUntil)
           : null;

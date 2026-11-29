@@ -1,12 +1,12 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionMaxBid, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
-import { resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
+import { isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
 
 function money(value: unknown) {
   return normalizeAuctionBalance(value);
 }
 
-async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, marketId: string, now: number) {
+async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, marketId: string, now: number, lotExpiryMs: number) {
   const sellerId = normalizeAuctionUserId(lot.sellerId);
   const playerId = String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim();
   if (!sellerId || sellerId === 'system') throw new Error('MARKET_SELLER_UNAVAILABLE');
@@ -25,18 +25,10 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
 
   const playerIndex = players.findIndex(player => String(player?.id || '') === playerId);
   const player = players[playerIndex];
-  const lockId = String(player.transferMarketId || '').trim();
-  const hasLockExpiry = player.onTransferUntil !== undefined && player.onTransferUntil !== null &&
-    player.onTransferUntil !== '';
-  if (lockId && lockId !== marketId) throw new Error('MARKET_LOT_STALE');
-  // A current-format listing must keep both halves of its reservation. A
-  // missing expiry alongside a market ID is a partial/corrupt lock and cannot
-  // accept a new bid; legacy listings without an ID remain supported when
-  // their expiry timestamp is present and valid.
-  if (lockId && !hasLockExpiry) throw new Error('MARKET_LOT_STALE');
-  if (hasLockExpiry) {
-    const lockUntil = resolveMarketBidExpiryMs(player.onTransferUntil);
-    if (lockUntil === null || lockUntil <= now) throw new Error('MARKET_LOT_STALE');
+  // The seller lock must identify this lot and cover its full current expiry.
+  // Lockless legacy records are accepted only when their expiry exactly matches.
+  if (!isStandardMarketReservationValidForBid(player, marketId, lotExpiryMs, now)) {
+    throw new Error('MARKET_LOT_STALE');
   }
   return { sellerRef, players, playerIndex };
 }
@@ -294,7 +286,7 @@ export async function placeStandardMarketBidWithDb(
     if (expiresAt === null) throw new Error('MARKET_EXPIRY_INVALID');
     const now = Date.now();
     if (expiresAt <= now) throw new Error('MARKET_LOT_EXPIRED');
-    const sellerListing = await assertStandardMarketSellerListing(tx, db, lot, marketId, now);
+    const sellerListing = await assertStandardMarketSellerListing(tx, db, lot, marketId, now, expiresAt);
 
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
