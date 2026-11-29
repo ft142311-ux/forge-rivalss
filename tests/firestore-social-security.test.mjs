@@ -50,3 +50,25 @@ test('private message sender Premium state is checked against the authoritative 
   assert.match(createRule[1], /request\.resource\.data\.read\s*==\s*false/);
   assert.match(createRule[1], /request\.resource\.data\.createdAt is string/);
 });
+
+test('friend gifts are generated and transferred only by S-Tier through server transactions', () => {
+  const socialActions = readFileSync(new URL('../src/app/actions/social.ts', import.meta.url), 'utf8');
+  const generation = socialActions.match(/export async function generateDailyFriendGiftAction[\s\S]*?(?=\/\*\* Moves an existing)/);
+  assert.ok(generation, 'server-side daily gift generator exists');
+  assert.match(generation[0], /requireServerActor\(idToken\)/);
+  assert.match(generation[0], /activeLicenseTier\) !== 1/);
+  assert.match(generation[0], /lastGiftGenDate/);
+  assert.match(generation[0], /runTransaction/);
+
+  const transfer = socialActions.match(/export async function sendFriendGiftAction[\s\S]*$/);
+  assert.ok(transfer, 'server-side gift transfer exists');
+  assert.match(transfer[0], /requireServerActor\(idToken\)/);
+  assert.match(transfer[0], /activeLicenseTier\) !== 1/);
+  assert.match(transfer[0], /FRIENDSHIP_REQUIRED/);
+  assert.match(transfer[0], /availableGiftsToSend/);
+  assert.match(transfer[0], /receivedGifts/);
+  assert.match(transfer[0], /gift_transfer_receipts_v1/);
+  assert.match(transfer[0], /notifications_v7/);
+  assert.match(transfer[0], /runTransaction/);
+});
+
