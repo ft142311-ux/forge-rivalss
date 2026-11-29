@@ -12,6 +12,8 @@ test('catalog keeps today registrations and active tournaments from previous dat
       { id: '2026-11-29-bronze-cup', date: '2026-11-29', status: 'groups' },
     ],
     [
+      { id: '2026-11-28-initializing', date: '2026-11-28', status: 'initializing' },
+      { id: '2026-11-28-groups', date: '2026-11-28', status: 'groups' },
       { id: '2026-11-28-gold-globe', date: '2026-11-28', status: 'active' },
     ],
   );
@@ -19,6 +21,8 @@ test('catalog keeps today registrations and active tournaments from previous dat
   assert.deepEqual(merged.map(item => item.id), [
     '2026-11-29-iron-kettle',
     '2026-11-29-bronze-cup',
+    '2026-11-28-initializing',
+    '2026-11-28-groups',
     '2026-11-28-gold-globe',
   ]);
 });
@@ -43,7 +47,7 @@ test('catalog merge ignores malformed records and non-array inputs', () => {
   assert.deepEqual(merged, [{ id: 'valid', status: 'registration' }]);
 });
 
-test('server catalog queries today's registrations and all active lifecycle states', () => {
+test("server catalog queries today's registrations and all active lifecycle states", () => {
   const source = read('../src/app/actions/tournament-system.ts');
   const start = source.indexOf('export async function getTournamentCatalogAction');
   const end = source.indexOf('export async function getTournamentDetailsAction', start);
