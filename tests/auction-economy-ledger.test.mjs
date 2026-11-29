@@ -13,7 +13,6 @@ test('PRO and Youth auction bid ceilings are enforced by the server to match the
   assert.match(bidCore, /const entitlementMaxBid = Math\.floor\(maxBidBase \* entitlements\.maxBidMultiplier\)/);
   assert.match(bidCore, /const defaultMaxBid = marketKind === 'youth' \? Math\.min\(currentBid \* 4, entitlementMaxBid\) : entitlementMaxBid/);
   assert.match(bidCore, /const maxBid = Math\.min\(resolveAuctionMaxBid\(lot\.maxBid, defaultMaxBid\), entitlementMaxBid\)/);
-  assert.match(bidCore, /Math\\.min\\(resolveAuctionMaxBid\\(lot\\.maxBid, defaultMaxBid\\), entitlementMaxBid\\)/);
   assert.equal((bidCore.match(/resolveAuctionMaxBid\(lot\.startingPrice, currentBid\)/g) || []).length, 2);
   assert.match(bidCore, /if \(bid < minimumBid\) throw new Error\('BID_TOO_LOW'\)/);
   assert.match(bidCore, /if \(bid > maxBid\) throw new Error\('BID_TOO_HIGH'\)/);
