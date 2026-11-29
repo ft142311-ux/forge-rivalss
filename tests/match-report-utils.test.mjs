@@ -343,6 +343,7 @@ test('match competition labels preserve actual game mode and best-of format', ()
   assert.equal(getMatchCompetitionLabel({ type: 'tournament', matchFormat: 'BO2' }, 'en'), 'TOURNAMENT · BO2');
   assert.equal(getMatchCompetitionLabel({ reportCollection: 'matches_v2', bestOf: 1 }, 'ru'), 'ЛИГА · BO1');
   assert.equal(getMatchCompetitionLabel({ type: 'friendly' }, 'ru'), 'ТОВАРИЩЕСКИЙ МАТЧ');
+  assert.equal(getMatchCompetitionLabel({ type: 'tournament', bestOf: 2 }, 'de'), 'TOURNAMENT · BO2');
 });
 
 test('technical decision reasons are translated for known Pyramid Cup fallbacks', () => {
@@ -358,4 +359,5 @@ test('technical decision reasons are translated for known Pyramid Cup fallbacks'
     getTechnicalDecisionReason({ technicalDecision: true }, 'en'),
     'The match result was decided administratively.',
   );
+  assert.equal(getTechnicalDecisionReason({ technicalDecision: true }, 'de'), 'The match result was decided administratively.');
 });

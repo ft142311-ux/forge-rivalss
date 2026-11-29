@@ -243,8 +243,8 @@ export default function ReportsPage() {
             groupId: String(profile?.groupId || ''),
             rank: Number(profile?.rank),
           };
-          const isMeHome = isMatchSideForManager(report, 'home', user.uid, reportLeagueContext, report.reportCollection);
-          const isMeAway = isMatchSideForManager(report, 'away', user.uid, reportLeagueContext, report.reportCollection);
+          const isMeHome = isMatchSideForManager(report, 'home', user?.uid || '', reportLeagueContext, report.reportCollection);
+          const isMeAway = isMatchSideForManager(report, 'away', user?.uid || '', reportLeagueContext, report.reportCollection);
           const typeLabel = (t as any)[report.type] || report.type || t.league;
           const score = report.seriesScore?.home !== undefined
             ? `${report.seriesScore.home}:${report.seriesScore.away}`

@@ -170,7 +170,7 @@ function resolveMatchReportMode(match: any, collectionName?: string): string {
 
 export function getMatchCompetitionLabel(
   match: any,
-  language: MatchReportLanguage,
+  language: string,
   collectionName?: string,
 ): string {
   const mode = resolveMatchReportMode(match, collectionName);
@@ -208,9 +208,10 @@ export function getMatchCompetitionLabel(
 
 export function getTechnicalDecisionReason(
   match: any,
-  language: MatchReportLanguage,
+  language: string,
 ): string | null {
   if (match?.technicalDecision !== true) return null;
+  const locale: MatchReportLanguage = language === 'ru' ? 'ru' : 'en';
   const reason = String(match?.technicalDecisionReason || '').trim();
   const knownReasons: Record<string, Record<MatchReportLanguage, string>> = {
     'Completed cup knockout draw resolved by deterministic seed tie-break': {
@@ -222,8 +223,8 @@ export function getTechnicalDecisionReason(
       en: 'The cup round deadline expired before Match Core completed the simulation.',
     },
   };
-  if (knownReasons[reason]) return knownReasons[reason][language];
-  return reason || (language === 'ru'
+  if (knownReasons[reason]) return knownReasons[reason][locale];
+  return reason || (locale === 'ru'
     ? 'Результат матча определён технически.'
     : 'The match result was decided administratively.');
 }
