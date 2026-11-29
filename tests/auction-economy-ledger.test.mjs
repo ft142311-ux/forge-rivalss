@@ -10,8 +10,8 @@ const bidCore = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.met
 const bidLimitsCore = readFileSync(new URL('../src/app/lib/auction-settlement.ts', import.meta.url), 'utf8');
 
 test('PRO and Youth auction bid ceilings are enforced by the shared server/UI resolver', () => {
-  assert.match(bidCore, /const minimumBid = Math\\.ceil\\(currentBid \\* 1\\.03\\)/);
-  assert.equal((bidCore.match(/resolveAuctionBidLimits\\(\\{/g) || []).length, 2);
+  assert.ok(bidCore.includes('const minimumBid = Math.ceil(currentBid * 1.03)'));
+  assert.equal(bidCore.split('resolveAuctionBidLimits({').length - 1, 2);
   assert.ok(bidCore.includes('maxBidMultiplier: resolveClubEntitlements(bidder).maxBidMultiplier'));
   assert.ok(bidCore.includes('maxBidMultiplier: resolveClubEntitlements(bidderData).maxBidMultiplier'));
   assert.ok(bidLimitsCore.includes("marketKind === 'youth'"));
@@ -19,10 +19,10 @@ test('PRO and Youth auction bid ceilings are enforced by the shared server/UI re
   assert.ok(bidLimitsCore.includes('Math.floor(maxBidBase * maxBidMultiplier)'));
   assert.ok(bidLimitsCore.includes('Math.min(currentBid * 4, entitlementMaxBid)'));
   assert.ok(bidLimitsCore.includes('Math.min(resolveAuctionMaxBid(configuredMaxBid, defaultMaxBid), entitlementMaxBid)'));
-  assert.match(bidCore, /if \\(bid < minimumBid\\) throw new Error\\('BID_TOO_LOW'\\)/);
-  assert.match(bidCore, /if \\(bid > maxBid\\) throw new Error\\('BID_TOO_HIGH'\\)/);
-  assert.match(bidCore, /typeof amount !== 'number'/);
-  assert.match(bidCore, /typeof marketId !== 'string'/);
+  assert.ok(bidCore.includes("if (bid < minimumBid) throw new Error('BID_TOO_LOW')"));
+  assert.ok(bidCore.includes("if (bid > maxBid) throw new Error('BID_TOO_HIGH')"));
+  assert.ok(bidCore.includes("typeof amount !== 'number'"));
+  assert.ok(bidCore.includes("typeof marketId !== 'string'"));
 });
 
 test('special auction bid and outbid refund ledger entries include exact before and after balances', () => {
