@@ -97,6 +97,9 @@ test('gift claiming is authenticated, transactional, idempotent and applies only
   assert.match(claim[0], /giftHistory/);
   assert.match(claim[0], /status: 'claimed'/);
   assert.match(claim[0], /claimedAt: nowIso/);
+  assert.match(claim[0], /senderHistoryIndex/);
+  assert.match(claim[0], /effect,\s*\n\s*\};/);
+  assert.match(claim[0], /tx\.update\(senderRef/);
   assert.match(claim[0], /tx\.update\(profileRef, patch\)/);
   assert.match(claim[0], /tx\.create\(receiptRef/);
 });
@@ -111,6 +114,8 @@ test('friends page exposes received gifts and claims through the game store', ()
   assert.match(page, /giftLootInventory/);
   assert.match(page, /giftHistory/);
   assert.match(page, /GIFT HISTORY|ИСТОРИЯ ПОДАРКОВ/);
+  assert.match(page, /effectLabel/);
+  assert.match(page, /hoursReduced/);
   assert.match(store, /giftHistory: GiftHistoryEntry\[\]/);
   assert.match(store, /claimFriendGiftAction/);
   assert.match(store, /const claimGift = useCallback/);
