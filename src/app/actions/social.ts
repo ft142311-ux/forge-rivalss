@@ -411,6 +411,14 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
           throw new Error('UNKNOWN_GIFT_TYPE');
       }
 
+      const claimedEntryIndex = nextGiftHistory.findIndex((entry: any) =>
+        entry && entry.giftId === cleanGiftId && entry.direction === 'received'
+      );
+      if (claimedEntryIndex >= 0) {
+        nextGiftHistory[claimedEntryIndex] = { ...nextGiftHistory[claimedEntryIndex], effect };
+        patch.giftHistory = nextGiftHistory.slice(-50);
+      }
+
       tx.update(profileRef, patch);
       if (senderRef && senderSnap?.exists) {
         const senderProfile = senderSnap.data() || {};
