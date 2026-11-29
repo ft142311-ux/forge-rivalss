@@ -581,7 +581,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
   const sendGift = useCallback(async (gift: Gift, friendId: string, _friendName: string): Promise<boolean> => {
     if (!user?.uid || !gift?.id || !friendId) return false;
     try {
-      const result = await sendFriendGiftAction(await user.getIdToken(true), gift.id, friendId);
+      const result = await sendFriendGiftAction(await user.getIdToken(true), gift.id, friendId, state.language === 'ru' ? 'ru' : 'en');
       if (!result.success) {
         toast({ variant: 'destructive', title: result.error || 'GIFT_SEND_FAILED' });
         return false;
@@ -591,7 +591,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       toast({ variant: 'destructive', title: error?.message || 'GIFT_SEND_FAILED' });
       return false;
     }
-  }, [user, toast]);
+  }, [user, toast, state.language]);
 
   const generateDailyGifts = useCallback(async (): Promise<boolean> => {
     if (!user?.uid || Number(state.activeLicenseTier) !== 1) return false;
