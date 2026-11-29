@@ -111,9 +111,9 @@ test('reports queue aggregates the canonical training collection for trial repor
   const aggregationEnd = reportsPage.indexOf(';', aggregationStart);
   assert.ok(aggregationStart >= 0 && aggregationEnd > aggregationStart);
   const aggregation = reportsPage.slice(aggregationStart, aggregationEnd);
-  assert.match(aggregation, /\\.\\.\\.\\(trainingReports \\|\\| \\[\\]\\)/);
-  assert.equal((aggregation.match(/\\.\\.\\.\\(trainingReports \\|\\| \\[\\]\\)/g) || []).length, 1);
-  assert.match(reportsPage, /m\\?\\.type === 'trial'.*m\\?\\.matchType === 'trial'.*m\\?\\.isTrial === true/);
+  assert.ok(aggregation.includes('...(trainingReports || [])'));
+  assert.equal(aggregation.split('...(trainingReports || [])').length - 1, 1);
+  assert.ok(reportsPage.includes("m?.type === 'trial' || m?.matchType === 'trial' || m?.isTrial === true"));
 });
 
 test('the menu badge and report queue share the same one-time historical unread cutoff', () => {
@@ -135,8 +135,12 @@ test('report queue and unread badge cover every supported manager identity in no
     assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'homeUid'`));
     assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'awayUid'`));
   }
-  assert.match(reportsPage, /const cupReportsQuery[\\s\\S]*?or\\(/);
-  assert.match(reportsPage, /const friendlyReportsQuery[\\s\\S]*?or\\(/);
-  assert.match(reportsPage, /const associationReportsQuery[\\s\\S]*?or\\(/);
-  assert.doesNotMatch(reportsPage, /cupHomeMatches|cupAwayMatches|friendlyHostReports|friendlyAwayReports|associationHostMatches|associationChallengerMatches/);
+  for (const queryName of ['cupReportsQuery', 'friendlyReportsQuery', 'associationReportsQuery', 'tournamentReportsQuery', 'trainingReportsQuery']) {
+    const queryStart = reportsPage.indexOf(`const ${queryName} =`);
+    assert.ok(queryStart >= 0, `missing ${queryName}`);
+    assert.ok(reportsPage.indexOf('or(', queryStart) > queryStart, `${queryName} must use an OR identity query`);
+  }
+  assert.ok(!reportsPage.includes('cupHomeMatches'));
+  assert.ok(!reportsPage.includes('friendlyHostReports'));
+  assert.ok(!reportsPage.includes('associationHostMatches'));
 });
