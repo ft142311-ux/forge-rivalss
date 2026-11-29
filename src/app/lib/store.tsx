@@ -60,6 +60,7 @@ export interface GiftHistoryEntry {
   status: 'sent' | 'received' | 'claimed';
   createdAt: string;
   claimedAt?: string;
+  effect?: Record<string, any>;
 }
 
 interface TrophyRecord {
