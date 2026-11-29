@@ -1,4 +1,4 @@
-import { getInfrastructureEffects } from './infrastructure-effects';
+import { getYouthCareerDepartureMultiplier } from './infrastructure-effects';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
 import { readFoundationRoster } from '@/game/foundation/guards';
 import { readYouthAcademyRoster, resolveYouthPlayerAge } from './youth-academy-rules';
@@ -29,7 +29,7 @@ function deterministicRoll(seed: string): number {
 function readDepartureHistory(value: unknown): YouthCareerDeparture[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error('YOUTH_DEPARTURE_HISTORY_INVALID');
-  return value.map(entry => {
+  return value.slice(-YOUTH_DEPARTURE_HISTORY_LIMIT).map(entry => {
     const date = isRecord(entry) && typeof entry.date === 'string'
       ? new Date(entry.date + 'T00:00:00.000Z')
       : null;
@@ -115,9 +115,8 @@ export function resolveYouthCareerRetention(
     return { remaining: youth, departures: [], departureHistory, departureChance: 0 };
   }
 
-  const effects = getInfrastructureEffects(profile);
   const departureChance = YOUTH_CAREER_BASE_DAILY_DEPARTURE_CHANCE *
-    effects.youthCareerDepartureMultiplier;
+    getYouthCareerDepartureMultiplier(profile);
   const remaining: any[] = [];
   const departures: YouthCareerDeparture[] = [];
 

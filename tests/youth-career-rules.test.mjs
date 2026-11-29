@@ -70,3 +70,42 @@ test('departure history is bounded and rejects malformed records', () => {
   assert.equal(next.at(-1).id, 'new-player');
   assert.throws(() => appendYouthDepartureHistory([{ id: 'bad' }], []), /YOUTH_DEPARTURE_HISTORY_INVALID/);
 });
+
+test('legacy departure history is trimmed even when no youth remain', () => {
+  const history = Array.from({ length: YOUTH_DEPARTURE_HISTORY_LIMIT + 5 }, (_, index) => ({
+    id: 'legacy-' + index,
+    name: 'Legacy Player ' + index,
+    date: DAY,
+    age: 16,
+  }));
+  const result = resolveYouthCareerRetention({
+    ownedPlayers: [],
+    youthAcademyPlayers: [],
+    youthAcademyDepartureHistory: history,
+  }, 'manager-1', DAY, NOW);
+  assert.equal(result.departureHistory.length, YOUTH_DEPARTURE_HISTORY_LIMIT);
+  assert.equal(result.departureHistory[0].id, 'legacy-5');
+  assert.equal(result.departureHistory.at(-1).id, 'legacy-24');
+});
+
+test('unrelated malformed facilities cannot block youth retention or the daily payroll caller', () => {
+  const player = youth('youth-538');
+  const profile = {
+    ownedPlayers: [],
+    youthAcademyPlayers: [player],
+    academy: { discoLevel: 0 },
+    hq: { financeLevel: -1 },
+    staff: { doctor: { id: 'legacy-doctor', role: 'doctor', salary: 0 } },
+  };
+  const result = resolveYouthCareerRetention(profile, 'manager-1', DAY, NOW);
+  assert.equal(result.departureChance, YOUTH_CAREER_BASE_DAILY_DEPARTURE_CHANCE);
+  assert.equal(result.departures.length, 1);
+
+  const invalidAcademy = resolveYouthCareerRetention({
+    ...profile,
+    academy: { discoLevel: -1 },
+  }, 'manager-1', DAY, NOW);
+  assert.equal(invalidAcademy.departureChance, 0);
+  assert.equal(invalidAcademy.departures.length, 0);
+  assert.equal(invalidAcademy.remaining.length, 1);
+});

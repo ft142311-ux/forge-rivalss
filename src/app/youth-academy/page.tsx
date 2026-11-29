@@ -97,7 +97,7 @@ export default function YouthAcademyHubPage() {
                     <p className="text-[9px] text-muted-foreground">{Number(departure.age || 0).toFixed(1)} {language === 'ru' ? 'лет' : 'yrs'}</p>
                   </div>
                   <p className="shrink-0 text-[9px] font-mono text-muted-foreground">
-                    {new Date(departure.date + 'T00:00:00.000Z').toLocaleDateString(language === 'ru' ? 'ru-RU' : 'en-GB')}
+                    {new Date(departure.date + 'T00:00:00.000Z').toLocaleDateString(language === 'ru' ? 'ru-RU' : 'en-GB', { timeZone: 'UTC' })}
                   </p>
                 </div>
               ))}

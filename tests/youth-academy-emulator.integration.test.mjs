@@ -276,6 +276,9 @@ test('Firestore Emulator persists deterministic Youth Club career departures and
     youthAcademyPlayers: [player],
     youthAcademyDepartureHistory: [],
     academy: { discoLevel: 0 },
+    // A broken unrelated facility must not prevent the daily career decision
+    // (and therefore must not block the manager's payroll transaction).
+    hq: { financeLevel: -1 },
   });
 
   const result = await db.runTransaction(async tx => {

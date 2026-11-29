@@ -79,12 +79,14 @@ test('youth emulator coverage is wired into the Beta-only Firestore integration 
 
 
 test('Youth Club retention is applied by the daily settlement and surfaced to the manager', () => {
-  assert.ok(infrastructureEffects.includes("readInfrastructureLevel(academy, 'discoLevel')"));
-  assert.ok(infrastructureEffects.includes('youthCareerDepartureMultiplier'));
+  assert.ok(infrastructureEffects.includes("readInfrastructureLevel(data.academy ?? {}, 'discoLevel')"));
+  assert.ok(infrastructureEffects.includes('getYouthCareerDepartureMultiplier'));
+  assert.ok(careerRules.includes('getYouthCareerDepartureMultiplier(profile)'));
   assert.ok(careerRules.includes('resolveYouthPlayerAge'));
   assert.ok(careerRules.includes('resolveMarketBidExpiryMs'));
   assert.ok(foundationCycle.includes('resolveYouthCareerRetention(data, ref.id, periodKey, now.getTime())'));
   assert.ok(foundationCycle.includes('youthAcademyDepartureHistory: youthRetention.departureHistory'));
   assert.ok(foundationCycle.includes('youthDepartures: youthRetention.departures.length'));
   assert.ok(academyHub.includes('youthAcademyDepartureHistory.slice(-3).reverse()'));
+  assert.ok(academyHub.includes("{ timeZone: 'UTC' }"));
 });

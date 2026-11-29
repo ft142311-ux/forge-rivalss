@@ -25,6 +25,28 @@ function capped(levelValue: number, perLevel: number, maximum: number) {
   return Math.min(maximum, levelValue * perLevel);
 }
 
+function resolveYouthCareerDepartureMultiplier(levelValue: number): number {
+  return Math.max(0.25, 1 - capped(levelValue, 0.075, 0.75));
+}
+
+/**
+ * Resolve only the Youth Club effect for the daily academy retention cycle.
+ * Unrelated malformed facilities or staff records must not block payroll.
+ * Invalid Youth Club state fails safe by disabling departures for that day.
+ */
+export function getYouthCareerDepartureMultiplier(profile: unknown): number {
+  const data = profile && typeof profile === 'object' && !Array.isArray(profile)
+    ? profile as Record<string, any>
+    : {};
+  try {
+    return resolveYouthCareerDepartureMultiplier(
+      readInfrastructureLevel(data.academy ?? {}, 'discoLevel'),
+    );
+  } catch {
+    return 0;
+  }
+}
+
 export type InfrastructureEffects = {
   constructionCostMultiplier: number;
   managerXpMultiplier: number;
@@ -83,7 +105,7 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
     healingSpeedMultiplier: Math.min(1.60, 1 + capped(lab, 0.05, 0.50) + staff.recovery),
     youthCapacity: 10 + readInfrastructureLevel(academy, 'youthBootcampLevel'),
     // Each Youth Club level reduces daily career-departure risk by 7.5%, capped at 75%.
-    youthCareerDepartureMultiplier: Math.max(0.25, 1 - capped(youthClub, 0.075, 0.75)),
+    youthCareerDepartureMultiplier: resolveYouthCareerDepartureMultiplier(youthClub),
     scoutTalentBonus: Math.min(22, Number((capped(scouts, 1.25, 20) + staff.scouting * 10).toFixed(2))),
   };
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyInfrastructureCostDiscount,
   getInfrastructureEffects,
+  getYouthCareerDepartureMultiplier,
 } from '../src/app/lib/infrastructure-effects.ts';
 import { calculateTeamStrength, createDeterministicBotSquad } from '../src/app/lib/match-simulation.ts';
 
@@ -177,4 +178,17 @@ test('physiotherapy and the doctor staff bonus stack within injury and healing c
   });
   assert.equal(effects.injuryRiskMultiplier, 0.44);
   assert.equal(effects.healingSpeedMultiplier, 1.6);
+});
+
+test('Youth Club retention reads only its own persisted level and fails safe on corrupt academy state', () => {
+  assert.equal(
+    getYouthCareerDepartureMultiplier({
+      academy: { discoLevel: 2 },
+      hq: { financeLevel: -1 },
+      staff: { doctor: { id: 'legacy-doctor', role: 'doctor', salary: 0 } },
+    }),
+    0.85,
+  );
+  assert.equal(getYouthCareerDepartureMultiplier({ academy: { discoLevel: -1 } }), 0);
+  assert.equal(getYouthCareerDepartureMultiplier({}), 1);
 });
