@@ -126,7 +126,7 @@ test('invalid infrastructure levels fail closed rather than granting bonuses', (
 
 test('server gameplay paths consume the canonical infrastructure effects', async () => {
   const { readFile } = await import('node:fs/promises');
-  const [construction, training, match, simulation, trial, universal, fans, staff] = await Promise.all([
+  const [construction, training, match, simulation, trial, universal, fans, staff, autonomous] = await Promise.all([
     readFile(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/gameplay.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/lib/youth-academy.ts', import.meta.url), 'utf8'),
@@ -135,6 +135,7 @@ test('server gameplay paths consume the canonical infrastructure effects', async
     readFile(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/foundation-advanced.ts', import.meta.url), 'utf8'),
     readFile(new URL('../src/app/actions/foundation-staff.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8'),
   ]);
   assert.match(construction, /getInfrastructureConstructionQuote\(section, id, sectionState\[id\], p\)/);
   assert.match(construction, /applyInfrastructureCostDiscount\(quote\.cost, p\)/);
@@ -147,6 +148,12 @@ test('server gameplay paths consume the canonical infrastructure effects', async
   assert.match(fans, /readArenaAttendanceState\(data\)/);
   assert.match(fans, /applyArenaAttendanceFacilities\(baseAttendance, arenaAttendance\)/);
   assert.match(staff, /clubInfrastructureData\(data, profileSnap\.exists/);
+  assert.match(autonomous, /getInfrastructureEffects\(clubData\)/);
+  assert.match(autonomous, /minutes \* trainingMultiplier/);
+  assert.match(autonomous, /postMatchFatigueRecovery/);
+  assert.match(autonomous, /resolveMatchInjury\(nextPlayer/);
+  assert.match(autonomous, /injuryRiskMultiplier: infrastructure\.injuryRiskMultiplier/);
+  assert.match(autonomous, /healingSpeedMultiplier: infrastructure\.healingSpeedMultiplier/);
 });
 
 
