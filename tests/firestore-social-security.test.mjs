@@ -98,6 +98,9 @@ test('gift claiming is authenticated, transactional, idempotent and applies only
   assert.match(claim[0], /status: 'claimed'/);
   assert.match(claim[0], /claimedAt: nowIso/);
   assert.match(claim[0], /senderHistoryIndex/);
+  assert.match(claim[0], /claimedEntryIndex/);
+  assert.match(claim[0], /nextGiftHistory\[claimedEntryIndex\].*effect/);
+  assert.match(claim[0], /patch\.giftHistory = nextGiftHistory\.slice\(-50\)/);
   assert.match(claim[0], /effect,\s*\n\s*\};/);
   assert.match(claim[0], /tx\.update\(senderRef/);
   assert.match(claim[0], /tx\.update\(profileRef, patch\)/);
