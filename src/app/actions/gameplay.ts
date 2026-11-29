@@ -267,15 +267,18 @@ export async function applyMatchConsequencesAction(
     const requestedIds = [...new Set(playerIds.map(id => id.trim()))];
     if (requestedIds.length !== playerIds.length) throw new Error('DUPLICATE_MATCH_PLAYER_IDS');
 
-    let matchRef: DocumentReference | null = null;
-    for (const collectionName of MATCH_REPORT_COLLECTIONS) {
-      const candidate = db.collection(collectionName).doc(safeMatchId);
-      const snapshot = await candidate.get();
-      if (snapshot.exists) {
-        matchRef = candidate;
-        break;
-      }
-    }
+    const matchCandidates = MATCH_REPORT_COLLECTIONS.map(collectionName => ({
+      ref: db.collection(collectionName).doc(safeMatchId),
+    }));
+    const matchSnapshots = await Promise.all(
+      matchCandidates.map(({ ref }) => ref.get()),
+    );
+    // findIndex preserves MATCH_REPORT_COLLECTIONS priority if legacy duplicate
+    // reports exist, while all candidate reads complete in parallel.
+    const matchIndex = matchSnapshots.findIndex(snapshot => snapshot.exists);
+    const matchRef: DocumentReference | null = matchIndex >= 0
+      ? matchCandidates[matchIndex].ref
+      : null;
     if (!matchRef) throw new Error('MATCH_NOT_FOUND');
     const resolvedMatchRef = matchRef;
 
