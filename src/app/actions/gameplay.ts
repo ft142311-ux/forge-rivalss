@@ -173,9 +173,11 @@ export async function setTrainingFocusAction(idToken: string, playerId: string, 
 
     const db = getAdminDb();
     await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
       const ref = db.collection('players_v14').doc(userId);
-      const snap = await t.get(ref);
+      const [snap] = await Promise.all([
+        t.get(ref),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = snap.data() || {};
       const players = [...readFoundationRoster(data.ownedPlayers ?? [])];
