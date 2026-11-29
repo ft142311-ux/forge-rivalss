@@ -1,4 +1,5 @@
 import { timestampToMillis } from './timestamp-utils';
+import { MATCH_COLLECTIONS } from './match-storage';
 
 /**
  * Pure presentation helpers shared by Match Preview, live text broadcast and
@@ -85,4 +86,144 @@ export function isMatchReportFinished(match: any): boolean {
   return ['finished', 'completed', 'resolved'].includes(
     String(match?.status || '').trim().toLowerCase(),
   );
+}
+
+
+export type MatchReportSide = 'home' | 'away';
+export type MatchReportLanguage = 'ru' | 'en';
+export type MatchReportLeagueContext = {
+  leagueId: string;
+  level: number;
+  groupId: string;
+  rank: number;
+};
+
+/**
+ * Legacy rank ownership is only meaningful inside the exact league group.
+ * Explicit manager UID fields remain authoritative for every match mode.
+ */
+export function isLeagueReportForCurrentGroup(
+  match: any,
+  league: MatchReportLeagueContext,
+  collectionName?: string,
+): boolean {
+  const mode = String(match?.matchType || match?.type || '').trim().toLowerCase();
+  const collection = String(collectionName || match?.reportCollection || '').trim();
+  if (mode && mode !== 'league') return false;
+  if (collection && collection !== MATCH_COLLECTIONS.league) return false;
+  if (!collection && mode !== 'league') return false;
+
+  const leagueId = String(league?.leagueId || '').trim();
+  const groupId = String(league?.groupId || '').trim();
+  const level = Number(league?.level);
+  const rank = Number(league?.rank);
+  return Boolean(
+    leagueId &&
+    groupId &&
+    Number.isInteger(level) &&
+    level >= 1 &&
+    level <= 4 &&
+    Number.isInteger(rank) &&
+    rank >= 1 &&
+    rank <= 8 &&
+    String(match?.leagueId || '') === leagueId &&
+    String(match?.groupId || '') === groupId &&
+    Number(match?.level) === level
+  );
+}
+
+export function isMatchSideForManager(
+  match: any,
+  side: MatchReportSide,
+  uid: string,
+  league: MatchReportLeagueContext,
+  collectionName?: string,
+): boolean {
+  const managerId = String(uid || '').trim();
+  if (!managerId) return false;
+
+  const identityFields = side === 'home'
+    ? ['homeId', 'homeUid', 'hostId']
+    : ['awayId', 'awayUid', 'challengerId'];
+  if (identityFields.some(field => String(match?.[field] ?? '').trim() === managerId)) {
+    return true;
+  }
+
+  if (!isLeagueReportForCurrentGroup(match, league, collectionName)) return false;
+  const expectedRank = Number(league.rank);
+  const sideRank = Number(side === 'home' ? match?.homeRank : match?.awayRank);
+  return Number.isInteger(sideRank) && sideRank === expectedRank;
+}
+
+function resolveMatchReportMode(match: any, collectionName?: string): string {
+  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase();
+  if (explicitMode) return explicitMode;
+  const collection = String(collectionName || match?.reportCollection || '').trim();
+  if (collection === MATCH_COLLECTIONS.league) return 'league';
+  if (collection === MATCH_COLLECTIONS.cup) return 'cup';
+  if (collection === MATCH_COLLECTIONS.tournament) return 'tournament';
+  if (collection === MATCH_COLLECTIONS.friendly) return 'friendly';
+  if (collection === MATCH_COLLECTIONS.association) return 'association';
+  if (collection === MATCH_COLLECTIONS.trial) return match?.isTrial === true ? 'trial' : 'training';
+  return match?.isTrial === true ? 'trial' : '';
+}
+
+export function getMatchCompetitionLabel(
+  match: any,
+  language: MatchReportLanguage,
+  collectionName?: string,
+): string {
+  const mode = resolveMatchReportMode(match, collectionName);
+  const labels = language === 'ru'
+    ? {
+        league: 'ЛИГА',
+        cup: 'КУБОК ПИРАМИДЫ',
+        tournament: 'ТУРНИР',
+        friendly: 'ТОВАРИЩЕСКИЙ МАТЧ',
+        trial: 'ПРОБНЫЙ МАТЧ',
+        training: 'ТРЕНИРОВКА',
+        association: 'КЛУБНАЯ ВОЙНА',
+        unknown: 'МАТЧ',
+      }
+    : {
+        league: 'LEAGUE',
+        cup: 'PYRAMID CUP',
+        tournament: 'TOURNAMENT',
+        friendly: 'FRIENDLY MATCH',
+        trial: 'TRIAL MATCH',
+        training: 'TRAINING',
+        association: 'CLUB WAR',
+        unknown: 'MATCH',
+      };
+  const base = (labels as Record<string, string>)[mode] || labels.unknown;
+  const rawFormat = String(match?.matchFormat || '').trim().toUpperCase();
+  const bestOf = Number(match?.bestOf);
+  const format = /^BO[1-9]$/.test(rawFormat)
+    ? rawFormat
+    : Number.isInteger(bestOf) && bestOf >= 1 && bestOf <= 9
+      ? `BO${bestOf}`
+      : '';
+  return format ? `${base} · ${format}` : base;
+}
+
+export function getTechnicalDecisionReason(
+  match: any,
+  language: MatchReportLanguage,
+): string | null {
+  if (match?.technicalDecision !== true) return null;
+  const reason = String(match?.technicalDecisionReason || '').trim();
+  const knownReasons: Record<string, Record<MatchReportLanguage, string>> = {
+    'Completed cup knockout draw resolved by deterministic seed tie-break': {
+      ru: 'Ничья в серии Кубка разрешена по посеву команд.',
+      en: 'The completed cup series was tied and resolved by the deterministic seed tiebreak.',
+    },
+    'Cup round deadline reached before match core completed': {
+      ru: 'Срок раунда Кубка истёк до завершения симуляции матча.',
+      en: 'The cup round deadline expired before Match Core completed the simulation.',
+    },
+  };
+  if (knownReasons[reason]) return knownReasons[reason][language];
+  return reason || (language === 'ru'
+    ? 'Результат матча определён технически.'
+    : 'The match result was decided administratively.');
 }

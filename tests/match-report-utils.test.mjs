@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   getCompletedSeriesScore,
+  getMatchCompetitionLabel,
+  getTechnicalDecisionReason,
+  isLeagueReportForCurrentGroup,
+  isMatchSideForManager,
   hasValidClubCreatedAt,
   isMatchReportFinished,
   isMatchWithinClubLifetime,
@@ -299,4 +303,59 @@ test('league report queue does not discard completed legacy results solely becau
   assert.match(leagueFilter, /isMatchReportFinished\(m\)/);
   assert.match(leagueFilter, /\.filter\(\(m: any\) => m\.seen !== true && m\.reportStatus !== 'viewed' && !isLocallyViewed\(m\)\)/);
   assert.doesNotMatch(leagueFilter, /const resolved|regTime/);
+});
+
+
+test('manager side identity uses UIDs across modes and restricts rank fallback to the exact league group', () => {
+  const league = { leagueId: 'ALPHA', level: 2, groupId: 'G1', rank: 3 };
+  const cupReport = {
+    type: 'cup',
+    reportCollection: 'cup_matches',
+    leagueId: 'ALPHA',
+    level: 2,
+    groupId: 'G1',
+    homeRank: 3,
+    awayRank: 5,
+  };
+  assert.equal(isLeagueReportForCurrentGroup(cupReport, league), false);
+  assert.equal(isMatchSideForManager(cupReport, 'home', 'manager-uid', league), false);
+  assert.equal(isMatchSideForManager({ ...cupReport, homeUid: 'manager-uid' }, 'home', 'manager-uid', league), true);
+
+  const legacyLeagueReport = {
+    type: 'league',
+    reportCollection: 'matches_v2',
+    leagueId: 'ALPHA',
+    level: 2,
+    groupId: 'G1',
+    homeRank: 3,
+    awayRank: 5,
+  };
+  assert.equal(isLeagueReportForCurrentGroup(legacyLeagueReport, league), true);
+  assert.equal(isMatchSideForManager(legacyLeagueReport, 'home', 'manager-uid', league), true);
+  assert.equal(isMatchSideForManager(legacyLeagueReport, 'away', 'manager-uid', league), false);
+  assert.equal(isLeagueReportForCurrentGroup({ ...legacyLeagueReport, groupId: 'G2' }, league), false);
+  assert.equal(isLeagueReportForCurrentGroup({ ...legacyLeagueReport, leagueId: 'BETA' }, league), false);
+  assert.equal(isLeagueReportForCurrentGroup({ ...legacyLeagueReport, reportCollection: 'cup_matches' }, league), false);
+});
+
+test('match competition labels preserve actual game mode and best-of format', () => {
+  assert.equal(getMatchCompetitionLabel({ type: 'cup', bestOf: 3 }, 'ru'), 'КУБОК ПИРАМИДЫ · BO3');
+  assert.equal(getMatchCompetitionLabel({ type: 'tournament', matchFormat: 'BO2' }, 'en'), 'TOURNAMENT · BO2');
+  assert.equal(getMatchCompetitionLabel({ reportCollection: 'matches_v2', bestOf: 1 }, 'ru'), 'ЛИГА · BO1');
+  assert.equal(getMatchCompetitionLabel({ type: 'friendly' }, 'ru'), 'ТОВАРИЩЕСКИЙ МАТЧ');
+});
+
+test('technical decision reasons are translated for known Pyramid Cup fallbacks', () => {
+  assert.equal(getTechnicalDecisionReason({ technicalDecision: false }, 'ru'), null);
+  assert.equal(
+    getTechnicalDecisionReason({
+      technicalDecision: true,
+      technicalDecisionReason: 'Cup round deadline reached before match core completed',
+    }, 'ru'),
+    'Срок раунда Кубка истёк до завершения симуляции матча.',
+  );
+  assert.equal(
+    getTechnicalDecisionReason({ technicalDecision: true }, 'en'),
+    'The match result was decided administratively.',
+  );
 });

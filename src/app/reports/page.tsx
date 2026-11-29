@@ -18,7 +18,8 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
-import { isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
 export default function ReportsPage() {
@@ -144,7 +145,13 @@ export default function ReportsPage() {
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'history', isUnread: true }));
 
-    const personal = [...officialLeagueReports, ...(personalReports || []), ...(cupReports || []), ...(tournamentReports || []), ...(trainingReports || [])];
+    const personal = [
+      ...officialLeagueReports.map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.league })),
+      ...(personalReports || []).map((m: any) => ({ ...m, type: m.type || m.matchType || 'league', reportCollection: MATCH_COLLECTIONS.league })),
+      ...(cupReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.cup })),
+      ...(tournamentReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.tournament })),
+      ...(trainingReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.trial })),
+    ];
     const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
@@ -230,8 +237,14 @@ export default function ReportsPage() {
       <div className="space-y-3">
         {unreadReports.length ? (() => {
           const report: any = unreadReports[0];
-          const isMeHome = Number(report.homeRank) === Number(rank) || report.homeId === user?.uid;
-          const isMeAway = Number(report.awayRank) === Number(rank) || report.awayId === user?.uid;
+          const reportLeagueContext = {
+            leagueId: String(profile?.selectedLeagueId || ''),
+            level: Number(profile?.leagueLevel),
+            groupId: String(profile?.groupId || ''),
+            rank: Number(profile?.rank),
+          };
+          const isMeHome = isMatchSideForManager(report, 'home', user.uid, reportLeagueContext, report.reportCollection);
+          const isMeAway = isMatchSideForManager(report, 'away', user.uid, reportLeagueContext, report.reportCollection);
           const typeLabel = (t as any)[report.type] || report.type || t.league;
           const score = report.seriesScore?.home !== undefined
             ? `${report.seriesScore.home}:${report.seriesScore.away}`

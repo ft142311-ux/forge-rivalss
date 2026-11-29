@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc, collection, query, where } from 'firebase/firestore';
 import { getMatchReportAction } from '@/app/actions/match-report';
-import { getCompletedSeriesScore, isMatchReportFinished, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation } from '../lib/match-report-utils';
+import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation } from '../lib/match-report-utils';
 
 type MatchStep = 'preview' | 'live' | 'stats';
 
@@ -119,7 +119,7 @@ function MatchContent() {
         const idToken = await user.getIdToken();
         const response = await getMatchReportAction(idToken, matchIdFromUrl);
         if (cancelled) return;
-        setMatchData(response.success ? response.match : response.error === 'MATCH_ACCESS_DENIED' ? null : localMatch || null);
+        setMatchData(response.success ? { ...response.match, reportCollection: response.collection } : response.error === 'MATCH_ACCESS_DENIED' ? null : localMatch || null);
       } catch (error) {
         console.error('[MATCH] Firestore lookup failed; trying local history:', error);
         if (!cancelled) setMatchData(localMatch || null);
@@ -153,27 +153,29 @@ function MatchContent() {
     [currentSimulation, matchData]
   );
 
+  const reportLeagueContext = useMemo(() => ({
+    leagueId: String(profile?.selectedLeagueId || ''),
+    level: Number(profile?.leagueLevel),
+    groupId: String(profile?.groupId || ''),
+    rank: Number(profile?.rank),
+  }), [profile]);
+
   const resolvedMatchData = useMemo(() => {
     if (!matchData) return null;
-    
-    if (matchData.homeRank && matchData.awayRank) {
-      const hRank = Number(matchData.homeRank);
-      const aRank = Number(matchData.awayRank);
-      
-      const botHome = `BOT_ALPHA_L${leagueLevel}_G${groupId}_R${hRank}`;
-      const botAway = `BOT_ALPHA_L${leagueLevel}_G${groupId}_R${aRank}`;
+    if (!isLeagueReportForCurrentGroup(matchData, reportLeagueContext, matchData.reportCollection)) return matchData;
 
-      return {
-        ...matchData,
-        homeName: nameMap.names[hRank] || matchData.homeName || botHome,
-        awayName: nameMap.names[aRank] || matchData.awayName || botAway,
-        homeLogo: nameMap.logos[hRank] || matchData.homeLogo || null,
-        awayLogo: nameMap.logos[aRank] || matchData.awayLogo || null,
-      };
-    }
-    
-    return matchData;
-  }, [matchData, nameMap, leagueLevel, groupId]);
+    const hRank = Number(matchData.homeRank);
+    const aRank = Number(matchData.awayRank);
+    const botHome = `BOT_ALPHA_L${reportLeagueContext.level}_G${reportLeagueContext.groupId}_R${hRank}`;
+    const botAway = `BOT_ALPHA_L${reportLeagueContext.level}_G${reportLeagueContext.groupId}_R${aRank}`;
+    return {
+      ...matchData,
+      homeName: nameMap.names[hRank] || matchData.homeName || botHome,
+      awayName: nameMap.names[aRank] || matchData.awayName || botAway,
+      homeLogo: nameMap.logos[hRank] || matchData.homeLogo || null,
+      awayLogo: nameMap.logos[aRank] || matchData.awayLogo || null,
+    };
+  }, [matchData, nameMap, reportLeagueContext]);
 
   useEffect(() => {
     if (step !== 'live' || !currentSimulation || !currentSimulation.games) return;
@@ -215,7 +217,7 @@ function MatchContent() {
 
   const handleNext = async (e?: React.MouseEvent) => {
     if (e && (e.target as HTMLElement).closest('[data-stop-propagation]')) return;
-    if (step === 'preview') { if (currentSimulation?.isTbdWin) setStep('stats'); else setStep('live'); }
+    if (step === 'preview') { if (currentSimulation?.isTbdWin || matchData?.technicalDecision === true) setStep('stats'); else setStep('live'); }
     else if (step === 'live') setStep('stats');
     else {
       const viewedId = matchIdFromUrl || String(matchData?.id || '');
@@ -322,7 +324,8 @@ function MatchContent() {
       );
     }
 
-    const scoreboard = game.scoreboard || [];
+    const scoreboard = Array.isArray(game?.scoreboard) ? game.scoreboard : [];
+    if (matchData?.technicalDecision === true && scoreboard.length === 0) return null;
     const homeHeroes = scoreboard.filter((p: any) => p.team === resolvedMatchData.homeName);
     const awayHeroes = scoreboard.filter((p: any) => p.team === resolvedMatchData.awayName);
 
@@ -387,9 +390,11 @@ function MatchContent() {
     );
   };
 
-  const isMeHome = resolvedMatchData.homeId === user?.uid || Number(resolvedMatchData.homeRank) === Number(rank);
-  const isMeAway = resolvedMatchData.awayId === user?.uid || Number(resolvedMatchData.awayRank) === Number(rank);
+  const isMeHome = isMatchSideForManager(resolvedMatchData, 'home', user.uid, reportLeagueContext, resolvedMatchData.reportCollection);
+  const isMeAway = isMatchSideForManager(resolvedMatchData, 'away', user.uid, reportLeagueContext, resolvedMatchData.reportCollection);
   const isDraw = currentSimulation.winner === "Ничья" || currentSimulation.winner === "Draw";
+  const competitionLabel = getMatchCompetitionLabel(resolvedMatchData, language, resolvedMatchData.reportCollection);
+  const technicalDecisionReason = getTechnicalDecisionReason(resolvedMatchData, language);
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-32 relative overflow-hidden">
@@ -407,7 +412,7 @@ function MatchContent() {
           <>
             <Card className="glass-card border-white/10 bg-gradient-to-br from-primary/10 to-transparent overflow-hidden">
             <div className="px-5 py-3 border-b border-white/5 flex items-center justify-between">
-              <Badge variant="outline" className="text-[8px] font-black uppercase">ПРОБНЫЙ МАТЧ • BO2</Badge>
+              <Badge variant="outline" className="text-[8px] font-black uppercase">{competitionLabel}</Badge>
               <span className="text-[9px] text-muted-foreground uppercase">Итог: {seriesDisplayScore.home}-{seriesDisplayScore.away}</span>
             </div>
             <div className="grid grid-cols-2 divide-x divide-white/5">
@@ -469,9 +474,19 @@ function MatchContent() {
                 <span className="text-4xl font-headline font-black italic text-white">{seriesDisplayScore.home} : {seriesDisplayScore.away}</span>
               </div>
               <Badge className={cn("mt-2 text-[10px] font-black px-8 py-1 uppercase tracking-widest", currentSimulation.isTbdWin ? "bg-green-500/20 text-green-400" : (isDraw ? "bg-secondary" : "bg-primary/20 text-primary"))}>
-                {currentSimulation.isTbdWin ? 'TECHNICAL VICTORY' : (isDraw ? t.draw : `${t.victory} ${currentSimulation.winner}`)}
+                {currentSimulation.isTbdWin
+                  ? (language === 'ru' ? 'ТЕХНИЧЕСКАЯ ПОБЕДА' : 'TECHNICAL VICTORY')
+                  : matchData?.technicalDecision === true
+                    ? (language === 'ru' ? 'ТЕХНИЧЕСКОЕ РЕШЕНИЕ' : 'TECHNICAL DECISION')
+                    : (isDraw ? t.draw : `${t.victory} ${currentSimulation.winner}`)}
               </Badge>
             </div>
+            {technicalDecisionReason && (
+              <div role="note" className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3 text-center">
+                <p className="text-[8px] font-black uppercase tracking-widest text-amber-300">{language === 'ru' ? 'ПРИЧИНА ТЕХНИЧЕСКОГО РЕШЕНИЯ' : 'TECHNICAL DECISION REASON'}</p>
+                <p className="mt-2 text-[10px] leading-relaxed text-white/80">{technicalDecisionReason}</p>
+              </div>
+            )}
             {renderDraftPanel()}
             {currentSimulation.games.map((game: any, idx: number) => (
               <div key={idx} className="mt-4">{renderStatsTable(game)}</div>
