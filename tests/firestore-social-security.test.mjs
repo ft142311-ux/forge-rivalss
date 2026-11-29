@@ -47,6 +47,12 @@ test('private message sender Premium state is checked against the authoritative 
   const createRule = messageRule[1].match(/allow create: if([\s\S]*?);/);
   assert.ok(createRule, 'private message create rule exists');
   assert.match(createRule[1], /senderIsPremium\s*==\s*\([\s\S]*?players_v14\/\$\(request\.auth\.uid\)[\s\S]*?data\.isPremium\s*==\s*true/);
+  assert.match(createRule[1], /senderName\s*==\s*managerDisplayName\(request\.auth\.uid\)/);
+  assert.match(createRule[1], /senderClubName\s*==\s*managerClubName\(request\.auth\.uid\)/);
+  assert.match(createRule[1], /senderClubLogo\s*==\s*managerClubLogo\(request\.auth\.uid\)/);
+  assert.match(rules, /function managerDisplayName\(userId\)/);
+  assert.match(rules, /function managerClubName\(userId\)/);
+  assert.match(rules, /function managerClubLogo\(userId\)/);
   assert.match(createRule[1], /request\.resource\.data\.read\s*==\s*false/);
   assert.match(createRule[1], /request\.resource\.data\.createdAt is string/);
 });
