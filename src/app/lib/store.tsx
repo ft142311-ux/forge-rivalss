@@ -747,13 +747,25 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
   const runTrialMatch = useCallback(async (): Promise<string | null> => {
     if (!user?.uid) return null;
     try {
+      const pendingKey = `forge-rivals:pending-trial-match:${user.uid}`;
+      let requestId = localStorage.getItem(pendingKey) || '';
+      if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) {
+        requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `trial_${Date.now()}_${Math.random().toString(36).slice(2, 14)}`;
+        localStorage.setItem(pendingKey, requestId);
+      }
       const idToken = await user.getIdToken(true);
-      const result = await createTrialMatchAction(idToken);
+      const result = await createTrialMatchAction(idToken, requestId);
       if (!result.success) {
+        // A definitive server rejection is not a transport timeout; a future
+        // user-initiated attempt should receive a fresh request identity.
+        localStorage.removeItem(pendingKey);
         console.warn('[TRIAL MATCH] Server action rejected:', result.error || 'TRIAL_MATCH_FAILED');
         return null;
       }
       if (!result.matchId || !result.report) return null;
+      localStorage.removeItem(pendingKey);
 
       saveToLocal({
         matchHistory: [
