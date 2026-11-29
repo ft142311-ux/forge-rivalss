@@ -54,6 +54,7 @@ test('match revenue credits and ledger receipt use the same validated integer am
 });
 
 const autonomous = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
+const foundationCycle = readFileSync(new URL('../src/app/actions/foundation-cycle.ts', import.meta.url), 'utf8');
 
 test('authoritative autonomous match settlement validates stored balance before writes', () => {
   const start = autonomous.indexOf('if (homeRef && homeSnap?.exists && !economyTxSnap?.exists)');
@@ -67,11 +68,13 @@ test('authoritative autonomous match settlement validates stored balance before 
   assert.match(action, /Number\.isSafeInteger\(after\) \|\| after < 0/);
 });
 
-test('autonomous salary and match settlement reject boolean or malformed stored balances', () => {
+test('Foundation daily payroll and autonomous match settlement reject malformed stored balances', () => {
+  assert.match(foundationCycle, /readFoundationNonNegativeInteger\(data\.credits, 'FOUNDATION_BALANCE_INVALID'\)/);
+  assert.match(foundationCycle, /readFoundationNonNegativeInteger\(data\.crystals, 'FOUNDATION_BALANCE_INVALID'\)/);
+  assert.match(foundationCycle, /const paid = Math\.min\(before, totalDue\)/);
   assert.match(autonomous, /function readSafeNonNegativeBalance\(value: unknown, errorCode: string\)/);
-  assert.match(autonomous, /readSafeNonNegativeBalance\(data\.credits, 'INVALID_SALARY_BALANCE'\)/);
   assert.match(autonomous, /readSafeNonNegativeBalance\(homePlayerData\.credits, 'INVALID_MATCH_ECONOMY_BALANCE'\)/);
-  assert.doesNotMatch(autonomous, /Math\.max\(0, Number\(data\.credits \|\| 0\)\)/);
+  assert.doesNotMatch(foundationCycle, /Math\.max\(0, Number\(data\.credits \|\| 0\)\)/);
 });
 
 
