@@ -30,3 +30,12 @@ test('optimized transactions do not leave the reset-fence read serialized before
     );
   }
 });
+
+test('match consequence lookup reads report collections in parallel with stable priority', () => {
+  const gameplay = read('../src/app/actions/gameplay.ts');
+  assert.match(gameplay, /const matchCandidates = MATCH_REPORT_COLLECTIONS\.map/);
+  assert.match(gameplay, /Promise\.all\([\s\S]*?matchCandidates\.map\(\(\{ ref \}\) => ref\.get\(\)\)/);
+  assert.match(gameplay, /matchSnapshots\.findIndex\(snapshot => snapshot\.exists\)/);
+  assert.match(gameplay, /matchCandidates\[matchIndex\]\.ref/);
+  assert.doesNotMatch(gameplay, /for \(const collectionName of MATCH_REPORT_COLLECTIONS\)[\s\S]*?await candidate\.get\(\)/);
+});
