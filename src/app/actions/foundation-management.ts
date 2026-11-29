@@ -414,9 +414,59 @@ export async function listFoundationAssociationTournamentsAction(idToken: string
     const manager = await getFoundationManagerRef(db, uid).get();
     const associationId = manager.data()?.associationId;
     if (!associationId) throw new Error('NO_ASSOCIATION');
-    const snap = await db.collection(FOUNDATION_COLLECTIONS.tournaments).where('associationId','==',associationId).limit(50).get();
-    return { success:true, tournaments:snap.docs.map(d=>({id:d.id,...d.data()})) };
-  } catch(e){return {success:false,error:errorOf(e)};}
+
+    const snap = await db.collection(FOUNDATION_COLLECTIONS.tournaments)
+      .where('associationId', '==', associationId)
+      .limit(50)
+      .get();
+
+    const toIso = (value: any): string | null => {
+      if (!value) return null;
+      const date = value instanceof Date ? value
+        : typeof value?.toDate === 'function' ? value.toDate()
+        : new Date(value);
+      return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+    };
+
+    const tournaments = await Promise.all(snap.docs.map(async (tournamentDoc) => {
+      const data = tournamentDoc.data() || {};
+      const matchesSnap = await db.collection(FOUNDATION_COLLECTIONS.tournamentMatches)
+        .where('tournamentId', '==', tournamentDoc.id)
+        .limit(100)
+        .get();
+      const matches = matchesSnap.docs.map((matchDoc) => {
+        const match = matchDoc.data() || {};
+        return {
+          id: matchDoc.id,
+          round: Number.isSafeInteger(Number(match.round)) ? Number(match.round) : 0,
+          homeId: typeof match.homeId === 'string' ? match.homeId : '',
+          awayId: typeof match.awayId === 'string' ? match.awayId : '',
+          winnerId: typeof match.winnerId === 'string' ? match.winnerId : '',
+          loserId: typeof match.loserId === 'string' ? match.loserId : '',
+          winnerPoints: Number.isFinite(Number(match.winnerPoints)) ? Number(match.winnerPoints) : null,
+          loserPoints: Number.isFinite(Number(match.loserPoints)) ? Number(match.loserPoints) : null,
+          status: typeof match.status === 'string' ? match.status : 'scheduled',
+          resolvedAt: toIso(match.resolvedAt),
+        };
+      });
+      return {
+        id: tournamentDoc.id,
+        name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Association tournament',
+        ruleId: typeof data.ruleId === 'string' ? data.ruleId : '',
+        status: typeof data.status === 'string' ? data.status : 'unknown',
+        participants: Array.isArray(data.participants) ? data.participants.filter((id: unknown) => typeof id === 'string') : [],
+        round: Number.isSafeInteger(Number(data.round)) ? Number(data.round) : 0,
+        createdAt: toIso(data.createdAt),
+        startedAt: toIso(data.startedAt),
+        matches,
+      };
+    }));
+
+    tournaments.sort((a, b) => (Date.parse(b.startedAt || b.createdAt || '') || 0) - (Date.parse(a.startedAt || a.createdAt || '') || 0));
+    return { success: true, tournaments };
+  } catch (e) {
+    return { success: false, error: errorOf(e) };
+  }
 }
 
 export async function startFoundationTournamentAction(idToken: string, tournamentId: string) {
