@@ -503,6 +503,9 @@ const DAILY_SETTLEMENT_RETRY_CONFIG = Object.freeze({
 exports.runDailySettlement = functions
   .region('us-central1')
   .runWith({
+    // Scheduled functions are Pub/Sub-triggered. Retry failed executions too;
+    // the daily match and Foundation writes are idempotent per match/day.
+    failurePolicy: true,
     timeoutSeconds: 540,
     memory: '512MB',
     maxInstances: 1,

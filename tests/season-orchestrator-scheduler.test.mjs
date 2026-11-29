@@ -312,6 +312,7 @@ test('Firebase daily settlement scheduler runs at 00:00 Moscow time with the sha
   assert.ok(scheduledFunction.includes('invokeDailySettlement('));
   assert.ok(scheduledFunction.includes('maxInstances: 1'));
   assert.ok(scheduledFunction.includes("memory: '512MB'"));
+  assert.match(scheduledFunction, /failurePolicy:\s*true/);
   assert.match(scheduledFunction, /\.retryConfig\(DAILY_SETTLEMENT_RETRY_CONFIG\)/);
   const retryConfigStart = source.indexOf('const DAILY_SETTLEMENT_RETRY_CONFIG');
   assert.notEqual(retryConfigStart, -1);
