@@ -133,10 +133,10 @@ test('friends page exposes received gifts and claims through the game store', ()
 
 test('gift transfer friendship checks are bounded to the exact accepted pair', () => {
   const socialActions = readFileSync(new URL('../src/app/actions/social.ts', import.meta.url), 'utf8');
-  const transfer = socialActions.match(/export async function sendFriendGiftAction[\\s\\S]*?(?=\\n\\n\\nconst SECRET_GIFT_LOOT)/);
+  const transfer = socialActions.match(/export async function sendFriendGiftAction[\s\S]*?(?=\n\n\nconst SECRET_GIFT_LOOT)/);
   assert.ok(transfer, 'gift transfer action exists');
-  assert.match(transfer[0], /where\\('fromId', '==', uid\\)[\\s\\S]*?where\\('toId', '==', cleanFriendId\\)[\\s\\S]*?where\\('status', '==', 'accepted'\\)[\\s\\S]*?limit\\(1\\)/);
-  assert.match(transfer[0], /where\\('fromId', '==', cleanFriendId\\)[\\s\\S]*?where\\('toId', '==', uid\\)[\\s\\S]*?where\\('status', '==', 'accepted'\\)[\\s\\S]*?limit\\(1\\)/);
+  assert.match(transfer[0], /where\('fromId', '==', uid\)[\s\S]*?where\('toId', '==', cleanFriendId\)[\s\S]*?where\('status', '==', 'accepted'\)[\s\S]*?limit\(1\)/);
+  assert.match(transfer[0], /where\('fromId', '==', cleanFriendId\)[\s\S]*?where\('toId', '==', uid\)[\s\S]*?where\('status', '==', 'accepted'\)[\s\S]*?limit\(1\)/);
   assert.match(transfer[0], /outgoingFriendship\\.empty && incomingFriendship\\.empty/);
 
   const indexes = JSON.parse(readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8'));
