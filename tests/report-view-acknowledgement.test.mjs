@@ -116,6 +116,14 @@ test('reports queue aggregates the canonical training collection for trial repor
   assert.ok(reportsPage.includes("m?.type === 'trial' || m?.matchType === 'trial' || m?.isTrial === true"));
 });
 
+test('training fixtures have their own unread report queue classification', () => {
+  assert.match(reportsPage, /const training = currentClubPersonal[\\s\\S]*?m\?\.type === 'training' \\|\\| m\?\.matchType === 'training'/);
+  assert.match(reportsPage, /source: 'training', isUnread: true/);
+  assert.match(reportsPage, /training: 'Тренировка'/);
+  assert.match(reportsPage, /training: 'Training'/);
+  assert.match(reportsPage, /\\[\\.\\.\\.history,[\\s\\S]*?\\.\\.\\.trial, \\.\\.\\.training\\]/);
+});
+
 test('the menu badge and report queue share the same one-time historical unread cutoff', () => {
   assert.match(topBar, /getReportUnreadCutoff\(user\.uid\)/);
   assert.match(topBar, /getMyUnreadMatchReportsCountAction\(await user\.getIdToken\(\), viewedIds, unreadCutoff\)/);
