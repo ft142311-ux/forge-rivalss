@@ -70,6 +70,8 @@ test('friend gifts are generated and transferred only by S-Tier through server t
   assert.match(transfer[0], /FRIENDSHIP_REQUIRED/);
   assert.match(transfer[0], /availableGiftsToSend/);
   assert.match(transfer[0], /receivedGifts/);
+  assert.match(transfer[0], /received\.length >= 100/);
+  assert.match(transfer[0], /GIFT_INBOX_FULL/);
   assert.match(transfer[0], /gift_transfer_receipts_v1/);
   assert.match(transfer[0], /notifications_v7/);
   assert.match(transfer[0], /runTransaction/);
