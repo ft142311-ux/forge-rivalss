@@ -38,6 +38,27 @@ function readCurrencyBalance(value: unknown) {
   return balance;
 }
 
+function readTimestampMillis(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (value && typeof value === 'object') {
+    const timestamp = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number; _seconds?: number };
+    try {
+      if (typeof timestamp.toMillis === 'function') return timestamp.toMillis();
+      if (typeof timestamp.toDate === 'function') return timestamp.toDate().getTime();
+    } catch {
+      return 0;
+    }
+    const seconds = Number(timestamp.seconds ?? timestamp._seconds);
+    if (Number.isFinite(seconds)) return seconds * 1000;
+  }
+  return 0;
+}
+
 
 export async function purchaseLicenseAction(idToken: string, requestedTier: number) {
   try {
@@ -93,13 +114,14 @@ export async function purchasePremiumShopAction(idToken: string) {
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = snap.data() || {};
       const now = Date.now();
-      const currentUntil = data.premiumUntil ? new Date(String(data.premiumUntil)).getTime() : 0;
-      if (data.isPremium === true && currentUntil > now) throw new Error('PREMIUM_ALREADY_ACTIVE');
+      const currentUntil = data.isPremium === true ? readTimestampMillis(data.premiumUntil) : 0;
 
       const cost = 5000;
       const crystals = readCurrencyBalance(data.crystals);
       if (crystals < cost) throw new Error('INSUFFICIENT_FUNDS');
-      const premiumUntil = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+      // A renewal extends an active VIP period; an expired period restarts from now.
+      const extensionBase = currentUntil > now ? currentUntil : now;
+      const premiumUntil = new Date(extensionBase + 30 * 24 * 60 * 60 * 1000).toISOString();
 
       t.update(ref, {
         crystals: crystals - cost,
