@@ -137,7 +137,7 @@ test('gift transfer friendship checks are bounded to the exact accepted pair', (
   assert.ok(transfer, 'gift transfer action exists');
   assert.match(transfer[0], /where\('fromId', '==', uid\)[\s\S]*?where\('toId', '==', cleanFriendId\)[\s\S]*?where\('status', '==', 'accepted'\)[\s\S]*?limit\(1\)/);
   assert.match(transfer[0], /where\('fromId', '==', cleanFriendId\)[\s\S]*?where\('toId', '==', uid\)[\s\S]*?where\('status', '==', 'accepted'\)[\s\S]*?limit\(1\)/);
-  assert.match(transfer[0], /outgoingFriendship\\.empty && incomingFriendship\\.empty/);
+  assert.match(transfer[0], /outgoingFriendship\.empty && incomingFriendship\.empty/);
 
   const indexes = JSON.parse(readFileSync(new URL('../firestore.indexes.json', import.meta.url), 'utf8'));
   assert.ok(indexes.indexes.some((index) =>
