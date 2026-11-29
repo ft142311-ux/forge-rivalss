@@ -340,8 +340,12 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
           lastRewardClaimDate: res.claimedDate || getMoscowDateString(),
           rewardDay: Number(res.rewardDay || state.rewardDay),
         });
+        const rewardDescription = res.alreadyClaimed ? undefined : state.language === 'ru'
+          ? `Получено +${Number(res.credits || 0).toLocaleString('ru-RU')} € и +${Number(res.crystals || 0).toLocaleString('ru-RU')} 💎${Number(res.licenseBonus || 0) > 0 ? ' (включая бонус S-Tier)' : ''}${Number(res.premiumBonus || 0) > 0 ? ' (включая VIP-бонус)' : ''}`
+          : `Received +${Number(res.credits || 0).toLocaleString('en-US')} credits and +${Number(res.crystals || 0).toLocaleString('en-US')} 💎${Number(res.licenseBonus || 0) > 0 ? ' (including S-Tier stipend)' : ''}${Number(res.premiumBonus || 0) > 0 ? ' (including VIP bonus)' : ''}`;
         toast({
           title: res.alreadyClaimed ? (state.language === 'ru' ? "Награда уже получена сегодня" : "Reward already claimed today") : (state.language === 'ru' ? "Награда получена!" : "Reward Claimed!"),
+          description: rewardDescription,
         });
         return true;
       }
