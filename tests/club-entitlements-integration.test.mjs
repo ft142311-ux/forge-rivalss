@@ -72,3 +72,20 @@ test('profile and shop refresh time-based VIP entitlements without requiring a d
     assert.match(page, /clearInterval\(interval\)/);
   }
 });
+
+
+test('license and VIP purchases use transaction receipts to prevent duplicate charges on retries', () => {
+  const shop = source('../src/app/actions/shop.ts');
+  const licenseAction = shop.slice(shop.indexOf('export async function purchaseLicenseAction'), shop.indexOf('export async function purchasePremiumShopAction'));
+  const premiumAction = shop.slice(shop.indexOf('export async function purchasePremiumShopAction'), shop.indexOf('export async function purchaseDiamondPackAction'));
+  for (const action of [licenseAction, premiumAction]) {
+    assert.match(action, /shop_operation_receipts/);
+    assert.match(action, /IDEMPOTENCY_KEY_REUSED/);
+    assert.match(action, /receiptSnap.exists/);
+    assert.match(action, /t.create(receiptRef/);
+    assert.match(action, /INVALID_OPERATION_ID/);
+  }
+  const page = source('../src/app/shop/page.tsx');
+  assert.match(page, /purchasePremiumShopAction(await getToken(), crypto.randomUUID())/);
+  assert.match(page, /purchaseLicenseAction(await getToken(), tier, crypto.randomUUID())/);
+});
