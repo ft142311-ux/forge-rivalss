@@ -43,13 +43,15 @@ export async function claimDailyRewardAction(idToken: string) {
       if (!pSnap.exists) throw new Error("PLAYER_NOT_FOUND");
 
       const p = pSnap.data()!;
-      if (p.lastRewardClaimDate === today) return { success: true, alreadyClaimed: true, rewardDay: Number(p.rewardDay || 1), claimedDate: today, credits: 0, crystals: 0, premiumBonus: 0 };
+      if (p.lastRewardClaimDate === today) return { success: true, alreadyClaimed: true, rewardDay: Number(p.rewardDay || 1), claimedDate: today, credits: 0, crystals: 0, premiumBonus: 0, licenseBonus: 0 };
 
       const rewardDay = getNextDailyRewardDay(p.rewardDay, Boolean(p.lastRewardClaimDate));
       const { credits, crystals: baseCrystals } = getDailyRewardForDay(rewardDay);
       const premiumUntilMs = p.premiumUntil ? new Date(String(p.premiumUntil)).getTime() : 0;
-      const premiumBonus = getPremiumDailyCrystalBonus(p.isPremium === true && premiumUntilMs > Date.now());
-      const crystals = baseCrystals + premiumBonus;
+      const entitlements = resolveClubEntitlements(p, Date.now());
+      const premiumBonus = getPremiumDailyCrystalBonus(entitlements.isVip);
+      const licenseBonus = entitlements.licenseTier === 1 ? 10 : 0;
+      const crystals = baseCrystals + premiumBonus + licenseBonus;
       const creditsBefore = readCurrencyBalance(p.credits);
       const crystalsBefore = readCurrencyBalance(p.crystals);
       const creditsAfter = creditsBefore + credits;
@@ -57,7 +59,7 @@ export async function claimDailyRewardAction(idToken: string) {
       if (!Number.isSafeInteger(creditsAfter) || !Number.isSafeInteger(crystalsAfter)) {
         throw new Error('INVALID_BALANCE');
       }
-      const result = { success: true, alreadyClaimed: false, rewardDay, claimedDate: today, credits, crystals, premiumBonus };
+      const result = { success: true, alreadyClaimed: false, rewardDay, claimedDate: today, credits, crystals, premiumBonus, licenseBonus };
 
       t.update(playerRef, {
         credits: creditsAfter,
@@ -73,7 +75,7 @@ export async function claimDailyRewardAction(idToken: string) {
         currency: 'credits',
         type: 'DAILY_REWARD',
         referenceId: today,
-        description: `Daily reward day ${rewardDay}`,
+        description: `Daily reward day ${rewardDay}${licenseBonus ? ' + S-Tier license stipend' : ''}${premiumBonus ? ' + VIP bonus' : ''}`,
         balanceBefore: creditsBefore,
         balanceAfter: creditsAfter,
         timestamp: FieldValue.serverTimestamp()
