@@ -8,7 +8,7 @@ import {
   ALLOWED_CONSTRUCTION_IDS,
   getConstructionFinishMillis,
   getConstructionStartBlocker,
-  CONSTRUCTION_CONSTRUCTION_CONFIG,
+  CONSTRUCTION_CONFIG,
   getInfrastructureConstructionQuote,
   resolveConstructionFinalization,
   type ConstructionSection,
@@ -47,7 +47,6 @@ export async function startConstructionAction(idToken: string, section: Construc
       const credits = Number(p.credits || 0);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
-      const now = Date.now();
       const startIso = new Date(now).toISOString();
       const finishIso = new Date(now + durationMs).toISOString();
       const targets = { ...(sectionState.constructionTargets || {}) };
