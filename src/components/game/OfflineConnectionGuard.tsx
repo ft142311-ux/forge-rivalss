@@ -34,14 +34,13 @@ const EN: Copy = {
 };
 
 export function OfflineConnectionGuard() {
-  const [offline, setOffline] = useState(
-    () => typeof navigator !== 'undefined' && navigator.onLine === false,
-  );
+  const [offline, setOffline] = useState(false);
   const [checking, setChecking] = useState(false);
   const [language, setLanguage] = useState<'ru' | 'en'>('ru');
 
   useEffect(() => {
     setLanguage(navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
+    setOffline(navigator.onLine === false);
     const handleOffline = () => {
       setChecking(false);
       setOffline(true);
@@ -67,7 +66,7 @@ export function OfflineConnectionGuard() {
     }
     setChecking(true);
     try {
-      const response = await fetch('/favicon.ico?connection-check=' + Date.now(), {
+      const response = await fetch('/?connection-check=' + Date.now(), {
         method: 'HEAD',
         cache: 'no-store',
       });
