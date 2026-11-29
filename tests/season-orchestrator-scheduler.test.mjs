@@ -217,6 +217,56 @@ test('tournament scheduler rejects failed HTTP and unsuccessful route responses'
   }), /TOURNAMENT_SWEEP_UNSUCCESSFUL/);
 });
 
+test('tournament scheduler rejects incompatible or corrupt Pyramid Cup outcomes even when the route envelope says success', async () => {
+  const failedCupResults = [
+    {
+      result: { incompatibleFormat: true, reason: 'CUP_FORMAT_VERSION_MISMATCH' },
+      expected: /TOURNAMENT_SWEEP_PYRAMID_CUP_INCOMPATIBLE_CUP_FORMAT_VERSION_MISMATCH/,
+    },
+    {
+      result: { integrityFailed: true, reason: 'CUP_BRACKET_INTEGRITY_FAILED' },
+      expected: /TOURNAMENT_SWEEP_PYRAMID_CUP_INTEGRITY_CUP_BRACKET_INTEGRITY_FAILED/,
+    },
+    {
+      result: { success: false },
+      expected: /TOURNAMENT_SWEEP_PYRAMID_CUP_UNSUCCESSFUL/,
+    },
+  ];
+
+  for (const item of failedCupResults) {
+    await assert.rejects(scheduler.invokeTournamentSweep({
+      seasonOrchestratorUrl: url,
+      secret,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, pyramidCup: item.result }),
+      }),
+    }), item.expected);
+  }
+
+  await assert.rejects(scheduler.invokeTournamentSweep({
+    seasonOrchestratorUrl: url,
+    secret,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true }),
+    }),
+  }), /TOURNAMENT_SWEEP_PYRAMID_CUP_RESULT_INVALID/);
+
+  const waiting = await scheduler.invokeTournamentSweep({
+    seasonOrchestratorUrl: url,
+    secret,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, pyramidCup: { generated: false, waitingForSeason: true } }),
+    }),
+  });
+  assert.equal(waiting.success, true, 'expected pre-season waiting states remain successful no-ops');
+});
+
 test('Firebase scheduled tournament and Pyramid Cup sweep runs every five minutes with the shared secret', () => {
   const source = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
   const start = source.indexOf('exports.runTournamentSweep = functions');

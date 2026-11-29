@@ -188,12 +188,30 @@ async function invokeTournamentSweep({
   } catch {
     throw new Error('TOURNAMENT_SWEEP_INVALID_RESPONSE');
   }
+  const cupResult = payload?.pyramidCup;
+  if (!cupResult || typeof cupResult !== 'object' || Array.isArray(cupResult)) {
+    throw new Error('TOURNAMENT_SWEEP_PYRAMID_CUP_RESULT_INVALID');
+  }
+
+  const cupFailure = cupResult.incompatibleFormat === true
+    ? 'INCOMPATIBLE'
+    : cupResult.integrityFailed === true
+      ? 'INTEGRITY'
+      : cupResult.success === false
+        ? 'UNSUCCESSFUL'
+        : null;
+  if (cupFailure) {
+    const reason = typeof cupResult.reason === 'string' && /^[A-Z0-9_:-]{1,80}$/.test(cupResult.reason)
+      ? `_${cupResult.reason}`
+      : '';
+    throw new Error(`TOURNAMENT_SWEEP_PYRAMID_CUP_${cupFailure}${reason}`);
+  }
   if (payload?.success !== true) throw new Error('TOURNAMENT_SWEEP_UNSUCCESSFUL');
 
   return {
     success: true,
     status: response.status,
-    pyramidCup: payload.pyramidCup || null,
+    pyramidCup: cupResult,
   };
 }
 
