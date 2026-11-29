@@ -2,7 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { isEligibleRegistrationSlot, validateRegistrationSchedule, generateStartingSquad, buildRegistrationMatchPlan, transferBotStandingToUser, DEFAULT_ARENA_CAPACITY } = require('./registration-core');
 const { recordUserActivityUnlessRetiring } = require('./club-activity-fence');
-const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep } = require('./season-orchestrator-scheduler');
+const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep, invokeDailySettlement } = require('./season-orchestrator-scheduler');
 
 /**
  * @fileOverview Р•РґРёРЅРѕРµ СЃРµСЂРІРµСЂРЅРѕРµ СЏРґСЂРѕ СЂРµРіРёСЃС‚СЂР°С†РёРё v165.
@@ -485,5 +485,25 @@ exports.runTournamentSweep = functions
       secret: process.env.CRON_SECRET,
     });
     console.log('[TOURNAMENT AND PYRAMID CUP SCHEDULE]', JSON.stringify(result));
+    return result;
+  });
+
+// Runs daily match settlement plus Foundation payroll/events at 00:00 Moscow time.
+exports.runDailySettlement = functions
+  .region('us-central1')
+  .runWith({
+    timeoutSeconds: 540,
+    memory: '512MB',
+    maxInstances: 1,
+    secrets: ['CRON_SECRET'],
+  })
+  .pubsub.schedule('0 21 * * *')
+  .timeZone('UTC')
+  .onRun(async () => {
+    const result = await invokeDailySettlement({
+      seasonOrchestratorUrl: process.env.SEASON_ORCHESTRATOR_URL,
+      secret: process.env.CRON_SECRET,
+    });
+    console.log('[DAILY SETTLEMENT SCHEDULE]', JSON.stringify(result));
     return result;
   });

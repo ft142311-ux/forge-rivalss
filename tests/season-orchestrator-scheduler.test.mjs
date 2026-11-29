@@ -228,3 +228,70 @@ test('Firebase scheduled tournament and Pyramid Cup sweep runs every five minute
   assert.match(scheduledFunction, /invokeTournamentSweep\(/);
   assert.match(scheduledFunction, /maxInstances:\s*1/);
 });
+
+test('daily settlement scheduler derives the protected route and reports Foundation payroll outcomes', async () => {
+  let requestedUrl;
+  let requestedOptions;
+  const result = await scheduler.invokeDailySettlement({
+    seasonOrchestratorUrl: url,
+    secret,
+    fetchImpl: async (target, options) => {
+      requestedUrl = target;
+      requestedOptions = options;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          matches: { success: true },
+          foundation: { date: '2026-11-29', processed: 120, paid: 9000, unpaid: 250, failed: 0 },
+        }),
+      };
+    },
+  });
+  assert.equal(requestedUrl, 'https://forge-rivals.example.com/api/cron/daily-settlement');
+  assert.equal(requestedOptions.method, 'GET');
+  assert.equal(requestedOptions.headers.authorization, 'Bearer ' + secret);
+  assert.equal(requestedOptions.redirect, 'error');
+  assert.deepEqual(result, {
+    success: true, status: 200, date: '2026-11-29', processed: 120,
+    paid: 9000, unpaid: 250, failed: 0, matchSettlementSuccess: true,
+  });
+});
+
+test('daily settlement scheduler fails closed on HTTP, malformed JSON and unsuccessful results', async () => {
+  await assert.rejects(scheduler.invokeDailySettlement({
+    seasonOrchestratorUrl: url, secret,
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ success: false }) }),
+  }), /DAILY_SETTLEMENT_HTTP_503/);
+  await assert.rejects(scheduler.invokeDailySettlement({
+    seasonOrchestratorUrl: url, secret,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json'); } }),
+  }), /DAILY_SETTLEMENT_INVALID_RESPONSE/);
+  await assert.rejects(scheduler.invokeDailySettlement({
+    seasonOrchestratorUrl: url, secret,
+    fetchImpl: async () => ({ ok: true, status: 207, json: async () => ({ success: false }) }),
+  }), /DAILY_SETTLEMENT_UNSUCCESSFUL/);
+  await assert.rejects(scheduler.invokeDailySettlement({ seasonOrchestratorUrl: url, secret: '' }), /CRON_SECRET_MISSING_OR_INVALID/);
+});
+
+test('Firebase daily settlement scheduler runs at 00:00 Moscow time with the shared secret', () => {
+  const source = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  const start = source.indexOf('exports.runDailySettlement = functions');
+  assert.notEqual(start, -1);
+  const scheduledFunction = source.slice(start);
+  assert.ok(scheduledFunction.includes(".schedule('0 21 * * *')"));
+  assert.ok(scheduledFunction.includes(".timeZone('UTC')"));
+  assert.ok(scheduledFunction.includes("secrets: ['CRON_SECRET']"));
+  assert.ok(scheduledFunction.includes('invokeDailySettlement('));
+  assert.ok(scheduledFunction.includes('maxInstances: 1'));
+  assert.ok(scheduledFunction.includes("memory: '512MB'"));
+});
+
+test('daily settlement route executes match settlement and Foundation payroll/event cycle', () => {
+  const route = readFileSync(new URL('../src/app/api/cron/daily-settlement/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /isCronAuthorized\(request\)/);
+  assert.match(route, /resolveDailyMatches\(\)/);
+  assert.match(route, /runFoundationDailyCycle\(process\.env\.CRON_SECRET \|\| ''\)/);
+  assert.match(route, /matches\?\.success !== false && foundation\?\.success !== false/);
+});
