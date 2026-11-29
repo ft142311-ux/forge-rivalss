@@ -11,6 +11,8 @@ import { buildMatchTeamSnapshot, createDeterministicBotSquad } from '@/app/lib/m
 import { runMatchEngine } from '@/app/lib/match-engine';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { isTournamentMatchLeaseExpired, TOURNAMENT_MATCH_LEASE_MS } from '@/app/lib/tournament-match-lease';
+import { TOURNAMENT_MATCH_MAX_ATTEMPTS, TOURNAMENT_MATCH_RETRY_EXHAUSTED } from '@/app/lib/tournament-match-health';
+import { reconcileTournamentOperationalHealth } from '@/app/lib/tournament-cycle-health-firestore';
 import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
 import { getTournamentRegistrationCapacity, getTournamentRegistrationWindow, normalizeTournamentRegisteredIds } from '@/app/lib/tournament-registration-window';
 import { isTournamentStageFixtureCompatible } from '@/app/lib/tournament-stage-transition';
@@ -512,7 +514,7 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
 
     // A crashed third attempt is made visibly retry-exhausted instead of
     // remaining in processing forever and blocking tournament progression.
-    if (attempts >= 3) {
+    if (attempts >= TOURNAMENT_MATCH_MAX_ATTEMPTS) {
       // A normal failed third attempt is already in "error" state; a crashed
       // third attempt remains "processing" until its lease expires. Both must
       // become explicitly retry-exhausted, while an active worker stays fenced.
@@ -520,7 +522,7 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         t.update(matchRef, {
           status: 'error',
           processingToken: FieldValue.delete(),
-          lastError: 'TOURNAMENT_MATCH_RETRY_EXHAUSTED',
+          lastError: TOURNAMENT_MATCH_RETRY_EXHAUSTED,
           failedAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
@@ -723,7 +725,9 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         status: 'error',
         processingToken: FieldValue.delete(),
         error: message,
-        lastError: message,
+        lastError: Number(data.attemptCount || 0) >= TOURNAMENT_MATCH_MAX_ATTEMPTS
+          ? TOURNAMENT_MATCH_RETRY_EXHAUSTED
+          : message,
         failedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -1055,6 +1059,8 @@ export async function runTournamentCycle(cronToken: string) {
   let initialized = 0;
   let resolved = 0;
   let advanced = 0;
+  let retryExhaustedMatches = 0;
+  let tournamentsRequiringAttention = 0;
 
   for (const doc of snap.docs) {
     const tournament = { id: doc.id, ...doc.data() } as any;
@@ -1075,9 +1081,24 @@ export async function runTournamentCycle(cronToken: string) {
     if (fresh && fresh.status !== 'completed') {
       if (await advanceTournament(db, { id: doc.id, ...fresh }, now)) advanced++;
     }
+
+    const health = await reconcileTournamentOperationalHealth(db, doc.ref);
+    retryExhaustedMatches += health.retryExhaustedMatchCount;
+    if (health.retryExhaustedMatchCount > 0) tournamentsRequiringAttention++;
   }
 
-  return { generated, initialized, resolved, advanced, historiesSynced };
+  const success = retryExhaustedMatches === 0;
+  return {
+    success,
+    ...(success ? {} : { error: TOURNAMENT_MATCH_RETRY_EXHAUSTED }),
+    generated,
+    initialized,
+    resolved,
+    advanced,
+    historiesSynced,
+    retryExhaustedMatches,
+    tournamentsRequiringAttention,
+  };
 }
 
 export async function getTournamentCatalogAction(idToken: string) {

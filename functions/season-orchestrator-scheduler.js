@@ -206,7 +206,12 @@ async function invokeTournamentSweep({
       : '';
     throw new Error(`TOURNAMENT_SWEEP_PYRAMID_CUP_${cupFailure}${reason}`);
   }
-  if (payload?.success !== true) throw new Error('TOURNAMENT_SWEEP_UNSUCCESSFUL');
+  if (payload?.success !== true) {
+    const errorCode = typeof payload?.error === 'string' && /^[A-Z0-9_:-]{1,80}$/.test(payload.error)
+      ? `_${payload.error}`
+      : '';
+    throw new Error(`TOURNAMENT_SWEEP_UNSUCCESSFUL${errorCode}`);
+  }
 
   return {
     success: true,

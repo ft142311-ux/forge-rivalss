@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       ('success' in pyramidCup && pyramidCup.success === false) ||
       ('incompatibleFormat' in pyramidCup && pyramidCup.incompatibleFormat === true) ||
       ('integrityFailed' in pyramidCup && pyramidCup.integrityFailed === true);
-    const success = result?.success !== false && !pyramidCupFailed;
+    const success = result?.success === true && !pyramidCupFailed;
     return NextResponse.json(
       { timestamp: new Date().toISOString(), ...result, pyramidCup, success },
       { status: success ? 200 : 207 },
