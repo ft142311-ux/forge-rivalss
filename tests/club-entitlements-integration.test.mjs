@@ -36,3 +36,22 @@ test('VIP renewals extend the remaining term and accept Firestore timestamp valu
   assert.match(shop, /extensionBase \+ 30 \* 24 \* 60 \* 60 \* 1000/);
   assert.doesNotMatch(shop, /PREMIUM_ALREADY_ACTIVE/);
 });
+
+test('legacy economy and shop VIP purchases share renewal and Firestore timestamp semantics', () => {
+  for (const path of ['../src/app/actions/shop.ts', '../src/app/actions/economy.ts']) {
+    const sourceText = source(path);
+    assert.match(sourceText, /function readTimestampMillis\(value: unknown\)/);
+    assert.match(sourceText, /const extensionBase = currentUntil > now \? currentUntil : now/);
+    assert.match(sourceText, /extensionBase \+ 30 \* 24 \* 60 \* 60 \* 1000/);
+    assert.doesNotMatch(sourceText, /PREMIUM_ALREADY_ACTIVE/);
+  }
+});
+
+test('profile renders entitlements from the live profile snapshot and displays VIP expiry', () => {
+  const profile = source('../src/app/profile/page.tsx');
+  assert.match(profile, /resolveClubEntitlements\(profile \?\? vipFallback\)/);
+  assert.match(profile, /entitlements\.squadLimit/);
+  assert.match(profile, /entitlements\.managerXpMultiplier/);
+  assert.match(profile, /VIP active until|VIP действует до/);
+  assert.match(profile, /entitlements\.vipUntil/);
+});
