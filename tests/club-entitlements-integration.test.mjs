@@ -86,9 +86,9 @@ test('license and VIP purchases use transaction receipts to prevent duplicate ch
     assert.match(action, /INVALID_OPERATION_ID/);
   }
   const page = source('../src/app/shop/page.tsx');
-  assert.match(page, /getPendingEntitlementOperationId\\(user\\?\\.uid \\|\\| 'unknown', 'premium'\\)/);
-  assert.match(page, /getPendingEntitlementOperationId\\(user\\?\\.uid \\|\\| 'unknown', 'license', tier\\)/);
-  assert.match(page, /clearPendingEntitlementOperationId\\(user\\?\\.uid \\|\\| 'unknown', 'premium'\\)/);
-  assert.match(page, /clearPendingEntitlementOperationId\\(user\\?\\.uid \\|\\| 'unknown', 'license', tier\\)/);
-  assert.match(page, /window\\.localStorage\\.setItem\\(key, operationId\\)/);
+  assert.match(page, /getPendingEntitlementOperationId\(user\?\.uid \|\| 'unknown', 'premium'\)/);
+  assert.match(page, /getPendingEntitlementOperationId\(user\?\.uid \|\| 'unknown', 'license', tier\)/);
+  assert.match(page, /clearPendingEntitlementOperationId\(user\?\.uid \|\| 'unknown', 'premium'\)/);
+  assert.match(page, /clearPendingEntitlementOperationId\(user\?\.uid \|\| 'unknown', 'license', tier\)/);
+  assert.match(page, /window\.localStorage\.setItem\(key, operationId\)/);
 });
