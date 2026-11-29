@@ -105,7 +105,7 @@ export default function ArenaPage() {
         shopLevel: { label: "Fan Shop", desc: "Adds 0.08 credits per attendee per level." },
         screensLevel: { label: "Digital Screens", desc: "Increases attendance and TV revenue by 0.05% per level." },
         parkingLevel: { label: "Parking", desc: "Increases attendance by 0.05% and parking spend by 0.03 credits per visitor per level." },
-        lightingLevel: { label: "Lighting System", desc: "Restores the 2% weather attendance penalty from level 1; adds 0.05% revenue scaling per level." }
+        lightingLevel: { label: "Lighting System", desc: "Removes the flat 2% attendance reduction from level 1; adds 0.05% revenue scaling per level." }
       }
     },
     ru: {
@@ -141,7 +141,7 @@ export default function ArenaPage() {
         shopLevel: { label: "Магазин атрибутики", desc: "Добавляет 0,08 кредита за каждого посетителя за уровень." },
         screensLevel: { label: "Экраны и табло", desc: "Увеличивает посещаемость и доход от ТВ на 0,05% за уровень." },
         parkingLevel: { label: "Парковка", desc: "Увеличивает посещаемость на 0,05% и расходы на парковку на 0,03 кредита за посетителя за уровень." },
-        lightingLevel: { label: "Система освещения", desc: "Убирает штраф к посещаемости из-за погоды в 2% с первого уровня; каждый уровень добавляет 0,05% к доходу." }
+        lightingLevel: { label: "Система освещения", desc: "Убирает фиксированное снижение посещаемости на 2% с первого уровня; каждый уровень добавляет 0,05% к доходу." }
       }
     }
   };
