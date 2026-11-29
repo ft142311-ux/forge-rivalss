@@ -1,6 +1,7 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionMaxBid, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
 import { isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
+import { resolveClubEntitlements } from './club-entitlements';
 
 function money(value: unknown) {
   return normalizeAuctionBalance(value);
@@ -115,8 +116,10 @@ export async function placeSpecialMarketBidWithDb(
     const maxBidBase = marketKind === 'youth'
       ? currentBid
       : resolveAuctionMaxBid(lot.startingPrice, currentBid);
-    const defaultMaxBid = marketKind === 'youth' ? currentBid * 4 : maxBidBase * 3;
-    const maxBid = resolveAuctionMaxBid(lot.maxBid, defaultMaxBid);
+    const entitlements = resolveClubEntitlements(bidder);
+    const entitlementMaxBid = Math.floor(maxBidBase * entitlements.maxBidMultiplier);
+    const defaultMaxBid = marketKind === 'youth' ? Math.min(currentBid * 4, entitlementMaxBid) : entitlementMaxBid;
+    const maxBid = Math.min(resolveAuctionMaxBid(lot.maxBid, defaultMaxBid), entitlementMaxBid);
     if (!Number.isSafeInteger(minimumBid) || !Number.isSafeInteger(maxBid) || maxBid < minimumBid) {
       throw new Error('MARKET_BID_LIMITS_INVALID');
     }
@@ -288,20 +291,20 @@ export async function placeStandardMarketBidWithDb(
     if (expiresAt <= now) throw new Error('MARKET_LOT_EXPIRED');
     const sellerListing = await assertStandardMarketSellerListing(tx, db, lot, marketId, now, expiresAt);
 
+    const bidderSnap = await tx.get(bidderRef);
+    if (!bidderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+    const bidderData: any = bidderSnap.data() || {};
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
     const minimumBid = Math.ceil(currentBid * 1.03);
     const maxBidBase = resolveAuctionMaxBid(lot.startingPrice, currentBid);
-    const maxBid = resolveAuctionMaxBid(lot.maxBid, maxBidBase * 3);
+    const entitlementMaxBid = Math.floor(maxBidBase * resolveClubEntitlements(bidderData).maxBidMultiplier);
+    const maxBid = Math.min(resolveAuctionMaxBid(lot.maxBid, entitlementMaxBid), entitlementMaxBid);
     if (!Number.isSafeInteger(minimumBid) || !Number.isSafeInteger(maxBid) || maxBid < minimumBid) {
       throw new Error('MARKET_BID_LIMITS_INVALID');
     }
     if (amount < minimumBid) throw new Error('BID_TOO_LOW');
     if (amount > maxBid) throw new Error('BID_TOO_HIGH');
-
-    const bidderSnap = await tx.get(bidderRef);
-    if (!bidderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
-    const bidderData: any = bidderSnap.data() || {};
 
     const previousBidderId = resolveAuctionBidderId(lot);
     // A legacy or corrupt lot must not refund a seller-funded self-bid to the seller
