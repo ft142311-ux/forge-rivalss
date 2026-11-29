@@ -14,6 +14,7 @@ import { useUser, initializeFirebase } from '@/firebase';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
+import { generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
 import { updateLineupAction, startDailyTrainingAction, listPlayerOnMarketAction } from '@/app/actions/gameplay';
@@ -133,7 +134,7 @@ interface GameState {
   
   sendGift: (gift: Gift, friendId: string, friendName: string) => Promise<boolean>;
   claimGift: (gift: Gift) => Promise<boolean>;
-  generateDailyGifts: (gifts: Gift[]) => void;
+  generateDailyGifts: () => Promise<boolean>;
   
   runTrialMatch: () => Promise<string | null>;
   saveToLocal: (state: Partial<GameState>) => void;
@@ -577,6 +578,41 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     }
   }, [user]);
 
+  const sendGift = useCallback(async (gift: Gift, friendId: string, _friendName: string): Promise<boolean> => {
+    if (!user?.uid || !gift?.id || !friendId) return false;
+    try {
+      const result = await sendFriendGiftAction(await user.getIdToken(true), gift.id, friendId);
+      if (!result.success) {
+        toast({ variant: 'destructive', title: result.error || 'GIFT_SEND_FAILED' });
+        return false;
+      }
+      return true;
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: error?.message || 'GIFT_SEND_FAILED' });
+      return false;
+    }
+  }, [user, toast]);
+
+  const generateDailyGifts = useCallback(async (): Promise<boolean> => {
+    if (!user?.uid || Number(state.activeLicenseTier) !== 1) return false;
+    try {
+      const result = await generateDailyFriendGiftAction(
+        await user.getIdToken(true),
+        state.language === 'ru' ? 'ru' : 'en',
+      );
+      if (!result.success) {
+        if (result.error !== 'S_TIER_REQUIRED') {
+          console.warn('[GIFTS] Daily gift generation failed:', result.error || 'GIFT_GENERATION_FAILED');
+        }
+        return false;
+      }
+      return true;
+    } catch (error) {
+      console.warn('[GIFTS] Daily gift generation failed:', error);
+      return false;
+    }
+  }, [user, state.activeLicenseTier, state.language]);
+
   const recordMatch = useCallback(async (
     _winner: string,
     _result: any,
@@ -692,7 +728,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     ...state, 
-    recordMatch, runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
+    recordMatch, runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, sendGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
     startMedicalConstruction, accelerateConstruction, checkConstructions,
     addCrystals: () => console.warn("Client-side state write blocked by security policy."),
@@ -704,7 +740,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     resetProfile: async () => { if (typeof window !== 'undefined') localStorage.removeItem(STORAGE_KEY); window.location.reload(); }
   }), [state, claimReward, purchasePremium, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
-    startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, recordMatch, runTrialMatch, markMatchIdAsSeen]);
+    startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, recordMatch, runTrialMatch, markMatchIdAsSeen, sendGift, generateDailyGifts]);
 
   return <GameStateContext.Provider value={value}>{children}</GameStateContext.Provider>;
 }
