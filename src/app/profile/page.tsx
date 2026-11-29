@@ -89,13 +89,13 @@ export default function ProfilePage() {
     const infraPoints = totalInfraLevels * 150;
     const proPlayerPoints = ownedPlayers.filter(p => p.isPro).length * 5000;
     const fanPoints = Math.floor((arena.capacity || 5000) * 0.5);
-    const premiumPoints = isPremium ? 25000 : 0;
+    const premiumPoints = vipActive ? 25000 : 0;
     let licensePoints = 0;
     if (activeLicenseTier === 3) licensePoints = 5000;
     else if (activeLicenseTier === 2) licensePoints = 15000;
     else if (activeLicenseTier === 1) licensePoints = 35000;
     return 5000 + leaguePoints + infraPoints + proPlayerPoints + fanPoints + premiumPoints + licensePoints;
-  }, [arena, hq, bootcamp, academy, medical, activeLicenseTier, leagueLevel, isPremium, ownedPlayers]);
+  }, [arena, hq, bootcamp, academy, medical, activeLicenseTier, leagueLevel, vipActive, ownedPlayers]);
 
   const currentXp = experiencePoints || 0;
   const xpThreshold = getLevelThreshold(managerLevel || 1);
