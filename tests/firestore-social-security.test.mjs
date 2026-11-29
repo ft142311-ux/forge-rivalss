@@ -58,6 +58,9 @@ test('friend gifts are generated and transferred only by S-Tier through server t
   assert.match(generation[0], /requireServerActor\(idToken\)/);
   assert.match(generation[0], /activeLicenseTier\) !== 1/);
   assert.match(generation[0], /lastGiftGenDate/);
+  assert.match(generation[0], /availableGiftsToSend:\s*\[\.\.\.existingGifts,\s*gift\]/);
+  assert.match(generation[0], /GIFT_INVENTORY_FULL/);
+  assert.match(generation[0], /existingGifts\[existingGifts\.length - 1\]/);
   assert.match(generation[0], /runTransaction/);
 
   const transfer = socialActions.match(/export async function sendFriendGiftAction[\s\S]*$/);
