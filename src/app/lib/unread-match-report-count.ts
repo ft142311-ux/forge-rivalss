@@ -1,4 +1,5 @@
 import { MATCH_COLLECTIONS } from './match-storage';
+import { getReportTimestamp } from './report-unread-cutoff';
 import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
 
 export type UnreadMatchReportRecord = {
@@ -21,6 +22,7 @@ export function countUnreadMatchReportRecords(
   profileCreatedAt: any,
   league: UnreadMatchReportLeagueContext,
   locallyViewedIds: readonly string[] = [],
+  unreadCutoffMs: number = 0,
 ): number {
   const managerId = String(uid || '').trim();
   if (!managerId || !Array.isArray(records)) return 0;
@@ -32,6 +34,7 @@ export function countUnreadMatchReportRecords(
   const leagueLevel = Number(league.level);
   const leagueRank = Number(league.rank);
   const locallyViewed = new Set(locallyViewedIds);
+  const cutoff = Number.isSafeInteger(unreadCutoffMs) && unreadCutoffMs > 0 ? unreadCutoffMs : 0;
   const unreadIds = new Set<string>();
   for (const record of records) {
     const match = record?.match || {};
@@ -39,6 +42,8 @@ export function countUnreadMatchReportRecords(
     if (!id) continue;
     const finished = isMatchReportFinished(match);
     if (!finished || match.seen === true || match.reportStatus === 'viewed' || locallyViewed.has(id)) continue;
+    // Historical reports that predate the one-time per-manager baseline stay in Match Center history.
+    if (cutoff > 0 && getReportTimestamp(match) <= cutoff) continue;
     if (!isMatchWithinClubLifetime(match, profileCreatedAt)) continue;
 
     const participant = [

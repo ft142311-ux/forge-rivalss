@@ -103,3 +103,20 @@ test('rank-addressed legacy reports require a valid club lifetime while direct U
   ];
   assert.equal(countUnreadMatchReportRecords(records, uid, null, league), 1);
 });
+
+
+test('the one-time unread cutoff excludes historical reports across every mode but keeps newer reports', () => {
+  const cutoff = Date.parse('2026-02-01T00:00:00.000Z');
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'old-league', { homeId: uid, resolvedAt: new Date(cutoff - 1) }),
+    record(MATCH_COLLECTIONS.cup, 'at-cutoff-cup', { awayId: uid, playedAt: new Date(cutoff) }),
+    record(MATCH_COLLECTIONS.tournament, 'new-tournament', { homeId: uid, finishedAt: new Date(cutoff + 1) }),
+    record(MATCH_COLLECTIONS.friendly, 'missing-time', { hostId: uid, startTime: undefined }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [], cutoff), 1);
+});
+
+test('the unread cutoff does not change legacy callers that omit it', () => {
+  const records = [record(MATCH_COLLECTIONS.cup, 'legacy-cup', { homeId: uid })];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
+});

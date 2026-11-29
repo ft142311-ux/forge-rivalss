@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
 import { isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
 export default function ReportsPage() {
   const { user, isUserLoading } = useUser();
@@ -43,6 +44,14 @@ export default function ReportsPage() {
   const { data: profile } = useDoc(userProfileRef);
 
   const [officialLeagueReports, setOfficialLeagueReports] = useState<any[]>([]);
+  const [unreadCutoff, setUnreadCutoff] = useState<number | null>(null);
+  useEffect(() => {
+    if (!user?.uid) {
+      setUnreadCutoff(null);
+      return;
+    }
+    setUnreadCutoff(getReportUnreadCutoff(user.uid));
+  }, [user?.uid]);
   useEffect(() => {
     if (!user || !isLoaded || !selectedLeagueId || !rank) {
       setOfficialLeagueReports([]);
@@ -108,7 +117,7 @@ export default function ReportsPage() {
   }, [groupPlayers]);
 
   const unreadReports = useMemo(() => {
-    if (!user || !rank || !profile) return [];
+    if (!user || !rank || !profile || unreadCutoff === null) return [];
     let locallyViewed = new Set<string>();
     if (typeof window !== 'undefined') {
       try {
@@ -117,13 +126,14 @@ export default function ReportsPage() {
       } catch {}
     }
     const isLocallyViewed = (m: any) => m?.id ? locallyViewed.has(String(m.id)) : false;
+    const isAfterUnreadCutoff = (m: any) => getReportTimestamp(m) > unreadCutoff;
 
     const history = (matchHistory || [])
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'history', isUnread: true }));
 
     const personal = [...officialLeagueReports, ...(personalHomeMatches || []), ...(personalAwayMatches || []), ...(cupHomeMatches || []), ...(cupAwayMatches || []), ...(tournamentHomeMatches || []), ...(tournamentAwayMatches || []), ...(trainingHomeMatches || []), ...(trainingAwayMatches || [])];
-    const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt));
+    const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
       .filter((m: any) => m?.type === 'league' && isMatchReportFinished(m))
@@ -139,11 +149,11 @@ export default function ReportsPage() {
       .map((m: any) => ({ ...m, source: 'cup', isUnread: true }));
 
     const friendly = [...currentClubPersonal.filter((m: any) => m?.type === 'friendly' || m?.matchType === 'friendly'), ...(friendlyHostReports || []), ...(friendlyAwayReports || [])]
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && (m?.type === 'friendly' || m?.matchType === 'friendly') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'friendly' || m?.matchType === 'friendly') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'friendly', isUnread: true }));
 
     const association = [...(associationHostMatches || []), ...(associationChallengerMatches || [])]
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && (m?.type === 'basket' || m?.matchType === 'basket' || m?.matchType === 'cw-basket') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'basket' || m?.matchType === 'basket' || m?.matchType === 'cw-basket') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'basket', isUnread: true }));
 
     const tournament = currentClubPersonal
@@ -161,21 +171,21 @@ export default function ReportsPage() {
       const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
       return tb - ta;
     });
-  }, [user, rank, profile, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, cupHomeMatches, cupAwayMatches, tournamentHomeMatches, tournamentAwayMatches, trainingHomeMatches, trainingAwayMatches, associationHostMatches, associationChallengerMatches, friendlyHostReports, friendlyAwayReports]);
+  }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalHomeMatches, personalAwayMatches, cupHomeMatches, cupAwayMatches, tournamentHomeMatches, tournamentAwayMatches, trainingHomeMatches, trainingAwayMatches, associationHostMatches, associationChallengerMatches, friendlyHostReports, friendlyAwayReports]);
 
   // «Обзор матча» — это вход непосредственно в просмотр.
   // Промежуточная карточка со сведениями о матче больше не показывается.
   // Всегда открываем самый новый непросмотренный матч; сама страница /match
   // начинает с шага preview.
   useEffect(() => {
-    if (isUserLoading || !isLoaded || !isDataReady || !user) return;
+    if (isUserLoading || !isLoaded || !isDataReady || !user || unreadCutoff === null) return;
     if (unreadReports.length > 0) {
       const nextId = String(unreadReports[0].id);
       router.replace(`/match?id=${encodeURIComponent(nextId)}`);
     }
-  }, [isUserLoading, isLoaded, isDataReady, user, unreadReports, router]);
+  }, [isUserLoading, isLoaded, isDataReady, user, unreadCutoff, unreadReports, router]);
 
-  if (isUserLoading || !isLoaded || !isDataReady) return <LoadingScreen />;
+  if (isUserLoading || !isLoaded || !isDataReady || unreadCutoff === null) return <LoadingScreen />;
   if (unreadReports.length > 0) return <LoadingScreen />;
 
   const t = language === 'ru' ? {

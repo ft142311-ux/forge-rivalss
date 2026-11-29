@@ -272,7 +272,11 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
 
 
 /** Authenticated unread-report badge count across every match mode. */
-export async function getMyUnreadMatchReportsCountAction(idToken: string, rawLocalViewedIds: unknown = []) {
+export async function getMyUnreadMatchReportsCountAction(
+  idToken: string,
+  rawLocalViewedIds: unknown = [],
+  rawUnreadCutoff: unknown = 0,
+) {
   const { uid } = await requireServerActor(idToken);
   const db = getAdminDb();
   const [profileSnap, configSnap] = await Promise.all([
@@ -347,12 +351,17 @@ export async function getMyUnreadMatchReportsCountAction(idToken: string, rawLoc
         .filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 180)
         .slice(-2000)
     : [];
+  const requestedCutoff = Number(rawUnreadCutoff);
+  const unreadCutoffMs = Number.isSafeInteger(requestedCutoff) && requestedCutoff > 0
+    ? Math.min(requestedCutoff, Date.now())
+    : 0;
   const count = countUnreadMatchReportRecords(
     [...records.values()],
     uid,
     profile.createdAt,
     league,
     locallyViewedIds,
+    unreadCutoffMs,
   );
   return { success: true, season, count };
 }

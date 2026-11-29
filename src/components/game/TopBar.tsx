@@ -4,6 +4,7 @@ import { getLevelThreshold, useGameState } from '@/app/lib/store';
 import { useUser } from '@/firebase';
 import { useEffect, useState } from 'react';
 import { getMyUnreadMatchReportsCountAction } from '@/app/actions/match-report';
+import { getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 import { Bell, Coins, Gem, Mail, Settings, Shield, Plus } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { formatCurrency } from '@/lib/utils';
@@ -36,7 +37,8 @@ export function TopBar() {
           const raw = JSON.parse(localStorage.getItem('lote_game_state_v245:viewed-match-ids') || '[]');
           if (Array.isArray(raw)) viewedIds = raw.filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 180).slice(-2000);
         } catch { /* Ignore malformed local view history. */ }
-        const result = await getMyUnreadMatchReportsCountAction(await user.getIdToken(), viewedIds);
+        const unreadCutoff = getReportUnreadCutoff(user.uid);
+        const result = await getMyUnreadMatchReportsCountAction(await user.getIdToken(), viewedIds, unreadCutoff);
         if (!cancelled) setUnreadReportsCount(result?.success ? Math.max(0, Number(result.count || 0)) : 0);
       } catch (error) {
         console.error('[REPORT BADGE] unread report count failed', error);

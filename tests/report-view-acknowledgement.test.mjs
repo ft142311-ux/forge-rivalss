@@ -6,6 +6,7 @@ const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url),
 const matchPage = readFileSync(new URL('../src/app/match/page.tsx', import.meta.url), 'utf8');
 const reportsPage = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
 const matchReportAction = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
+const topBar = readFileSync(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
 
 test('view acknowledgement waits for server acceptance before local unread suppression', () => {
   const start = store.indexOf('const markMatchIdAsSeen = useCallback(async');
@@ -115,4 +116,14 @@ test('reports queue aggregates the trial match collection queried for the curren
   assert.equal((aggregation.match(/\.\.\.\(trainingHomeMatches \|\| \[\]\)/g) || []).length, 1);
   assert.equal((aggregation.match(/\.\.\.\(trainingAwayMatches \|\| \[\]\)/g) || []).length, 1);
   assert.match(reportsPage, /m\?\.type === 'trial'.*m\?\.matchType === 'trial'.*m\?\.isTrial === true/);
+});
+
+test('the menu badge and report queue share the same one-time historical unread cutoff', () => {
+  assert.match(topBar, /getReportUnreadCutoff\(user\.uid\)/);
+  assert.match(topBar, /getMyUnreadMatchReportsCountAction\(await user\.getIdToken\(\), viewedIds, unreadCutoff\)/);
+  assert.match(reportsPage, /getReportUnreadCutoff\(user\.uid\)/);
+  assert.match(reportsPage, /getReportTimestamp\(m\) > unreadCutoff/);
+  assert.match(reportsPage, /unreadCutoff === null/);
+  assert.match(matchReportAction, /rawUnreadCutoff: unknown = 0/);
+  assert.match(matchReportAction, /Math\.min\(requestedCutoff, Date\.now\(\)\)/);
 });
