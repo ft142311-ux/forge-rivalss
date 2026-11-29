@@ -6,6 +6,10 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const actions = read('../src/app/actions/youth-academy.ts');
 const service = read('../src/app/lib/youth-academy.ts');
 const rules = read('../src/app/lib/youth-academy-rules.ts');
+const careerRules = read('../src/app/lib/youth-career-rules.ts');
+const foundationCycle = read('../src/app/actions/foundation-cycle.ts');
+const infrastructureEffects = read('../src/app/lib/infrastructure-effects.ts');
+const academyHub = read('../src/app/youth-academy/page.tsx');
 const gameplay = read('../src/app/actions/gameplay.ts');
 const listing = read('../src/app/lib/market-listing.ts');
 const auction = read('../src/app/lib/auction-expiry-sweep.ts');
@@ -71,4 +75,16 @@ test('youth auctions require an exact seller lock and a valid buyer academy capa
 
 test('youth emulator coverage is wired into the Beta-only Firestore integration command', () => {
   assert.ok(packageJson.scripts['test:registration:emulator'].includes('tests/youth-academy-emulator.integration.test.mjs'));
+});
+
+
+test('Youth Club retention is applied by the daily settlement and surfaced to the manager', () => {
+  assert.ok(infrastructureEffects.includes("readInfrastructureLevel(academy, 'discoLevel')"));
+  assert.ok(infrastructureEffects.includes('youthCareerDepartureMultiplier'));
+  assert.ok(careerRules.includes('resolveYouthPlayerAge'));
+  assert.ok(careerRules.includes('resolveMarketBidExpiryMs'));
+  assert.ok(foundationCycle.includes('resolveYouthCareerRetention(data, ref.id, periodKey, now.getTime())'));
+  assert.ok(foundationCycle.includes('youthAcademyDepartureHistory: youthRetention.departureHistory'));
+  assert.ok(foundationCycle.includes('youthDepartures: youthRetention.departures.length'));
+  assert.ok(academyHub.includes('youthAcademyDepartureHistory.slice(-3).reverse()'));
 });

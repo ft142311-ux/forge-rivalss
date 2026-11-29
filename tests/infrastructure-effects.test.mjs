@@ -87,17 +87,19 @@ test('press office and streaming center increase new fan group growth', () => {
   assert.ok(Math.abs(effects.fanGrowthMultiplier - 1.04) < 1e-9);
 });
 
-test('academy scouting and youth capacity bonuses are derived from persisted levels', () => {
-  const effects = getInfrastructureEffects({ academy: { scoutsLevel: 4, youthBootcampLevel: 7 } });
+test('academy scouting, capacity and Youth Club retention bonuses are derived from persisted levels', () => {
+  const effects = getInfrastructureEffects({ academy: { scoutsLevel: 4, youthBootcampLevel: 7, discoLevel: 1 } });
   assert.equal(effects.scoutTalentBonus, 5);
   assert.equal(effects.youthCapacity, 17);
+  assert.equal(effects.youthCareerDepartureMultiplier, 0.925);
+  assert.equal(getInfrastructureEffects({ academy: { discoLevel: 10 } }).youthCareerDepartureMultiplier, 0.25);
 });
 
 test('infrastructure effect multipliers remain bounded for legacy high levels', () => {
   const effects = getInfrastructureEffects({
     hq: { financeLevel: 9999, adminLevel: 9999, pressOfficeLevel: 9999 },
     bootcamp: { bootcampLevel: 9999, tacticsHallLevel: 9999, researchLevel: 9999 },
-    academy: { youthBootcampLevel: 9999 },
+    academy: { youthBootcampLevel: 9999, discoLevel: 9999 },
     medical: { physiotherapyLevel: 9999, labLevel: 9999 },
   });
   assert.equal(effects.constructionCostMultiplier, 0.8);
@@ -107,6 +109,7 @@ test('infrastructure effect multipliers remain bounded for legacy high levels', 
   assert.equal(effects.tacticalStrengthMultiplier, 1.1);
   assert.equal(effects.injuryRiskMultiplier, 0.5);
   assert.equal(effects.healingSpeedMultiplier, 1.5);
+  assert.equal(effects.youthCareerDepartureMultiplier, 0.25);
 });
 
 test('invalid infrastructure levels fail closed rather than granting bonuses', () => {

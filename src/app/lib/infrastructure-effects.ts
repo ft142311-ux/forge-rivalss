@@ -37,6 +37,7 @@ export type InfrastructureEffects = {
   injuryRiskMultiplier: number;
   healingSpeedMultiplier: number;
   youthCapacity: number;
+  youthCareerDepartureMultiplier: number;
   scoutTalentBonus: number;
 };
 
@@ -61,6 +62,7 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
   const research = readInfrastructureLevel(bootcamp, 'researchLevel');
   const youthBootcamp = readInfrastructureLevel(academy, 'youthBootcampLevel');
   const scouts = readInfrastructureLevel(academy, 'scoutsLevel');
+  const youthClub = readInfrastructureLevel(academy, 'discoLevel');
   const physiotherapy = readInfrastructureLevel(medical, 'physiotherapyLevel');
   const massage = readInfrastructureLevel(medical, 'massageLevel');
   const psychiatrist = readInfrastructureLevel(medical, 'psychiatristLevel');
@@ -80,6 +82,8 @@ export function getInfrastructureEffects(profile: unknown): InfrastructureEffect
     injuryRiskMultiplier: Math.max(0.35, (1 - capped(physiotherapy, 0.04, 0.50)) * (1 - staff.injury)),
     healingSpeedMultiplier: Math.min(1.60, 1 + capped(lab, 0.05, 0.50) + staff.recovery),
     youthCapacity: 10 + readInfrastructureLevel(academy, 'youthBootcampLevel'),
+    // Each Youth Club level reduces daily career-departure risk by 7.5%, capped at 75%.
+    youthCareerDepartureMultiplier: Math.max(0.25, 1 - capped(youthClub, 0.075, 0.75)),
     scoutTalentBonus: Math.min(22, Number((capped(scouts, 1.25, 20) + staff.scouting * 10).toFixed(2))),
   };
 }

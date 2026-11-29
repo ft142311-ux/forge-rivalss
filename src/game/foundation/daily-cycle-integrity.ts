@@ -157,6 +157,8 @@ export function assertFoundationDailyPayrollLedger(
   const amountDue = requireNonNegativeSafeInteger(receipt.amountDue);
   const balanceBefore = requireNonNegativeSafeInteger(receipt.balanceBefore);
   const balanceAfter = requireNonNegativeSafeInteger(receipt.balanceAfter);
+  const cycleYouthDepartures = cycle.youthDepartures === undefined ? 0 : requireNonNegativeSafeInteger(cycle.youthDepartures);
+  const receiptYouthDepartures = receipt.youthDepartures === undefined ? 0 : requireNonNegativeSafeInteger(receipt.youthDepartures);
 
   const expectedAmountDue = playerSalary + staffSalary;
   const expectedPaidAndUnpaid = paid + unpaid;
@@ -166,6 +168,7 @@ export function assertFoundationDailyPayrollLedger(
     cyclePaid !== paid ||
     cyclePlayerSalary !== playerSalary ||
     cycleStaffSalary !== staffSalary ||
+    cycleYouthDepartures !== receiptYouthDepartures ||
     amountDue !== expectedAmountDue ||
     expectedPaidAndUnpaid !== amountDue ||
     paid > amountDue ||

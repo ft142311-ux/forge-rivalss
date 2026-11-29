@@ -32,6 +32,7 @@ const validCycle = () => ({
   staffSalary: 20,
   amountDue: 100,
   eventId: 'team-morale',
+  youthDepartures: 1,
 });
 
 const validReceipt = () => ({
@@ -46,6 +47,7 @@ const validReceipt = () => ({
   staffSalary: 20,
   amountDue: 100,
   eventId: 'team-morale',
+  youthDepartures: 1,
   balanceBefore: 500,
   balanceAfter: 400,
 });
@@ -119,6 +121,7 @@ test('daily payroll validator rejects missing, mismatched or financially inconsi
     [ { ...validCycle(), paid: 99 }, validReceipt() ],
     [ { ...validCycle(), eventId: 'another-event' }, validReceipt() ],
     [ validCycle(), { ...validReceipt(), playerSalary: Number.MAX_SAFE_INTEGER } ],
+    [ { ...validCycle(), youthDepartures: 2 }, validReceipt() ],
   ];
 
   for (const [marker, receipt] of invalidPairs) {
@@ -144,6 +147,8 @@ test('daily cycle verifies marker, receipt and event before treating a retry as 
   assert.match(process, /assertFoundationDailyPayrollLedger\(cycleRecord, payrollRecord, ref\.id, periodKey\)/);
   assert.match(process, /FOUNDATION_DAILY_EVENT_LEDGER_MISMATCH/);
   assert.match(process, /assertFoundationDailyEventRecord\(eventSnap\.data\(\) \|\| \{\}, ref\.id, periodKey\)/);
+  assert.match(process, /resolveYouthCareerRetention\(data, ref\.id, periodKey, now\.getTime\(\)\)/);
+  assert.match(process, /youthAcademyDepartureHistory: youthRetention\.departureHistory/);
   assert.match(process, /t\.create\(cycleRef/);
   assert.match(process, /t\.create\(txRef/);
 });

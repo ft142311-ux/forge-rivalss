@@ -12,6 +12,7 @@ import { clamp } from '@/game/foundation/player-system';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { readFoundationNonNegativeInteger, readFoundationRoster, readFoundationStaff, readFoundationStaffSalary } from '@/game/foundation/guards';
 import { assertFoundationDailyEventRecord, assertFoundationDailyPayrollLedger } from '@/game/foundation/daily-cycle-integrity';
+import { resolveYouthCareerRetention } from '@/app/lib/youth-career-rules';
 
 const CYCLE_VERSION = 1;
 const STAFF_SALARY_SHARE = 1;
@@ -85,6 +86,7 @@ async function processManager(db: Firestore, ref: DocumentReference, now: Date) 
       return { processed: false };
     }
 
+    const youthRetention = resolveYouthCareerRetention(data, ref.id, periodKey, now.getTime());
     const players = normalizePlayers(readFoundationRoster(data.ownedPlayers));
     const grossPlayerSalary = calculateDailyPlayerSalary(players);
     const staff = readFoundationStaff(data.staff);
@@ -109,6 +111,8 @@ async function processManager(db: Firestore, ref: DocumentReference, now: Date) 
 
     const updates: any = {
       ownedPlayers: eventPlayers,
+      youthAcademyPlayers: youthRetention.remaining,
+      youthAcademyDepartureHistory: youthRetention.departureHistory,
       credits: before - paid,
       foundationVersion: CYCLE_VERSION,
       foundationCycle: {
@@ -128,7 +132,7 @@ async function processManager(db: Firestore, ref: DocumentReference, now: Date) 
     t.update(ref, updates);
     // Create-only markers make a partially missing cycle marker or receipt
     // fail closed instead of overwriting a prior payroll transaction.
-    t.create(cycleRef, { userId: ref.id, date: periodKey, paid, unpaid, playerSalary: grossPlayerSalary, staffSalary, amountDue: totalDue, eventId: event?.id || null, createdAt: FieldValue.serverTimestamp() });
+    t.create(cycleRef, { userId: ref.id, date: periodKey, paid, unpaid, playerSalary: grossPlayerSalary, staffSalary, amountDue: totalDue, eventId: event?.id || null, youthDepartures: youthRetention.departures.length, createdAt: FieldValue.serverTimestamp() });
     t.create(txRef, {
       userId: ref.id,
       amount: -paid,
@@ -142,6 +146,7 @@ async function processManager(db: Firestore, ref: DocumentReference, now: Date) 
       unpaid,
       periodKey,
       eventId: event?.id || null,
+      youthDepartures: youthRetention.departures.length,
       balanceBefore: before,
       balanceAfter: before - paid,
       timestamp: FieldValue.serverTimestamp(),
@@ -149,7 +154,7 @@ async function processManager(db: Firestore, ref: DocumentReference, now: Date) 
     if (event && !eventSnap.exists) {
       t.create(eventRef, { userId: ref.id, date: periodKey, event, applied: false, resolvedAt: null, createdAt: FieldValue.serverTimestamp() });
     }
-    return { processed: true, paid, unpaid, playerSalary: grossPlayerSalary, staffSalary, eventId: event?.id || null };
+    return { processed: true, paid, unpaid, playerSalary: grossPlayerSalary, staffSalary, youthDepartures: youthRetention.departures.length, eventId: event?.id || null };
   });
 }
 
@@ -182,6 +187,7 @@ export async function runFoundationDailyCycle(cronSecret: string) {
   let processed = 0;
   let paid = 0;
   let unpaid = 0;
+  let youthDepartures = 0;
   const errors: Array<{ managerId: string; error: string }> = [];
   let resetBlocked = false;
 
@@ -203,6 +209,7 @@ export async function runFoundationDailyCycle(cronSecret: string) {
           processed++;
           paid += result.paid || 0;
           unpaid += result.unpaid || 0;
+          youthDepartures += result.youthDepartures || 0;
         }
       } catch (error: any) {
         const message = String(error?.message || 'FOUNDATION_MANAGER_CYCLE_FAILED');
@@ -228,6 +235,7 @@ export async function runFoundationDailyCycle(cronSecret: string) {
     processed,
     paid,
     unpaid,
+    youthDepartures,
     failed: errors.length,
     errors: errors.slice(0, 50),
     version: CYCLE_VERSION,

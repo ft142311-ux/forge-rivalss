@@ -67,7 +67,7 @@ export default function AcademyPage() {
         youthBootcampLevel: { label: "Youth Bootcamp", desc: "Significantly speeds up the training process for all youth students." },
         streamingLevel: { label: "Streaming Center", desc: "Slightly increases fan base and total number of students in the academy." },
         scoutsLevel: { label: "Academy Scouts", desc: "Enables discovery of more gifted and talented players during recruitment." },
-        discoLevel: { label: "Youth Club", desc: "Reduces the number of youth players who decide to leave their cyber-sports career." }
+        discoLevel: { label: "Youth Club", desc: "Base daily departure chance is 0.5% per eligible youth. Each level reduces it by 7.5%, up to 75%." }
       }
     },
     ru: {
@@ -91,7 +91,7 @@ export default function AcademyPage() {
         youthBootcampLevel: { label: "Молодежный Буткемп", desc: "Значительно ускоряет процесс тренировки всех юниоров академии." },
         streamingLevel: { label: "Стриминг", desc: "Немного увеличивает фанбазу и общее количество занимающихся в школе игроков." },
         scoutsLevel: { label: "Скауты", desc: "Позволяет находить более одаренных и талантливых игроков при наборе." },
-        discoLevel: { label: "Дискотека", desc: "Уменьшает количество молодежи, отказавшейся от дальнейшей карьеры киберспортсмена." }
+        discoLevel: { label: "Дискотека", desc: "Базовый ежедневный шанс ухода — 0,5% для каждого подходящего юниора. Каждый уровень снижает его на 7,5%, максимум на 75%." }
       }
     }
   };

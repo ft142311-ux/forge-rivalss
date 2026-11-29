@@ -18,7 +18,7 @@ test('new club arena capacity uses the canonical 5,000-seat baseline across regi
   assert.match(matchEconomyRules, /readArenaAttendanceState\(home\)/);
   assert.match(arenaAttendanceRules, /ARENA_BASE_CAPACITY/);
   assert.match(arenaAttendanceRules, /ARENA_MIN_SUPPORTED_CAPACITY/);
-  assert.match(matchEconomyRules, /readArenaCapacity/);
+  assert.match(matchEconomyRules, /const capacity = arenaAttendance\.capacity/);
   assert.match(matchEconomyRules, /readInfrastructureLevel\(arena, 'pressCenterLevel'\)/);
 });
 

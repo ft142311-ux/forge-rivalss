@@ -12,6 +12,7 @@ import {
   startDailyTrainingWithDb,
 } from '../src/app/lib/youth-academy.ts';
 import { createYouthMarketListingWithDb } from '../src/app/lib/market-listing.ts';
+import { resolveYouthCareerRetention } from '../src/app/lib/youth-career-rules.ts';
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = process.env.GCLOUD_PROJECT || 'demo-forge-rivals';
@@ -258,4 +259,38 @@ test('Firestore Emulator blocks injured youth training and automatically restore
   assert.equal(recoveredPlayer.isInjured, false);
   assert.equal(recoveredPlayer.injuredUntil, null);
   assert.equal(recoveredPlayer.injuryId, null);
+});
+
+
+test('Firestore Emulator persists deterministic Youth Club career departures and manager history atomically', {
+  skip: !emulatorHost,
+}, async t => {
+  const db = await withIsolatedFirestore(t);
+  const uid = 'manager-1';
+  const nowMs = 1_800_000_000_000;
+  const player = generateScoutedPlayer(0, 0, 'career-departure-candidate', nowMs);
+  player.id = 'youth-538';
+  const profileRef = db.collection('players_v14').doc(uid);
+  await profileRef.set({
+    ownedPlayers: [],
+    youthAcademyPlayers: [player],
+    youthAcademyDepartureHistory: [],
+    academy: { discoLevel: 0 },
+  });
+
+  const result = await db.runTransaction(async tx => {
+    const snap = await tx.get(profileRef);
+    const retention = resolveYouthCareerRetention(snap.data(), uid, '2027-01-15', nowMs);
+    tx.update(profileRef, {
+      youthAcademyPlayers: retention.remaining,
+      youthAcademyDepartureHistory: retention.departureHistory,
+    });
+    return retention;
+  });
+
+  assert.equal(result.departures.length, 1);
+  const saved = await profileRef.get();
+  assert.equal(saved.get('youthAcademyPlayers').length, 0);
+  assert.equal(saved.get('youthAcademyDepartureHistory').length, 1);
+  assert.equal(saved.get('youthAcademyDepartureHistory')[0].id, 'youth-538');
 });

@@ -61,6 +61,7 @@ interface GameState {
   clubName: string | null; clubLogo: string | null;
   lineup: Record<LineupSlot, string | null>;
   ownedPlayers: Player[]; youthAcademyPlayers: Player[];
+  youthAcademyDepartureHistory: Array<{ id: string; name: string; date: string; age: number }>;
   scoutingCandidates: Player[]; lastScoutDate: string | null;
   staff: Record<StaffRole, StaffMember | null>;
   strategy: string; lineSettings: any;
@@ -163,7 +164,7 @@ const DEFAULT_STATE: GameState = {
     sub_carry: null, sub_mid: null, sub_offlane: null, sub_support: null, sub_full_support: null,
     res1: null, res2: null, res3: null, res4: null, res5: null, res6: null, res7: null, res8: null 
   },
-  ownedPlayers: [], youthAcademyPlayers: [], scoutingCandidates: [], lastScoutDate: null,
+  ownedPlayers: [], youthAcademyPlayers: [], youthAcademyDepartureHistory: [], scoutingCandidates: [], lastScoutDate: null,
   staff: { coach: null, analyst: null, scout: null, doctor: null, financier: null },
   strategy: 'Balanced Play', lineSettings: { carry: 'standard', mid: 'standard', offlane: 'standard' },
   tactics: { direction: 'mid', style: 'control', pressing: 'medium', rigidity: 'medium', tempo: 'balanced', aggression: 'medium', range: 'medium' },
