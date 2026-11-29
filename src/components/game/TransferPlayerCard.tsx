@@ -27,11 +27,11 @@ export const TransferPlayerCard = memo(({
   user, 
   onBid, 
   now,
-  language 
+  language,
+  profile
 }: { 
   agent: any, 
-  user: any, 
-  profile?: any,
+  user: any,
   onBid: (agent: any, amount: number) => Promise<void>,
   now: number,
   language: string,
