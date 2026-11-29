@@ -1,5 +1,5 @@
-import { ARENA_BASE_CAPACITY, ARENA_MIN_SUPPORTED_CAPACITY } from './arena-expansion';
 import { readInfrastructureLevel } from './infrastructure-effects';
+import { readArenaAttendanceState } from './arena-attendance-rules';
 
 export type MatchEconomy = {
   attendance: number;
@@ -27,19 +27,6 @@ function numberOrFallback(value: unknown, fallback: number) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function readArenaCapacity(arena: Record<string, unknown>) {
-  const raw = arena.capacity;
-  if (raw === undefined || raw === null) return ARENA_BASE_CAPACITY;
-  if ((typeof raw !== 'number' && typeof raw !== 'string') ||
-      (typeof raw === 'string' && raw.trim().length === 0)) {
-    throw new Error('INVALID_ARENA_CAPACITY');
-  }
-  const capacity = Number(raw);
-  if (!Number.isSafeInteger(capacity) || capacity < ARENA_MIN_SUPPORTED_CAPACITY) {
-    throw new Error('INVALID_ARENA_CAPACITY');
-  }
-  return capacity;
-}
 
 function safeRevenue(value: number) {
   const rounded = Math.round(value);
@@ -68,14 +55,15 @@ export function calculateMatchEconomyFromProfile(
   const home = asRecord(homeValue, 'INVALID_ARENA_STATE');
   const match = asRecord(matchValue, 'INVALID_MATCH_ECONOMY_INPUT');
   const arena = asRecord(home.arena, 'INVALID_ARENA_STATE');
-  const capacity = readArenaCapacity(arena);
+  const arenaAttendance = readArenaAttendanceState(home);
+  const capacity = arenaAttendance.capacity;
 
   const press = readInfrastructureLevel(arena, 'pressCenterLevel');
   const cafe = readInfrastructureLevel(arena, 'cafeLevel');
   const shop = readInfrastructureLevel(arena, 'shopLevel');
-  const screens = readInfrastructureLevel(arena, 'screensLevel');
-  const parking = readInfrastructureLevel(arena, 'parkingLevel');
-  const lighting = readInfrastructureLevel(arena, 'lightingLevel');
+  const screens = arenaAttendance.screens;
+  const parking = arenaAttendance.parking;
+  const lighting = arenaAttendance.lighting;
 
   const infrastructureMultiplier = 1 + (
     press + cafe + shop + screens + parking + lighting
@@ -85,12 +73,8 @@ export function calculateMatchEconomyFromProfile(
   const rankAway = numberOrFallback(match.awayRank, 8);
   const rankInterest = Math.max(0.90, Math.min(1.15, 1 + (16 - rankHome - rankAway) * 0.01));
   const resultInterest = scoreA === scoreB ? 1.00 : 1.02;
-  const screenAttendanceBonus = 1 + screens * 0.0005;
-  const parkingAttendanceBonus = 1 + parking * 0.0005;
-  const lightingWeatherBonus = lighting > 0 ? 1 : 0.98;
-
   const rawAttendance = capacity * 0.60 * rankInterest * resultInterest *
-    screenAttendanceBonus * parkingAttendanceBonus * lightingWeatherBonus;
+    arenaAttendance.multiplier;
   if (!Number.isFinite(rawAttendance) || rawAttendance < 0) {
     throw new Error('MATCH_ECONOMY_AMOUNT_INVALID');
   }
