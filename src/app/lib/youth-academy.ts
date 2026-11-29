@@ -8,6 +8,7 @@ import { readFoundationRoster } from '@/game/foundation/guards';
 import { resolveTrainingFinishTimeMs } from './player-training-guards';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
 import { assertStagingSeasonOneResetNotInProgress } from './staging-season-one-write-fence';
+import { resolveClubEntitlements } from './club-entitlements';
 import { getInfrastructureEffects } from './infrastructure-effects';
 import { isPlayerInjuredAt, normalizePlayerInjuryState } from './player-injury-rules';
 import {
@@ -160,6 +161,7 @@ export async function promoteYouthPlayerWithDb(db: any, uid: string, playerId: s
     }
     if (youthMatches.length !== 1) throw new Error(youthMatches.length > 1 ? 'YOUTH_PLAYER_DUPLICATE' : 'YOUTH_PLAYER_NOT_FOUND');
     if (ownedMatches.length > 0) throw new Error('PLAYER_ALREADY_IN_SENIOR_SQUAD');
+    if (owned.length >= resolveClubEntitlements(profile, nowMs).squadLimit) throw new Error('SQUAD_LIMIT_REACHED');
     const player: any = youthMatches[0];
     if (player.isYouth === false) throw new Error('YOUTH_PLAYER_INVALID');
     if (isPlayerReserved(player, nowMs)) throw new Error('YOUTH_PLAYER_ON_MARKET');
