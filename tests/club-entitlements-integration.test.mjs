@@ -49,7 +49,7 @@ test('legacy economy and shop VIP purchases share renewal and Firestore timestam
 
 test('profile renders entitlements from the live profile snapshot and displays VIP expiry', () => {
   const profile = source('../src/app/profile/page.tsx');
-  assert.match(profile, /resolveClubEntitlements\(profile \?\? vipFallback\)/);
+  assert.match(profile, /resolveClubEntitlements\(profile \?\? vipFallback, entitlementNow\)/);
   assert.match(profile, /entitlements\.squadLimit/);
   assert.match(profile, /entitlements\.managerXpMultiplier/);
   assert.match(profile, /VIP active until|VIP действует до/);
@@ -58,7 +58,7 @@ test('profile renders entitlements from the live profile snapshot and displays V
 
 test('active VIP remains visible in the shop and can be renewed before expiry', () => {
   const shop = source('../src/app/shop/page.tsx');
-  assert.match(shop, /resolveClubEntitlements\(\{ activeLicenseTier, isPremium, premiumUntil \}\)/);
+  assert.match(shop, /resolveClubEntitlements\(\{ activeLicenseTier, isPremium, premiumUntil \}, entitlementNow\)/);
   assert.match(shop, /isPremiumActive \? t\.premiumInfo\.renew : t\.premiumInfo\.buy/);
   assert.match(shop, /EXTEND VIP BY 30 DAYS/);
   assert.match(shop, /ПРОДЛИТЬ VIP ЕЩЁ НА 30 ДНЕЙ/);
