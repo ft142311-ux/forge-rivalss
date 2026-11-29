@@ -660,7 +660,7 @@ test('a required Pyramid Cup missing after its initialization window fails close
   const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
   const dayMs = 24 * 60 * 60 * 1000;
   const now = Date.now();
-  const seasonWindow = (day: number) => {
+  const seasonWindow = day => {
     const seasonStart = new Date(now - (day - 1) * dayMs);
     return {
       seasonStart: seasonStart.toISOString(),
