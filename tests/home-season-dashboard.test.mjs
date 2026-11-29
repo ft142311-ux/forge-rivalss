@@ -21,6 +21,8 @@ test('home dashboard separates wins, draws and losses using the manager perspect
 test('season performance panel is localized and excludes cup and friendly results', () => {
   assert.match(home, /СЕЗОН \$\{effectiveSeason\} · ЧЕМПИОНАТ/);
   assert.match(home, /SEASON \$\{effectiveSeason\} · LEAGUE/);
+  assert.ok(home.includes("selectedLeagueId || 'ALPHA'"));
+  assert.ok(home.includes("DIVISION ${leagueLevel} · GROUP ${groupId}"));
   assert.match(home, /Кубковые и товарищеские игры не влияют/);
   assert.match(home, /Cup and friendly matches are excluded/);
   assert.match(home, /seasonRecord\.wins/);
