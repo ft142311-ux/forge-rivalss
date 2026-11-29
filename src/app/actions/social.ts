@@ -202,3 +202,179 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
     return { success: false, error: error?.message || 'GIFT_SEND_FAILED' };
   }
 }
+
+
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { readFoundationRoster } from '@/game/foundation/guards';
+import { applyFoundationDailyTrainingBonus, applyTraining } from '@/game/foundation/training';
+import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
+import { getConstructionFinishMillis } from '@/app/lib/infrastructure-construction';
+
+const SECRET_GIFT_LOOT = [
+  { name: 'Divine Rapier', type: 'artifact', rarity: 'Legendary' },
+  { name: 'Abyssal Blade', type: 'artifact', rarity: 'Epic' },
+  { name: 'Satanic', type: 'artifact', rarity: 'Epic' },
+  { name: 'Healing Salve', type: 'consumable', rarity: 'Rare' },
+  { name: 'Clarity', type: 'consumable', rarity: 'Rare' },
+] as const;
+
+function giftStableIndex(seed: string, length: number): number {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % length;
+}
+
+/** Claims and applies a received bonus atomically; duplicate claims are harmless. */
+export async function claimFriendGiftAction(idToken: string, giftId: string, language: 'ru' | 'en' = 'ru') {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    const cleanGiftId = String(giftId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(cleanGiftId)) throw new Error('INVALID_GIFT_ID');
+
+    const db = getAdminDb();
+    const profileRef = db.collection('players_v14').doc(uid);
+    const receiptRef = db.collection('gift_claim_receipts_v1').doc(uid + '_' + cleanGiftId);
+
+    return await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
+      const [profileSnap, receiptSnap] = await Promise.all([tx.get(profileRef), tx.get(receiptRef)]);
+      if (receiptSnap.exists) return { success: true, duplicate: true };
+      if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+
+      const profile: any = profileSnap.data() || {};
+      const received = Array.isArray(profile.receivedGifts) ? profile.receivedGifts : [];
+      const giftIndex = received.findIndex((item: any) => item && String(item.id) === cleanGiftId && item.claimed !== true);
+      if (giftIndex < 0) throw new Error('GIFT_NOT_FOUND');
+      const gift: any = received[giftIndex];
+      const amount = Number(gift.value);
+      if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('INVALID_GIFT_VALUE');
+
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const today = moscowCalendarDate(new Date(now));
+      const updatedReceived = received.filter((_: any, index: number) => index !== giftIndex);
+      const patch: Record<string, any> = {
+        receivedGifts: updatedReceived,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      let effect: Record<string, any> = {};
+
+      switch (gift.type) {
+        case 'grant': {
+          if (![1_000_000, 3_000_000, 5_000_000].includes(amount)) throw new Error('INVALID_GIFT_VALUE');
+          const credits = Number(profile.credits);
+          if (!Number.isSafeInteger(credits) || credits < 0 || credits + amount > Number.MAX_SAFE_INTEGER) throw new Error('INVALID_CREDITS_BALANCE');
+          patch.credits = credits + amount;
+          effect = { currency: 'credits', amount };
+          break;
+        }
+        case 'shard': {
+          if (![50, 100, 250].includes(amount)) throw new Error('INVALID_GIFT_VALUE');
+          const crystals = Number(profile.crystals);
+          if (!Number.isSafeInteger(crystals) || crystals < 0 || crystals + amount > Number.MAX_SAFE_INTEGER) throw new Error('INVALID_CRYSTALS_BALANCE');
+          patch.crystals = crystals + amount;
+          effect = { currency: 'crystals', amount };
+          break;
+        }
+        case 'architect': {
+          if (![2, 6, 12].includes(amount)) throw new Error('INVALID_GIFT_VALUE');
+          const sections = ['arena', 'hq', 'bootcamp', 'academy', 'medical'];
+          let target: { section: string; id: string; finishMs: number } | null = null;
+          for (const section of sections) {
+            const finishes = profile[section]?.constructionFinishes || {};
+            for (const [id, finish] of Object.entries(finishes)) {
+              const finishMs = getConstructionFinishMillis(finish);
+              if (finishMs <= now) continue;
+              if (!target || finishMs < target.finishMs) target = { section, id, finishMs };
+            }
+          }
+          if (!target) throw new Error('NO_ACTIVE_CONSTRUCTION');
+          const nextFinish = Math.max(now, target.finishMs - amount * 60 * 60 * 1000);
+          const sectionState = { ...(profile[target.section] || {}) };
+          sectionState.constructionFinishes = {
+            ...(sectionState.constructionFinishes || {}),
+            [target.id]: new Date(nextFinish).toISOString(),
+          };
+          patch[target.section] = sectionState;
+          effect = { section: target.section, constructionId: target.id, hoursReduced: amount, finishAt: new Date(nextFinish).toISOString() };
+          break;
+        }
+        case 'teambuilding': {
+          if (![1, 3, 6].includes(amount)) throw new Error('INVALID_GIFT_VALUE');
+          const roster = readFoundationRoster(profile.ownedPlayers || []);
+          if (!roster.length) throw new Error('ROSTER_EMPTY');
+          const trainingBonus = Math.min(0.24, amount * 0.04);
+          patch.ownedPlayers = roster.map((player) => {
+            const rested = { ...player, form: 100, fatigue: 0 };
+            return applyFoundationDailyTrainingBonus(rested, trainingBonus, today);
+          });
+          effect = { playersRestored: roster.length, dailyTrainingBonus: trainingBonus };
+          break;
+        }
+        case 'curse': {
+          if (![1, 3, 6].includes(amount)) throw new Error('INVALID_GIFT_VALUE');
+          const roster = readFoundationRoster(profile.ownedPlayers || []);
+          if (!roster.length) throw new Error('ROSTER_EMPTY');
+          const playerIndex = giftStableIndex(uid + ':' + cleanGiftId + ':player', roster.length);
+          const skillIndex = giftStableIndex(uid + ':' + cleanGiftId + ':skill', PLAYER_SKILL_KEYS.length);
+          const player = roster[playerIndex];
+          const skill = PLAYER_SKILL_KEYS[skillIndex];
+          const trained = applyTraining(player, skill, amount * 90).player;
+          const fatigue = Number(trained.fatigue);
+          if (!Number.isFinite(fatigue) || fatigue < 0 || fatigue > 100) throw new Error('PLAYER_FATIGUE_INVALID');
+          const nextPlayer = { ...trained, fatigue: Math.min(100, fatigue + amount * 5) };
+          patch.ownedPlayers = roster.map((item, index) => index === playerIndex ? nextPlayer : item);
+          effect = { playerId: player.id, playerName: String((player as any).name || ''), skill, fatigueAdded: amount * 5 };
+          break;
+        }
+        case 'secret': {
+          if (amount !== 0) throw new Error('INVALID_GIFT_VALUE');
+          const loot = SECRET_GIFT_LOOT[giftStableIndex(uid + ':' + cleanGiftId + ':loot', SECRET_GIFT_LOOT.length)];
+          const inventory = Array.isArray(profile.giftLootInventory) ? profile.giftLootInventory : [];
+          const item = {
+            id: 'loot_' + cleanGiftId,
+            name: loot.name,
+            type: loot.type,
+            rarity: loot.rarity,
+            source: 'secret_friend_gift',
+            receivedAt: nowIso,
+          };
+          patch.giftLootInventory = [...inventory, item];
+          effect = { loot: item };
+          break;
+        }
+        default:
+          throw new Error('UNKNOWN_GIFT_TYPE');
+      }
+
+      tx.update(profileRef, patch);
+      tx.create(receiptRef, {
+        userId: uid,
+        giftId: cleanGiftId,
+        giftType: gift.type,
+        giftLabel: String(gift.label || 'Gift').slice(0, 120),
+        senderId: String(gift.senderId || ''),
+        senderName: String(gift.senderName || 'Manager').slice(0, 80),
+        effect,
+        claimedAt: FieldValue.serverTimestamp(),
+      });
+      const notificationRef = db.collection('notifications_v7').doc();
+      tx.create(notificationRef, {
+        userId: uid,
+        title: language === 'ru' ? 'Подарок активирован' : 'Gift claimed',
+        description: language === 'ru'
+          ? 'Бонус «' + String(gift.label || 'Подарок') + '» успешно применён.'
+          : 'Gift "' + String(gift.label || 'Gift') + '" was applied.',
+        type: 'gift',
+        read: false,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return { success: true, effect };
+    });
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'GIFT_CLAIM_FAILED' };
+  }
+}
