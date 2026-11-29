@@ -64,10 +64,10 @@ export default function BootcampPage() {
       finishAt: "Ready at",
       facilities: "Facilities Upgrades",
       items: {
-        bootcampLevel: { label: "Main Bootcamp", desc: "Speeds up player training and makes it possible for players to reach maximum skill levels." },
-        tacticsHallLevel: { label: "Tactics Hall", desc: "Makes various tactical instructions more effective and eliminates their negative consequences." },
-        poolLevel: { label: "Pool & Wellness", desc: "Slows down skill decay in older players (30+) and form decay in resting players." },
-        researchLevel: { label: "Research Lab", desc: "Increases training in unofficial matches and speeds up training at high skill levels." }
+        bootcampLevel: { label: "Main Bootcamp", desc: "Increases senior-player training by 2% per level, capped at 25%." },
+        tacticsHallLevel: { label: "Tactics Hall", desc: "Increases team match strength by 0.5% per level, capped at 10%." },
+        poolLevel: { label: "Pool & Wellness", desc: "Adds 0.5 post-match fatigue recovery per level, capped at 10." },
+        researchLevel: { label: "Research Lab", desc: "Increases unofficial-match training by 2.5% per level, capped at 25%." }
       }
     },
     ru: {
@@ -88,10 +88,10 @@ export default function BootcampPage() {
       finishAt: "Готовность в",
       facilities: "Улучшение объектов",
       items: {
-        bootcampLevel: { label: "Основной Буткемп", desc: "Ускоряет тренировку игроков и делает возможным достижение игроками максимальных уровней навыков." },
-        tacticsHallLevel: { label: "Зал тактики", desc: "Делает различные тактические указания более эффективными и устраняет их негативные последствия во время матча." },
-        poolLevel: { label: "Бассейн и отдых", desc: "Замедляет падение навыков у возрастных игроков (30+) и падение формы у отдыхавших игроков." },
-        researchLevel: { label: "Исследования", desc: "Увеличивает рост характеристик в неофициальных матчах и ускоряет тренировку на высоких уровнях навыков." }
+        bootcampLevel: { label: "Основной Буткемп", desc: "Увеличивает тренировку основного состава на 2% за уровень, максимум на 25%." },
+        tacticsHallLevel: { label: "Зал тактики", desc: "Увеличивает силу команды в матче на 0,5% за уровень, максимум на 10%." },
+        poolLevel: { label: "Бассейн и отдых", desc: "Добавляет 0,5 к восстановлению усталости после матча за уровень, максимум 10." },
+        researchLevel: { label: "Исследования", desc: "Увеличивает тренировку в неофициальных матчах на 2,5% за уровень, максимум на 25%." }
       }
     }
   };
