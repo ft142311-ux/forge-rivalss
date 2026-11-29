@@ -66,7 +66,7 @@ export default function AcademyPage() {
       items: {
         youthBootcampLevel: { label: "Youth Bootcamp", desc: "Adds one academy slot and 3% youth training per level (training bonus capped at 25%)." },
         streamingLevel: { label: "Streaming Center", desc: "Boosts fan-group growth by 0.5% per level, capped at 15%." },
-        scoutsLevel: { label: "Academy Scouts", desc: "Adds 1.25 scouting talent points per level, up to +20 points." },
+        scoutsLevel: { label: "Academy Scouts", desc: "Adds 1.25 talent bonus per level (rounded to whole points), up to +20." },
         discoLevel: { label: "Youth Club", desc: "Base daily departure chance is 0.5% per eligible youth. Each level reduces it by 7.5%, up to 75%." }
       }
     },
@@ -90,7 +90,7 @@ export default function AcademyPage() {
       items: {
         youthBootcampLevel: { label: "Молодежный Буткемп", desc: "Добавляет 1 место в академии и 3% к тренировке юниоров за уровень (бонус тренировки максимум 25%)." },
         streamingLevel: { label: "Стриминг", desc: "Увеличивает прирост фан-групп на 0,5% за уровень, максимум на 15%." },
-        scoutsLevel: { label: "Скауты", desc: "Добавляет 1,25 пункта таланта за уровень, максимум +20 пунктов." },
+        scoutsLevel: { label: "Скауты", desc: "Добавляет 1,25 бонуса к таланту за уровень (округляется до целых), максимум +20." },
         discoLevel: { label: "Дискотека", desc: "Базовый ежедневный шанс ухода — 0,5% для каждого подходящего юниора. Каждый уровень снижает его на 7,5%, максимум на 75%." }
       }
     }
