@@ -349,7 +349,11 @@ export default function ShopPage() {
       setHeroNickname('');
       setActiveTab('menu');
     } catch (e: any) {
-      toast({ title: e?.message || t.insufficient, variant: 'destructive' });
+      const code = String(e?.message || 'PLAYER_CREATION_FAILED');
+      const description = code === 'SQUAD_LIMIT_REACHED'
+        ? (language === 'ru' ? 'Достигнут лимит игроков вашей лицензии. Повысите лицензию или активируйте VIP.' : 'Your license roster limit is reached. Upgrade your license or activate VIP.')
+        : code;
+      toast({ title: description || t.insufficient, variant: 'destructive' });
     } finally {
       setIsProcessing(false);
     }
