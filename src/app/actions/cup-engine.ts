@@ -70,25 +70,42 @@ async function readActiveCupSeasonContext(
   if (config.worldReady !== true || !['REGULAR_SEASON', 'ACTIVE'].includes(phase)) {
     return { ready: false as const, reason: 'ACTIVE_SEASON_NOT_READY', season, phase };
   }
-  if (config.pyramidCupRequired === true &&
-      Number(config.pyramidCupReadySeasonNumber) === activeSeason &&
-      config.pyramidCupReady !== true &&
-      options.allowInitialBootstrap !== true) {
-    return { ready: false as const, reason: 'INITIAL_PYRAMID_CUP_NOT_READY', season, phase };
-  }
   const seasonStart = resolveCupDate(config.seasonStart);
   const nextSeasonStart = resolveCupDate(config.nextSeasonStart);
   if (!Number.isFinite(nowMs)) throw new Error('CUP_CLOCK_INVALID');
+  const seasonDay = Math.floor((nowMs - seasonStart.getTime()) / 86400000) + 1;
+  const cupRequired = config.pyramidCupRequired === true;
+  if (cupRequired &&
+      Number(config.pyramidCupReadySeasonNumber) === activeSeason &&
+      config.pyramidCupReady !== true &&
+      options.allowInitialBootstrap !== true) {
+    return {
+      ready: false as const,
+      reason: 'INITIAL_PYRAMID_CUP_NOT_READY',
+      season,
+      phase,
+      seasonStart,
+      seasonDay,
+      cupRequired,
+    };
+  }
   const lifecycle = resolveSeasonLifecycleWindow({
     seasonStart,
     nextSeasonStart,
     now: new Date(nowMs),
   });
   if (lifecycle.leagueMatchesPaused) {
-    return { ready: false as const, reason: 'OFFSEASON_CUP_MATCHES_DISABLED', season, phase };
+    return {
+      ready: false as const,
+      reason: 'OFFSEASON_CUP_MATCHES_DISABLED',
+      season,
+      phase,
+      seasonStart,
+      seasonDay,
+      cupRequired,
+    };
   }
-  const seasonDay = Math.floor((nowMs - seasonStart.getTime()) / 86400000) + 1;
-  return { ready: true as const, season, phase, seasonStart, seasonDay, prepared: false as const };
+  return { ready: true as const, season, phase, seasonStart, seasonDay, prepared: false as const, cupRequired };
 }
 
 function cupId(season: number) { return `cup_s${season}_l${LEAGUE_ID}`; }
@@ -1012,12 +1029,51 @@ export async function runPyramidCupCycle() {
   }
   const context = await readActiveCupSeasonContext(db);
   if (!context.ready) {
+    const seasonDay = Number('seasonDay' in context ? context.seasonDay : Number.NaN);
+    const season = Number('season' in context ? context.season : Number.NaN);
+    if (seasonDay > 13 && context.reason === 'INITIAL_PYRAMID_CUP_NOT_READY') {
+      return {
+        generated: false,
+        resolved: 0,
+        advanced: 0,
+        integrityFailed: true,
+        reason: 'CUP_INITIALIZATION_WINDOW_MISSED',
+        season,
+        seasonDay,
+      };
+    }
+    if (seasonDay > 13 && context.reason === 'OFFSEASON_CUP_MATCHES_DISABLED' &&
+        'cupRequired' in context && context.cupRequired === true) {
+      const existingCup = await loadCup(db, season);
+      if (!existingCup) {
+        return {
+          generated: false,
+          resolved: 0,
+          advanced: 0,
+          integrityFailed: true,
+          reason: 'CUP_INITIALIZATION_WINDOW_MISSED',
+          season,
+          seasonDay,
+        };
+      }
+    }
     return { generated: false, resolved: 0, advanced: 0, waitingForSeason: true, reason: context.reason };
   }
   const season = context.season;
   let cup = await loadCup(db, season);
   if (!cup) {
-    if (context.seasonDay < 1 || context.seasonDay > 13) return { generated: false, resolved: 0, advanced: 0, waiting: true };
+    if (context.seasonDay < 1) return { generated: false, resolved: 0, advanced: 0, waiting: true };
+    if (context.seasonDay > 13) {
+      return {
+        generated: false,
+        resolved: 0,
+        advanced: 0,
+        integrityFailed: true,
+        reason: 'CUP_INITIALIZATION_WINDOW_MISSED',
+        season,
+        seasonDay: context.seasonDay,
+      };
+    }
     try { await generatePyramidCup(season); return { generated: true, resolved: 0, advanced: 0 }; }
     catch (error: any) {
       if (String(error?.message || '').startsWith('CUP_LEAGUE_TABLE_MISSING')) return { generated: false, resolved: 0, advanced: 0, waitingForLeague: true };

@@ -643,3 +643,73 @@ test('a pristine emulator publishes Season 1 only after its complete Pyramid Cup
   assert.deepEqual(leagueTablesAfterCup, leagueTablesBeforeCup,
     'creating the Pyramid Cup must not alter the 15 canonical league tables');
 });
+
+test('a required Pyramid Cup missing after its initialization window fails closed without creating partial fixtures', {
+  skip: !emulatorHost,
+}, async t => {
+  assert.match(emulatorHost, /^(127[.]0[.]0[.]1|localhost):[0-9]+$/);
+
+  const [{ getAdminDb }, { runPyramidCupCycle }] = await Promise.all([
+    import('../src/lib/firebase-admin.ts'),
+    import('../src/app/actions/cup-engine.ts'),
+  ]);
+  const db = getAdminDb();
+  const season = 3;
+  const configRef = db.collection('system_v1').doc('season_config');
+  const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
+  const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
+  const dayMs = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const seasonWindow = (day: number) => {
+    const seasonStart = new Date(now - (day - 1) * dayMs);
+    return {
+      seasonStart: seasonStart.toISOString(),
+      nextSeasonStart: new Date(seasonStart.getTime() + 15 * dayMs).toISOString(),
+    };
+  };
+
+  t.after(async () => {
+    await Promise.all([
+      configRef.delete().catch(() => undefined),
+      cupRef.delete().catch(() => undefined),
+    ]);
+    if (app) await deleteApp(app).catch(() => undefined);
+  });
+
+  assert.equal((await cupRef.get()).exists, false);
+  await configRef.set({
+    activeSeasonNumber: season,
+    phase: 'REGULAR_SEASON',
+    worldReady: true,
+    pyramidCupRequired: true,
+    pyramidCupReadySeasonNumber: season,
+    pyramidCupReady: false,
+    ...seasonWindow(14),
+  });
+
+  const readinessBlocked = await runPyramidCupCycle();
+  assert.equal(readinessBlocked.integrityFailed, true, JSON.stringify(readinessBlocked));
+  assert.equal(readinessBlocked.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
+  assert.equal(readinessBlocked.seasonDay, 14);
+  assert.equal((await cupRef.get()).exists, false);
+
+  await configRef.update({ pyramidCupReady: true });
+  const missingActiveCup = await runPyramidCupCycle();
+  assert.equal(missingActiveCup.integrityFailed, true, JSON.stringify(missingActiveCup));
+  assert.equal(missingActiveCup.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
+  assert.equal(missingActiveCup.seasonDay, 14);
+  assert.equal((await cupRef.get()).exists, false);
+
+  await configRef.update(seasonWindow(15));
+  const missingOffseasonCup = await runPyramidCupCycle();
+  assert.equal(missingOffseasonCup.integrityFailed, true, JSON.stringify(missingOffseasonCup));
+  assert.equal(missingOffseasonCup.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
+  assert.equal(missingOffseasonCup.seasonDay, 15);
+  assert.equal((await cupRef.get()).exists, false);
+
+  await configRef.update(seasonWindow(13));
+  const recoverableWindow = await runPyramidCupCycle();
+  assert.equal(recoverableWindow.waitingForLeague, true, JSON.stringify(recoverableWindow));
+  assert.notEqual(recoverableWindow.integrityFailed, true);
+  assert.equal((await cupRef.get()).exists, false);
+});
