@@ -222,6 +222,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
   const { user, isUserLoading } = useUser();
   const { toast } = useToast();
   const managerLevelSnapshotRef = useRef<{ uid: string; level: number } | null>(null);
+  const pendingTrialMatchRequestRef = useRef<{ uid: string; requestId: string } | null>(null);
   const staticSeasonInfo = useMemo(() => getGlobalSeasonInfo(), []);
 
   const saveToLocal = useCallback((updates: Partial<GameState>) => {
@@ -748,24 +749,31 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     if (!user?.uid) return null;
     try {
       const pendingKey = `forge-rivals:pending-trial-match:${user.uid}`;
-      let requestId = '';
-      try { requestId = localStorage.getItem(pendingKey) || ''; } catch { /* Storage may be disabled; this attempt remains safe in-flight. */ }
+      let requestId = pendingTrialMatchRequestRef.current?.uid === user.uid
+        ? pendingTrialMatchRequestRef.current.requestId
+        : '';
+      if (!requestId) {
+        try { requestId = localStorage.getItem(pendingKey) || ''; } catch { /* Storage may be disabled; the in-memory request ref still protects this session. */ }
+      }
       if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) {
         requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : `trial_${Date.now()}_${Math.random().toString(36).slice(2, 14)}`;
         try { localStorage.setItem(pendingKey, requestId); } catch { /* Server idempotency still protects concurrent retries in this session. */ }
       }
+      pendingTrialMatchRequestRef.current = { uid: user.uid, requestId };
       const idToken = await user.getIdToken(true);
       const result = await createTrialMatchAction(idToken, requestId);
       if (!result.success) {
         // A definitive server rejection is not a transport timeout; a future
         // user-initiated attempt should receive a fresh request identity.
+        pendingTrialMatchRequestRef.current = null;
         try { localStorage.removeItem(pendingKey); } catch { /* Ignore unavailable browser storage. */ }
         console.warn('[TRIAL MATCH] Server action rejected:', result.error || 'TRIAL_MATCH_FAILED');
         return null;
       }
       if (!result.matchId || !result.report) return null;
+      pendingTrialMatchRequestRef.current = null;
       try { localStorage.removeItem(pendingKey); } catch { /* Ignore unavailable browser storage. */ }
 
       saveToLocal({
