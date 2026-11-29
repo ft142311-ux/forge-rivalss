@@ -117,7 +117,7 @@ export async function generateDailyFriendGiftAction(idToken: string, language: '
 }
 
 /** Moves an existing S-Tier gift to a confirmed friend's inbox exactly once. */
-export async function sendFriendGiftAction(idToken: string, giftId: string, friendId: string) {
+export async function sendFriendGiftAction(idToken: string, giftId: string, friendId: string, language: 'ru' | 'en' = 'ru') {
   try {
     const { uid } = await requireServerActor(idToken);
     const cleanGiftId = String(giftId || '').trim();
@@ -155,6 +155,8 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
       const available = Array.isArray(sender.availableGiftsToSend) ? sender.availableGiftsToSend : [];
       const gift = available.find((item: any) => item && String(item.id) === cleanGiftId);
       if (!gift || gift.claimed === true) throw new Error('GIFT_NOT_AVAILABLE');
+      if (!['architect', 'teambuilding', 'grant', 'shard', 'curse', 'secret'].includes(String(gift.type))) throw new Error('INVALID_GIFT_TYPE');
+      if (!Number.isFinite(Number(gift.value)) || Number(gift.value) < 0) throw new Error('INVALID_GIFT_VALUE');
 
       const received = Array.isArray(recipient.receivedGifts) ? recipient.receivedGifts : [];
       if (received.some((item: any) => String(item?.id) === cleanGiftId && item?.senderId === uid)) {
@@ -186,8 +188,10 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
       });
       tx.create(notificationRef, {
         userId: cleanFriendId,
-        title: 'Новый подарок!',
-        description: senderName + ' отправил вам: ' + transferredGift.label,
+        title: language === 'ru' ? 'Новый подарок!' : 'New gift received!',
+        description: language === 'ru'
+          ? senderName + ' отправил вам: ' + transferredGift.label
+          : senderName + ' sent you: ' + transferredGift.label,
         type: 'gift',
         read: false,
         createdAt: FieldValue.serverTimestamp(),
