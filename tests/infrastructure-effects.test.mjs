@@ -205,9 +205,9 @@ test('all infrastructure pages disclose the implemented facility bonus values in
   ].map(async ([key, path]) => [key, await readFile(new URL('../' + path, import.meta.url), 'utf8')])));
   const expected = {
     hq: ['1% per level', '20%', '1% manager XP', 'минимум 2 сотрудника', 'до 25%'],
-    arena: ['0.05%', '0.08 credits', '0.03 credits', '2% weather attendance penalty', '0,05%'],
+    arena: ['0.05%', '0.08 credits', '0.03 credits', '2% attendance reduction', '0,05%'],
     bootcamp: ['2% per level', '0.5% per level', '0.5 post-match fatigue recovery', '2.5% per level', '0,5 к восстановлению усталости'],
-    academy: ['3% youth training', '0.5% per level', '1.25 scouting talent points', '+20 points', '7.5%'],
+    academy: ['3% youth training', '0.5% per level', '1.25 talent bonus', '+20 points', '7.5%'],
     medical: ['4% per level', '1 post-match fatigue recovery', '0.5 post-match fatigue recovery', '5% per level', '2% per level'],
   };
   for (const [section, snippets] of Object.entries(expected)) {
