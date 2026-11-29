@@ -151,15 +151,24 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
       if (!senderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (!recipientSnap.exists) throw new Error('FRIEND_NOT_FOUND');
 
-      const outgoingFriendshipQuery = db.collection('friend_requests_v4').where('fromId', '==', uid);
-      const incomingFriendshipQuery = db.collection('friend_requests_v4').where('fromId', '==', cleanFriendId);
+      // Resolve only the exact accepted relationship in either direction.
+      // The old fromId-only queries loaded every request ever sent by each user.
+      const outgoingFriendshipQuery = db.collection('friend_requests_v4')
+        .where('fromId', '==', uid)
+        .where('toId', '==', cleanFriendId)
+        .where('status', '==', 'accepted')
+        .limit(1);
+      const incomingFriendshipQuery = db.collection('friend_requests_v4')
+        .where('fromId', '==', cleanFriendId)
+        .where('toId', '==', uid)
+        .where('status', '==', 'accepted')
+        .limit(1);
       const [outgoingFriendship, incomingFriendship] = await Promise.all([
         tx.get(outgoingFriendshipQuery), tx.get(incomingFriendshipQuery),
       ]);
-      const hasAcceptedFriendship =
-        outgoingFriendship.docs.some((doc) => doc.data().toId === cleanFriendId && doc.data().status === 'accepted') ||
-        incomingFriendship.docs.some((doc) => doc.data().toId === uid && doc.data().status === 'accepted');
-      if (!hasAcceptedFriendship) throw new Error('FRIENDSHIP_REQUIRED');
+      if (outgoingFriendship.empty && incomingFriendship.empty) {
+        throw new Error('FRIENDSHIP_REQUIRED');
+      }
 
       const sender = senderSnap.data() || {};
       const recipient = recipientSnap.data() || {};
