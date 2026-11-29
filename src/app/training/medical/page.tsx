@@ -81,11 +81,11 @@ export default function MedicalPage() {
       accelerate: "Accelerate",
       improving: "Improving...",
       items: {
-        physiotherapyLevel: { label: "Physiotherapy", desc: "Improves the physical condition of your players, preventing injuries." },
-        massageLevel: { label: "Massage Room", desc: "Speeds up player fatigue recovery between matches." },
-        psychiatristLevel: { label: "Psychiatrist", desc: "Reduces player fatigue after matches." },
-        labLevel: { label: "Medical Lab", desc: "Speeds up the healing process for all injuries." },
-        psychologistLevel: { label: "Psychologist", desc: "Slightly speeds up training in unofficial matches." }
+        physiotherapyLevel: { label: "Physiotherapy", desc: "Reduces injury risk by 4% per level, capped at 50%." },
+        massageLevel: { label: "Massage Room", desc: "Adds 1 post-match fatigue recovery per level, capped at 15." },
+        psychiatristLevel: { label: "Psychiatrist", desc: "Adds 0.5 post-match fatigue recovery per level, capped at 10." },
+        labLevel: { label: "Medical Lab", desc: "Increases injury healing speed by 5% per level, capped at 50%." },
+        psychologistLevel: { label: "Psychologist", desc: "Increases unofficial-match training by 2% per level, capped at 20%." }
       },
       accelTitle: "Rush Medical Project",
       accelDesc: "Bring in specialized medical equipment contractors to speed up work."
@@ -113,11 +113,11 @@ export default function MedicalPage() {
       accelerate: "Ускорить",
       improving: "Улучшается...",
       items: {
-        physiotherapyLevel: { label: "Физиотерапия", desc: "Улучшает физическое состояние игроков, предупреждая травмы." },
-        massageLevel: { label: "Массажная", desc: "Ускоряет восстановление усталости между матчами." },
-        psychiatristLevel: { label: "Психиатр", desc: "Уменьшает усталость игроков после матчей." },
-        labLevel: { label: "Лаборатория", desc: "Значительно ускоряет пассивное лечение всех травм." },
-        psychologistLevel: { label: "Психолог", desc: "Ускоряет тренировку в неофициальных матчах." }
+        physiotherapyLevel: { label: "Физиотерапия", desc: "Снижает риск травмы на 4% за уровень, максимум на 50%." },
+        massageLevel: { label: "Массажная", desc: "Добавляет 1 к восстановлению усталости после матча за уровень, максимум 15." },
+        psychiatristLevel: { label: "Психиатр", desc: "Добавляет 0,5 к восстановлению усталости после матча за уровень, максимум 10." },
+        labLevel: { label: "Лаборатория", desc: "Увеличивает скорость лечения травм на 5% за уровень, максимум на 50%." },
+        psychologistLevel: { label: "Психолог", desc: "Увеличивает тренировку в неофициальных матчах на 2% за уровень, максимум на 20%." }
       },
       accelTitle: "Ускорение медцентра",
       accelDesc: "Привлеките профильных специалистов для ускорения работ по отделению."
