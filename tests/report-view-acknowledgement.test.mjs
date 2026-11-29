@@ -140,10 +140,10 @@ test('report queue and unread badge cover every supported manager identity in no
   for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId']) {
     assert.ok(reportsPage.includes(`where('${field}', '==', user.uid)`), `report queue is missing ${field}`);
   }
-  assert.ok(reportsPage.includes('personalHomeUidQuery'));
-  assert.ok(reportsPage.includes('personalAwayUidQuery'));
-  assert.ok(reportsPage.includes('...(personalHomeUidMatches || [])'));
-  assert.ok(reportsPage.includes('...(personalAwayUidMatches || [])'));
+  assert.ok(reportsPage.includes('const personalReportsQuery = useMemoFirebase'));
+  assert.ok(reportsPage.includes('const { data: personalReports } = useCollection(personalReportsQuery)'));
+  assert.ok(reportsPage.includes('...(personalReports || [])'));
+  assert.equal((reportsPage.match(/useCollection\(personalReportsQuery\)/g) || []).length, 1);
   for (const collection of ['cup', 'friendly', 'association', 'tournament', 'trial']) {
     assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'homeUid'`));
     assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'awayUid'`));
@@ -156,4 +156,20 @@ test('report queue and unread badge cover every supported manager identity in no
   assert.ok(!reportsPage.includes('cupHomeMatches'));
   assert.ok(!reportsPage.includes('friendlyHostReports'));
   assert.ok(!reportsPage.includes('associationHostMatches'));
+});
+
+test('the report badge does not re-fetch on every route transition', () => {
+  assert.match(topBar, /\}, \[user, rank\]\);/);
+  assert.doesNotMatch(topBar, /\}, \[pathname, user, rank\]\);/);
+});
+
+test('legacy league report identities share one finished-match listener', () => {
+  const queryStart = reportsPage.indexOf('const personalReportsQuery = useMemoFirebase');
+  const queryEnd = reportsPage.indexOf('const { data: personalReports }', queryStart);
+  const queryBlock = reportsPage.slice(queryStart, queryEnd);
+  for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid']) {
+    assert.ok(queryBlock.includes(`where('${field}', '==', user.uid)`), `missing ${field} branch`);
+  }
+  assert.ok(queryBlock.includes("where('isFinished', '==', true)"));
+  assert.equal((reportsPage.match(/useCollection\(personalReportsQuery\)/g) || []).length, 1);
 });
