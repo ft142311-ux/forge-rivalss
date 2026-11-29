@@ -11,6 +11,7 @@ import { DailyRewardManager } from "@/components/game/DailyRewardManager";
 import { GiftGenerationManager } from "@/components/game/GiftGenerationManager";
 import { FriendlyMatchListener } from "@/components/game/FriendlyMatchListener";
 import { AuthGuard } from "@/components/game/AuthGuard";
+import { OfflineConnectionGuard } from "@/components/game/OfflineConnectionGuard";
 import { Suspense } from 'react';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { usePathname } from 'next/navigation';
@@ -87,6 +88,7 @@ export default function RootLayout({
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
       </head>
       <body className="font-body antialiased min-h-screen text-foreground relative" suppressHydrationWarning>
+        <OfflineConnectionGuard />
         <FirebaseClientProvider>
           <GameStateProvider>
             <AuthGuard>
