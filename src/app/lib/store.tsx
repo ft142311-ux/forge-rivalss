@@ -14,7 +14,7 @@ import { useUser, initializeFirebase } from '@/firebase';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
-import { generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
+import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
 import { updateLineupAction, startDailyTrainingAction, listPlayerOnMarketAction } from '@/app/actions/gameplay';
@@ -85,6 +85,7 @@ interface GameState {
   availableGiftsToSend: Gift[];
   receivedGifts: Gift[];
   lastGiftGenDate: string | null;
+  giftLootInventory: Array<{ id: string; name: string; type: string; rarity: string; receivedAt: string }>;
 
   addCrystals: (amount: number) => void;
   addCredits: (amount: number) => void;
@@ -176,7 +177,7 @@ const DEFAULT_STATE: GameState = {
   country: null, isPremium: false, premiumUntil: null, activeSeasonNumber: 1, seasonNumber: 1, seasonDay: 1, isSyncing: false, language: 'ru',
   isDataReady: false, allSeasonMatches: [], nextMatch: null, isMatchesLoading: true,
   lastProcessedSeason: 0, trophies: [], version: 245,
-  availableGiftsToSend: [], receivedGifts: [], lastGiftGenDate: null,
+  availableGiftsToSend: [], receivedGifts: [], lastGiftGenDate: null, giftLootInventory: [],
   addCrystals: () => {}, addCredits: () => {}, updatePlayer: () => {}, removePlayer: () => {}, assignToRole: () => {}, updateLineup: () => {}, updateTactics: () => {},
   claimReward: async () => false, setLanguage: () => {}, purchaseLicense: () => false, purchasePremium: () => false,
   setTrainingFocus: () => {}, startDailyPlayerTraining: async () => false, claimDailyPlayerTraining: async () => false,
@@ -593,6 +594,29 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     }
   }, [user, toast, state.language]);
 
+  const claimGift = useCallback(async (gift: Gift): Promise<boolean> => {
+    if (!user?.uid || !gift?.id) return false;
+    try {
+      const result = await claimFriendGiftAction(
+        await user.getIdToken(true),
+        gift.id,
+        state.language === 'ru' ? 'ru' : 'en',
+      );
+      if (!result.success) {
+        toast({ variant: 'destructive', title: result.error || 'GIFT_CLAIM_FAILED' });
+        return false;
+      }
+      toast({
+        title: state.language === 'ru' ? 'Подарок активирован!' : 'Gift claimed!',
+        description: gift.label,
+      });
+      return true;
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: error?.message || 'GIFT_CLAIM_FAILED' });
+      return false;
+    }
+  }, [user, state.language, toast]);
+
   const generateDailyGifts = useCallback(async (): Promise<boolean> => {
     if (!user?.uid || Number(state.activeLicenseTier) !== 1) return false;
     try {
@@ -728,7 +752,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     ...state, 
-    recordMatch, runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, sendGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
+    recordMatch, runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, sendGift, claimGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
     startMedicalConstruction, accelerateConstruction, checkConstructions,
     addCrystals: () => console.warn("Client-side state write blocked by security policy."),
@@ -740,7 +764,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     resetProfile: async () => { if (typeof window !== 'undefined') localStorage.removeItem(STORAGE_KEY); window.location.reload(); }
   }), [state, claimReward, purchasePremium, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
-    startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, recordMatch, runTrialMatch, markMatchIdAsSeen, sendGift, generateDailyGifts]);
+    startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, recordMatch, runTrialMatch, markMatchIdAsSeen, sendGift, claimGift, generateDailyGifts]);
 
   return <GameStateContext.Provider value={value}>{children}</GameStateContext.Provider>;
 }
