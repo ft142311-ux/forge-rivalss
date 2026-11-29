@@ -122,6 +122,27 @@ export default function AssociationPage() {
     return () => { active = false; };
   }, [activeTab, user]);
 
+  const userRef = useMemoFirebase(() => {
+    if (!db || !user) return null;
+    return doc(db, 'players_v14', user.uid);
+  }, [db, user]);
+  
+  const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
+
+  const allAssocsQuery = useMemoFirebase(() => {
+    if (!db) return null;
+    return query(collection(db, 'associations_v4'));
+  }, [db]);
+  
+  const { data: allAssocs, isLoading: isAllAssocsLoading } = useCollection(allAssocsQuery);
+
+  const currentAssocId = useMemo(() => {
+    if (profile?.associationId) return profile.associationId;
+    if (!user || !allAssocs) return null;
+    const found = allAssocs.find(a => a.members?.includes(user.uid));
+    return found?.id || null;
+  }, [profile?.associationId, allAssocs, user]);
+
   useEffect(() => {
     if (activeTab !== 'roster' || !user || !currentAssocId) return;
     let active = true;
@@ -148,27 +169,6 @@ export default function AssociationPage() {
     })();
     return () => { active = false; };
   }, [activeTab, currentAssocId, user]);
-
-  const userRef = useMemoFirebase(() => {
-    if (!db || !user) return null;
-    return doc(db, 'players_v14', user.uid);
-  }, [db, user]);
-  
-  const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
-
-  const allAssocsQuery = useMemoFirebase(() => {
-    if (!db) return null;
-    return query(collection(db, 'associations_v4'));
-  }, [db]);
-  
-  const { data: allAssocs, isLoading: isAllAssocsLoading } = useCollection(allAssocsQuery);
-
-  const currentAssocId = useMemo(() => {
-    if (profile?.associationId) return profile.associationId;
-    if (!user || !allAssocs) return null;
-    const found = allAssocs.find(a => a.members?.includes(user.uid));
-    return found?.id || null;
-  }, [profile?.associationId, allAssocs, user]);
 
   const myAssoc = useMemo(() => {
     if (!currentAssocId || !allAssocs) return null;
