@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from '@/components/ui/badge';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { useUser } from '@/firebase';
 import {
   purchaseLicenseAction,
@@ -110,7 +111,11 @@ export default function ShopPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const { toast } = useToast();
   const { user } = useUser();
-  const isPremiumActive = isPremium && Boolean(premiumUntil) && new Date(premiumUntil!).getTime() > Date.now();
+  const vipEntitlements = resolveClubEntitlements({ activeLicenseTier, isPremium, premiumUntil });
+  const isPremiumActive = vipEntitlements.isVip;
+  const vipExpiryLabel = vipEntitlements.vipUntil
+    ? new Date(vipEntitlements.vipUntil).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
 
   const [heroNickname, setHeroNickname] = useState('');
   const [heroRole, setHeroRole] = useState<Role>('Carry');
@@ -162,7 +167,8 @@ export default function ShopPage() {
         ],
         active: "ELITE STATUS ACTIVE",
         expires: "Expires on",
-        buy: "ACTIVATE VIP FOR 30 DAYS"
+        buy: "ACTIVATE VIP FOR 30 DAYS",
+        renew: "EXTEND VIP BY 30 DAYS"
       },
       licenseInfo: {
         current: "Current Clearance",
@@ -246,7 +252,8 @@ export default function ShopPage() {
         ],
         active: "ЭЛИТНЫЙ СТАТУС АКТИВИРОВАН",
         expires: "Истекает",
-        buy: "АКТИВИРОВАТЬ VIP НА 30 ДНЕЙ"
+        buy: "АКТИВИРОВАТЬ VIP НА 30 ДНЕЙ",
+        renew: "ПРОДЛИТЬ VIP ЕЩЁ НА 30 ДНЕЙ"
       },
       licenseInfo: {
         current: "Ваш уровень допуска",
@@ -563,21 +570,20 @@ export default function ShopPage() {
               ))}
             </div>
 
-            <div className="pt-4">
-              {isPremiumActive ? (
+            <div className="pt-4 space-y-3">
+              {isPremiumActive && (
                 <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-xl text-center space-y-2">
                   <p className="text-xs font-black text-green-400 uppercase tracking-widest">{t.premiumInfo.active}</p>
-                  <p className="text-[10px] text-muted-foreground uppercase">{t.premiumInfo.expires}: {new Date(premiumUntil!).toLocaleDateString()}</p>
+                  {vipExpiryLabel && <p className="text-[10px] text-muted-foreground uppercase">{t.premiumInfo.expires}: {vipExpiryLabel}</p>}
                 </div>
-              ) : (
-                <Button 
-                  className="w-full h-16 hero-gradient font-black text-lg tracking-widest uppercase shadow-2xl shadow-yellow-500/20 active:scale-95 transition-all" 
-                  onClick={handleBuyPremium}
-                  disabled={isProcessing || crystals < 5000}
-                >
-                  {t.premiumInfo.buy}
-                </Button>
               )}
+              <Button
+                className="w-full h-16 hero-gradient font-black text-lg tracking-widest uppercase shadow-2xl shadow-yellow-500/20 active:scale-95 transition-all"
+                onClick={handleBuyPremium}
+                disabled={isProcessing || crystals < 5000}
+              >
+                {isPremiumActive ? t.premiumInfo.renew : t.premiumInfo.buy}
+              </Button>
             </div>
           </div>
         );
