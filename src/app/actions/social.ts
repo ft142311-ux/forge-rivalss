@@ -3,6 +3,11 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { readFoundationRoster } from '@/game/foundation/guards';
+import { applyFoundationDailyTrainingBonus, readFoundationDailyTrainingBonus, trainingCap } from '@/game/foundation/training';
+import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
+import { getConstructionFinishMillis } from '@/app/lib/infrastructure-construction';
 
 /** Accepts a pending request as its recipient and creates the notification atomically. */
 export async function acceptFriendRequestAction(idToken: string, requestId: string, language: 'ru' | 'en') {
@@ -205,11 +210,6 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
 }
 
 
-import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
-import { readFoundationRoster } from '@/game/foundation/guards';
-import { applyFoundationDailyTrainingBonus, readFoundationDailyTrainingBonus, trainingCap } from '@/game/foundation/training';
-import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
-import { getConstructionFinishMillis } from '@/app/lib/infrastructure-construction';
 
 const SECRET_GIFT_LOOT = [
   { name: 'Divine Rapier', type: 'artifact', rarity: 'Legendary' },
