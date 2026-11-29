@@ -73,26 +73,16 @@ export default function ReportsPage() {
 
   // Очередь обзора агрегирует отдельные коллекции игровых режимов.
   // Каждый режим остаётся в собственном хранилище, без копирования в matches_v2.
-  const personalHomeQuery = useMemoFirebase(() => {
+  const personalReportsQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
-    return query(collection(db, 'matches_v2'), where('homeId', '==', user.uid), where('isFinished', '==', true));
+    return query(collection(db, 'matches_v2'), or(
+      where('homeId', '==', user.uid),
+      where('awayId', '==', user.uid),
+      where('homeUid', '==', user.uid),
+      where('awayUid', '==', user.uid),
+    ), where('isFinished', '==', true));
   }, [db, user?.uid]);
-  const personalAwayQuery = useMemoFirebase(() => {
-    if (!db || !user?.uid) return null;
-    return query(collection(db, 'matches_v2'), where('awayId', '==', user.uid), where('isFinished', '==', true));
-  }, [db, user?.uid]);
-  const personalHomeUidQuery = useMemoFirebase(() => {
-    if (!db || !user?.uid) return null;
-    return query(collection(db, 'matches_v2'), where('homeUid', '==', user.uid), where('isFinished', '==', true));
-  }, [db, user?.uid]);
-  const personalAwayUidQuery = useMemoFirebase(() => {
-    if (!db || !user?.uid) return null;
-    return query(collection(db, 'matches_v2'), where('awayUid', '==', user.uid), where('isFinished', '==', true));
-  }, [db, user?.uid]);
-  const { data: personalHomeMatches } = useCollection(personalHomeQuery);
-  const { data: personalAwayMatches } = useCollection(personalAwayQuery);
-  const { data: personalHomeUidMatches } = useCollection(personalHomeUidQuery);
-  const { data: personalAwayUidMatches } = useCollection(personalAwayUidQuery);
+  const { data: personalReports } = useCollection(personalReportsQuery);
 
   // Match modes accept both legacy club IDs and explicit manager UID fields.
   // A single OR query per collection keeps the unread queue aligned with the
@@ -151,7 +141,7 @@ export default function ReportsPage() {
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'history', isUnread: true }));
 
-    const personal = [...officialLeagueReports, ...(personalHomeMatches || []), ...(personalAwayMatches || []), ...(personalHomeUidMatches || []), ...(personalAwayUidMatches || []), ...(cupReports || []), ...(tournamentReports || []), ...(trainingReports || [])];
+    const personal = [...officialLeagueReports, ...(personalReports || []), ...(cupReports || []), ...(tournamentReports || []), ...(trainingReports || [])];
     const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
