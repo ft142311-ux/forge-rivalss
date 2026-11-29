@@ -48,6 +48,7 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     if (!isLoaded) return;
+    setSavedStateLoaded(false);
     const saved = readSavedState(storageKey);
     setReadIds(saved.read);
     setDismissedIds(saved.dismissed);
@@ -66,7 +67,7 @@ export default function NotificationsPage() {
       nextMatch,
       nowMs: now,
     });
-  }, [isLoaded, now, receivedGifts, youthAcademyDepartureHistory, lastRewardClaimDate, rewardDay, nextMatch]);
+  }, [isLoaded, now, receivedGifts, youthAcademyDepartureHistory, lastRewardClaimDate, language, rewardDay, nextMatch]);
 
   const visible = useMemo(
     () => notifications.filter(item => !dismissedIds.includes(item.id)),
