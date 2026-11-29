@@ -229,11 +229,11 @@ test('all infrastructure upgrade descriptions disclose their implemented gamepla
   ]);
   const [hq, arena, bootcamp, academy, medical] = pages;
   for (const phrase of [
-    '1% per level', 'capped at 20%', 'capped at 25%', '1% manager XP',
+    '1% per level', 'capped at 20%', 'max 25%', '1% manager XP',
   ]) assert.ok(hq.includes(phrase), `headquarters description missing: ${phrase}`);
   for (const phrase of [
     '0.05 credits per attendee', '0.08 credits per attendee', '0.05% per level',
-    '0.03 credits per visitor', '2% weather attendance penalty',
+    '0.03 credits per visitor', 'Removes the flat 2% attendance reduction from level 1',
   ]) assert.ok(arena.includes(phrase), `arena description missing: ${phrase}`);
   for (const phrase of [
     '2% per level', '0.5% per level', '0.5 post-match fatigue recovery',
@@ -241,7 +241,7 @@ test('all infrastructure upgrade descriptions disclose their implemented gamepla
   ]) assert.ok(bootcamp.includes(phrase), `bootcamp description missing: ${phrase}`);
   for (const phrase of [
     'one academy slot', '3% youth training', '0.5% per level',
-    '1.25 scouting talent points',
+    '1.25 talent bonus per level',
   ]) assert.ok(academy.includes(phrase), `academy description missing: ${phrase}`);
   for (const phrase of [
     '4% per level', '1 post-match fatigue recovery', '0.5 post-match fatigue recovery',
