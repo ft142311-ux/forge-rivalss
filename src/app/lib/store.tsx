@@ -620,7 +620,18 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         state.language === 'ru' ? 'ru' : 'en',
       );
       if (!result.success) {
-        toast({ variant: 'destructive', title: result.error || 'GIFT_CLAIM_FAILED' });
+        const code = result.error || 'GIFT_CLAIM_FAILED';
+        const ruMessages: Record<string, string> = {
+          NO_ACTIVE_CONSTRUCTION: 'Нет активного строительства. Подарок сохранён — попробуйте забрать его позже.',
+          ROSTER_EMPTY: 'В составе пока нет игроков. Подарок сохранён.',
+          GIFT_NOT_FOUND: 'Подарок уже недоступен или был использован.',
+          STAGING_SEASON_ONE_RESET_IN_PROGRESS: 'Мир обновляется. Повторите попытку немного позже.',
+          GIFT_CLAIM_FAILED: 'Не удалось активировать подарок. Попробуйте ещё раз.',
+        };
+        toast({
+          variant: 'destructive',
+          title: state.language === 'ru' ? (ruMessages[code] || code) : code,
+        });
         return false;
       }
       toast({
