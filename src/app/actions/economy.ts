@@ -23,6 +23,27 @@ function readCurrencyBalance(value: unknown) {
   return balance;
 }
 
+function readTimestampMillis(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (value && typeof value === 'object') {
+    const timestamp = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number; _seconds?: number };
+    try {
+      if (typeof timestamp.toMillis === 'function') return timestamp.toMillis();
+      if (typeof timestamp.toDate === 'function') return timestamp.toDate().getTime();
+    } catch {
+      return 0;
+    }
+    const seconds = Number(timestamp.seconds ?? timestamp._seconds);
+    if (Number.isFinite(seconds)) return seconds * 1000;
+  }
+  return 0;
+}
+
 /**
  * Публичный экшн для получения ежедневной награды.
  */
@@ -125,13 +146,14 @@ export async function purchasePremiumAction(idToken: string) {
       if (!playerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const player = playerSnap.data() || {};
       const now = Date.now();
-      const currentUntil = player.premiumUntil ? new Date(String(player.premiumUntil)).getTime() : 0;
-      if (player.isPremium === true && currentUntil > now) throw new Error('PREMIUM_ALREADY_ACTIVE');
+      const currentUntil = player.isPremium === true ? readTimestampMillis(player.premiumUntil) : 0;
 
       const cost = 5000;
       const crystals = readCurrencyBalance(player.crystals);
       if (crystals < cost) throw new Error('INSUFFICIENT_FUNDS');
-      const premiumUntil = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+      // Keep one renewal policy across the legacy economy action and shop action.
+      const extensionBase = currentUntil > now ? currentUntil : now;
+      const premiumUntil = new Date(extensionBase + 30 * 24 * 60 * 60 * 1000).toISOString();
 
       t.update(playerRef, {
         crystals: crystals - cost,
