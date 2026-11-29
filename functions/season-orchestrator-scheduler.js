@@ -114,15 +114,34 @@ async function invokeMarketExpirySweep({
     redirect: 'error',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`MARKET_EXPIRY_HTTP_${response.status}`);
-
   let payload;
   try {
     payload = await response.json();
   } catch {
+    if (!response.ok) throw new Error(`MARKET_EXPIRY_HTTP_${response.status}`);
     throw new Error('MARKET_EXPIRY_INVALID_RESPONSE');
   }
-  if (payload?.success !== true) throw new Error('MARKET_EXPIRY_UNSUCCESSFUL');
+
+  // Keep scheduled-function logs actionable without copying arbitrary document
+  // IDs or user data from the route response. Only normalized error codes and
+  // their counts cross this boundary.
+  const errorCounts = new Map();
+  for (const entry of Array.isArray(payload?.errors) ? payload.errors.slice(0, 50) : []) {
+    const code = typeof entry?.error === 'string' && /^[A-Z0-9_:-]{1,80}$/.test(entry.error)
+      ? entry.error
+      : 'UNKNOWN_MARKET_EXPIRY_ERROR';
+    errorCounts.set(code, (errorCounts.get(code) || 0) + 1);
+  }
+  const errorSummary = [...errorCounts.entries()]
+    .map(([code, count]) => `${code}:${count}`)
+    .join(',');
+
+  if (!response.ok) {
+    throw new Error(`MARKET_EXPIRY_HTTP_${response.status}${errorSummary ? `_ERRORS_${errorSummary}` : ''}`);
+  }
+  if (payload?.success !== true) {
+    throw new Error(`MARKET_EXPIRY_UNSUCCESSFUL${errorSummary ? `_ERRORS_${errorSummary}` : ''}`);
+  }
   return {
     success: true,
     status: response.status,

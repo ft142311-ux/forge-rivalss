@@ -2064,3 +2064,48 @@ test('Firestore Emulator preserves exact-expiry lockless legacy standard listing
   assert.equal((await buyerRef.get()).get('credits'), 700);
   assert.deepEqual((await buyerRef.get()).get('ownedPlayers').map(entry => entry.id), ['lockless-legacy-player']);
 });
+
+
+test('Firestore Emulator reports active lots with invalid expiry without refunding escrow or unlocking the seller', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerRef = db.collection('players_v14').doc('invalid-expiry-seller');
+  const buyerRef = db.collection('players_v14').doc('invalid-expiry-buyer');
+  const lotRef = db.collection('market_v7').doc('invalid-expiry-lot');
+  const originalPlayer = {
+    id: 'invalid-expiry-player',
+    name: 'Invalid Expiry Player',
+    onTransferUntil: 'legacy-lock-sentinel',
+    transferMarketId: 'invalid-expiry-lot',
+  };
+
+  await sellerRef.set({ credits: 0, ownedPlayers: [originalPlayer] });
+  await buyerRef.set({ credits: 0, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: 'invalid-expiry-seller',
+    highestBidderId: 'invalid-expiry-buyer',
+    currentBid: 1000,
+    startingPrice: 500,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 1000,
+    expiresAt: 'not-a-valid-date',
+    heroData: { id: originalPlayer.id, name: originalPlayer.name },
+    isYouth: false,
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(result.success, false);
+  assert.equal(result.complete, true);
+  assert.ok(result.errors.some(error =>
+    error.id === 'invalid-expiry-lot' && error.error === 'MARKET_EXPIRY_INVALID'
+  ));
+  assert.equal(result.settled, 0);
+  assert.equal(result.due, 0);
+  assert.equal((await lotRef.get()).exists, true);
+  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), [originalPlayer]);
+  assert.equal((await buyerRef.get()).get('credits'), 0, 'escrow remains untouched until expiry is repaired');
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+});

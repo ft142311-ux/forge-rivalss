@@ -334,7 +334,14 @@ export async function runTransferMarketExpirySweepWithDb(
         const lot = doc.data() || {};
         if (lot.status === 'settled' || lot.status === 'expired') continue;
         const expiresAt = resolveMarketBidExpiryMs(lot.expiresAt);
-        if (expiresAt !== null && expiresAt <= now()) pageDue.push(doc);
+        if (expiresAt === null) {
+          // Never silently strand an active lot with escrow or a seller lock.
+          // The lot is deliberately left untouched for operator repair, while
+          // the failed sweep response makes the data-integrity issue visible.
+          if (errors.length < 50) errors.push({ id: doc.id, error: 'MARKET_EXPIRY_INVALID' });
+          continue;
+        }
+        if (expiresAt <= now()) pageDue.push(doc);
       }
 
       dueCount += pageDue.length;

@@ -345,3 +345,31 @@ test('daily settlement route executes match settlement and Foundation payroll/ev
   assert.match(route, /runFoundationDailyCycle\(process\.env\.CRON_SECRET \|\| ''\)/);
   assert.match(route, /matches\?\.success === true && foundation\?\.success === true/);
 });
+
+
+test('market expiry scheduler surfaces sanitized error-code counts from failed sweep responses', async () => {
+  await assert.rejects(scheduler.invokeMarketExpirySweep({
+    seasonOrchestratorUrl: url,
+    secret,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        success: false,
+        errors: [
+          { id: 'private-lot-document-id', error: 'MARKET_EXPIRY_INVALID' },
+          { id: 'another-private-lot-id', error: 'MARKET_EXPIRY_INVALID' },
+          { id: 'corrupt-lot', error: 'AUCTION_PRICE_INVALID' },
+          { id: 'untrusted', error: 'raw user payload should not be logged' },
+        ],
+      }),
+    }),
+  }), error => {
+    assert.match(error.message, /MARKET_EXPIRY_HTTP_503/);
+    assert.match(error.message, /MARKET_EXPIRY_INVALID:2/);
+    assert.match(error.message, /AUCTION_PRICE_INVALID:1/);
+    assert.match(error.message, /UNKNOWN_MARKET_EXPIRY_ERROR:1/);
+    assert.doesNotMatch(error.message, /private-lot-document-id|another-private-lot-id|raw user payload/);
+    return true;
+  });
+});
