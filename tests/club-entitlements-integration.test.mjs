@@ -64,3 +64,11 @@ test('active VIP remains visible in the shop and can be renewed before expiry', 
   assert.match(shop, /ПРОДЛИТЬ VIP ЕЩЁ НА 30 ДНЕЙ/);
   assert.doesNotMatch(shop, /isPremiumActive \? \(/);
 });
+
+test('profile and shop refresh time-based VIP entitlements without requiring a data write', () => {
+  for (const path of ['../src/app/profile/page.tsx', '../src/app/shop/page.tsx']) {
+    const page = source(path);
+    assert.match(page, /setInterval\(\(\) => setEntitlementNow\(Date\.now\(\)\), 60_000\)/);
+    assert.match(page, /clearInterval\(interval\)/);
+  }
+});
