@@ -326,7 +326,7 @@ export default function ShopPage() {
   const handleBuyPremium = async () => {
     try {
       setIsProcessing(true);
-      const res = await purchasePremiumShopAction(await getToken());
+      const res = await purchasePremiumShopAction(await getToken(), crypto.randomUUID());
       if ('error' in res) throw new Error(res.error || 'PREMIUM_PURCHASE_FAILED');
       toast({ title: language === 'ru' ? 'Элитный статус активирован на 30 дней!' : 'Elite status activated for 30 days!' });
       setActiveTab('menu');
@@ -396,7 +396,7 @@ export default function ShopPage() {
   const handleBuyLicense = async (tier: number) => {
     try {
       setIsProcessing(true);
-      const res = await purchaseLicenseAction(await getToken(), tier);
+      const res = await purchaseLicenseAction(await getToken(), tier, crypto.randomUUID());
       if ('error' in res) throw new Error(res.error || 'LICENSE_PURCHASE_FAILED');
       toast({ title: language === 'ru' ? 'Уровень допуска повышен!' : 'License tier upgraded!' });
       setActiveTab('menu');
