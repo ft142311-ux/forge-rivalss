@@ -22,6 +22,15 @@ test('global chat is server-created and Premium identity comes from the authenti
   assert.match(action, /collection\('players_v14'\)\.doc\(actor\.uid\)/);
   assert.match(action, /const isPremium = profile\.isPremium === true/);
   assert.match(action, /isPremium,/);
+  assert.match(action, /CHAT_COOLDOWN_MS = 1_500/);
+  assert.match(action, /CHAT_WINDOW_MS = 60_000/);
+  assert.match(action, /CHAT_MAX_MESSAGES_PER_WINDOW = 12/);
+  assert.match(action, /collection\('global_chat_rate_limits_v1'\)\.doc\(actor\.uid\)/);
+  assert.match(action, /db\.runTransaction/);
+  assert.match(action, /tx\.get\(rateRef\)/);
+  assert.match(action, /CHAT_RATE_LIMITED/);
+  assert.match(action, /tx\.create\(messageRef/);
+  assert.match(action, /tx\.set\(rateRef/);
 });
 
 test('only the friend-request recipient can accept a pending request', () => {
