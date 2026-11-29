@@ -58,6 +58,18 @@ test('next match reminder uses scheduled fixture timestamps and a direct match l
   assert.match(notifications[0].description, /North Stars/);
 });
 
+
+test('club notifications respect the selected English language', () => {
+  const notifications = buildClubNotifications({
+    today: '2026-11-29',
+    language: 'en',
+    nowMs: NOW,
+    gifts: [{ id: 'gift-en', label: 'Architect Token', senderName: 'Manager B' }],
+  });
+  assert.equal(notifications[0].title, 'New club gift');
+  assert.match(notifications[0].description, /Manager B sent you/);
+});
+
 test('invalid and past reminders are ignored; duplicate IDs collapse to one item', () => {
   const notifications = buildClubNotifications({
     today: '2026-11-29',
