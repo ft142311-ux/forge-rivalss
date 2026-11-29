@@ -81,11 +81,11 @@ export default function HQPage() {
       finishAt: "Finalizing at",
       facilities: "Department Upgrades",
       items: {
-        hrLevel: { label: "HR Department", desc: "Allows hiring the necessary number of professional staff members." },
-        financeLevel: { label: "Finance Dept", desc: "Provides discounts on building and facility maintenance." },
-        scoutsLevel: { label: "Scouting Center", desc: "Provides intelligence on opponents and detailed player search." },
-        pressOfficeLevel: { label: "Press Service", desc: "Interaction with the fan movement and attracting new supporters." },
-        adminLevel: { label: "Administration", desc: "Increases manager experience (XP) gained from each match." }
+        hrLevel: { label: "HR Department", desc: "Adds one staff slot per level (base capacity: 2)." },
+        financeLevel: { label: "Finance Dept", desc: "Reduces construction costs by 1% per level, capped at 20%." },
+        scoutsLevel: { label: "Scouting Center", desc: "Unlocks the analyst role, whose match-analysis bonus strengthens the team." },
+        pressOfficeLevel: { label: "Press Service", desc: "Boosts fan-group growth by 1% per level (max 25%) and TV revenue." },
+        adminLevel: { label: "Administration", desc: "Adds 1% manager XP from matches per level, capped at 20%." }
       }
     },
     ru: {
@@ -108,11 +108,11 @@ export default function HQPage() {
       finishAt: "Завершение в",
       facilities: "Улучшение отделов",
       items: {
-        hrLevel: { label: "Отдел кадров", desc: "Позволяет нанимать необходимое количество профессионального персонала." },
-        financeLevel: { label: "Финансы", desc: "Дает скидки на обслуживание построек и объектов базы." },
-        scoutsLevel: { label: "Скауты", desc: "Развед-информация о сопернике и детальный поиск игроков на рынке." },
-        pressOfficeLevel: { label: "Пресс-служба", desc: "Взаимодействие с фан-движением и привлечение новых болельщиков." },
-        adminLevel: { label: "Администрация", desc: "Увеличивает опыт менеджера, получаемый с каждым сыгранным матчем." }
+        hrLevel: { label: "Отдел кадров", desc: "Добавляет 1 место для сотрудника за уровень (базовая вместимость — 2)." },
+        financeLevel: { label: "Финансы", desc: "Снижает стоимость строительства на 1% за уровень, максимум на 20%." },
+        scoutsLevel: { label: "Скауты", desc: "Открывает найм аналитика: его бонус усиливает команду в матчах." },
+        pressOfficeLevel: { label: "Пресс-служба", desc: "Увеличивает прирост фан-групп на 1% за уровень (до 25%) и доход от ТВ." },
+        adminLevel: { label: "Администрация", desc: "Даёт +1% опыта менеджера за матч за уровень, максимум 20%." }
       }
     }
   };
