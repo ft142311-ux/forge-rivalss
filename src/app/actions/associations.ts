@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 
 const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 const text = (value: unknown, max = 80) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -38,9 +39,7 @@ function membersOf(data: any): any[] {
 }
 
 function assertJoinPermission(profile: any) {
-  const premium = profile?.isPremium === true;
-  const tier = Number(profile?.activeLicenseTier);
-  if (!premium && !(Number.isFinite(tier) && tier <= 3 && tier >= 1)) throw new Error('JOIN_LICENSE_REQUIRED');
+  if (!resolveClubEntitlements(profile).canJoinAssociation) throw new Error('JOIN_LICENSE_REQUIRED');
   const lastJoin = profile?.lastJoinedAssocAt ? new Date(profile.lastJoinedAssocAt).getTime() : 0;
   if (Number.isFinite(lastJoin) && Date.now() < lastJoin + COOLDOWN_MS) throw new Error('ASSOCIATION_JOIN_COOLDOWN');
 }
@@ -63,9 +62,7 @@ export async function createAssociationAction(idToken: string, name: string, des
       if (profile.pendingAssociationId) throw new Error('ASSOCIATION_REQUEST_PENDING');
       const lastJoin = profile.lastJoinedAssocAt ? new Date(profile.lastJoinedAssocAt).getTime() : 0;
       if (Number.isFinite(lastJoin) && Date.now() < lastJoin + COOLDOWN_MS) throw new Error('ASSOCIATION_JOIN_COOLDOWN');
-      const premium = profile.isPremium === true;
-      const tier = Number(profile.activeLicenseTier);
-      if (!premium && tier !== 1) throw new Error('CREATE_LICENSE_REQUIRED');
+      if (!resolveClubEntitlements(profile).canCreateAssociation) throw new Error('CREATE_LICENSE_REQUIRED');
       const crystals = Number(profile.crystals || 0);
       if (!Number.isFinite(crystals) || crystals < 500) throw new Error('INSUFFICIENT_CRYSTALS');
       const now = isoNow();
