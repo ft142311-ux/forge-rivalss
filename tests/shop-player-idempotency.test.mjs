@@ -53,7 +53,7 @@ test('license purchase retry cannot debit twice because the tier transition is s
   assert.ok(license.indexOf('tier !== current - 1') < license.indexOf('crystals: crystals - cost'));
 });
 
-test('premium purchase retry is rejected while the first purchase remains active', () => {
+test('premium renewal extends the active term and the transaction receipt prevents duplicate debit', () => {
   const start = action.indexOf('export async function purchasePremiumShopAction');
   const end = action.indexOf('export async function purchaseDiamondPackAction', start);
   const premium = action.slice(start, end);
