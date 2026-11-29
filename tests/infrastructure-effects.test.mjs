@@ -217,3 +217,34 @@ test('all infrastructure pages disclose the implemented facility bonus values in
     }
   }
 });
+
+test('all infrastructure upgrade descriptions disclose their implemented gameplay values', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const pages = await Promise.all([
+    readFile(new URL('../src/app/training/hq/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/training/arena/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/training/bootcamp/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/training/academy/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app/training/medical/page.tsx', import.meta.url), 'utf8'),
+  ]);
+  const [hq, arena, bootcamp, academy, medical] = pages;
+  for (const phrase of [
+    '1% per level', 'capped at 20%', 'capped at 25%', '1% manager XP',
+  ]) assert.ok(hq.includes(phrase), `headquarters description missing: ${phrase}`);
+  for (const phrase of [
+    '0.05 credits per attendee', '0.08 credits per attendee', '0.05% per level',
+    '0.03 credits per visitor', '2% weather attendance penalty',
+  ]) assert.ok(arena.includes(phrase), `arena description missing: ${phrase}`);
+  for (const phrase of [
+    '2% per level', '0.5% per level', '0.5 post-match fatigue recovery',
+    '2.5% per level',
+  ]) assert.ok(bootcamp.includes(phrase), `bootcamp description missing: ${phrase}`);
+  for (const phrase of [
+    'one academy slot', '3% youth training', '0.5% per level',
+    '1.25 scouting talent points',
+  ]) assert.ok(academy.includes(phrase), `academy description missing: ${phrase}`);
+  for (const phrase of [
+    '4% per level', '1 post-match fatigue recovery', '0.5 post-match fatigue recovery',
+    '5% per level', '2% per level',
+  ]) assert.ok(medical.includes(phrase), `medical description missing: ${phrase}`);
+});
