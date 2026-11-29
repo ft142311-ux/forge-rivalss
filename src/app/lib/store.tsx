@@ -451,10 +451,14 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       if (!result.success) throw new Error(('error' in result ? result.error : 'YOUTH_PROMOTION_FAILED') || 'YOUTH_PROMOTION_FAILED');
       return true;
     } catch (error: any) {
-      toast({ variant: 'destructive', title: error?.message || 'YOUTH_PROMOTION_FAILED' });
+      const code = String(error?.message || 'YOUTH_PROMOTION_FAILED');
+      const message = code === 'SQUAD_LIMIT_REACHED'
+        ? (state.language === 'ru' ? 'Достигнут лимит игроков вашей лицензии. Повысите лицензию или активируйте VIP.' : 'Your license roster limit is reached. Upgrade your license or activate VIP.')
+        : code;
+      toast({ variant: 'destructive', title: message });
       return false;
     }
-  }, [user?.uid, user, toast]);
+  }, [user?.uid, user, toast, state.language]);
 
   const startConstruction = useCallback(async (section: 'arena' | 'hq' | 'bootcamp' | 'academy' | 'medical', id: string): Promise<boolean> => {
     if (!user?.uid) return false;
