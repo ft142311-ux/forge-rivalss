@@ -57,11 +57,12 @@ export async function claimDailyRewardAction(idToken: string) {
 
   try {
     const result = await db.runTransaction(async (t) => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const receiptSnap = await t.get(receiptRef);
+      const [receiptSnap, pSnap] = await Promise.all([
+        t.get(receiptRef),
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (receiptSnap.exists) return receiptSnap.data()?.result;
-
-      const pSnap = await t.get(playerRef);
       if (!pSnap.exists) throw new Error("PLAYER_NOT_FOUND");
 
       const p = pSnap.data()!;
@@ -140,9 +141,11 @@ export async function purchasePremiumAction(idToken: string) {
     const { uid } = await requireServerActor(idToken);
     const db = getAdminDb();
     return await db.runTransaction(async (t) => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
       const playerRef = db.collection('players_v14').doc(uid);
-      const playerSnap = await t.get(playerRef);
+      const [playerSnap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!playerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const player = playerSnap.data() || {};
       const now = Date.now();
