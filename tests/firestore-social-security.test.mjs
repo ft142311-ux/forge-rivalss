@@ -72,3 +72,30 @@ test('friend gifts are generated and transferred only by S-Tier through server t
   assert.match(transfer[0], /runTransaction/);
 });
 
+test('gift claiming is authenticated, transactional, idempotent and applies only canonical effects', () => {
+  const action = readFileSync(new URL('../src/app/actions/social.ts', import.meta.url), 'utf8');
+  const claim = action.match(/export async function claimFriendGiftAction[\s\S]*$/);
+  assert.ok(claim, 'gift claim action exists');
+  assert.match(claim[0], /requireServerActor\(idToken\)/);
+  assert.match(claim[0], /assertStagingSeasonOneResetNotInProgress/);
+  assert.match(claim[0], /gift_claim_receipts_v1/);
+  assert.match(claim[0], /receiptSnap\.exists/);
+  for (const giftType of ['grant', 'shard', 'architect', 'teambuilding', 'curse', 'secret']) {
+    assert.match(claim[0], new RegExp("case '" + giftType + "'"));
+  }
+  assert.match(claim[0], /receivedGifts/);
+  assert.match(claim[0], /giftLootInventory/);
+  assert.match(claim[0], /tx\.update\(profileRef, patch\)/);
+  assert.match(claim[0], /tx\.create\(receiptRef/);
+});
+
+test('friends page exposes received gifts and claims through the game store', () => {
+  const page = readFileSync(new URL('../src/app/managers/friends/page.tsx', import.meta.url), 'utf8');
+  const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
+  assert.match(page, /receivedGifts/);
+  assert.match(page, /claimGift\(gift\)/);
+  assert.match(page, /giftLootInventory/);
+  assert.match(store, /claimFriendGiftAction/);
+  assert.match(store, /const claimGift = useCallback/);
+});
+
