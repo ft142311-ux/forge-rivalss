@@ -73,6 +73,10 @@ test('friend gifts are generated and transferred only by S-Tier through server t
   assert.match(transfer[0], /received\.length >= 100/);
   assert.match(transfer[0], /GIFT_INBOX_FULL/);
   assert.match(transfer[0], /gift_transfer_receipts_v1/);
+  assert.match(transfer[0], /giftHistory/);
+  assert.match(transfer[0], /direction: 'sent'/);
+  assert.match(transfer[0], /direction: 'received'/);
+  assert.match(transfer[0], /slice\(-50\)/);
   assert.match(transfer[0], /notifications_v7/);
   assert.match(transfer[0], /runTransaction/);
 });
@@ -90,6 +94,9 @@ test('gift claiming is authenticated, transactional, idempotent and applies only
   }
   assert.match(claim[0], /receivedGifts/);
   assert.match(claim[0], /giftLootInventory/);
+  assert.match(claim[0], /giftHistory/);
+  assert.match(claim[0], /status: 'claimed'/);
+  assert.match(claim[0], /claimedAt: nowIso/);
   assert.match(claim[0], /tx\.update\(profileRef, patch\)/);
   assert.match(claim[0], /tx\.create\(receiptRef/);
 });
@@ -100,6 +107,9 @@ test('friends page exposes received gifts and claims through the game store', ()
   assert.match(page, /receivedGifts/);
   assert.match(page, /claimGift\(gift\)/);
   assert.match(page, /giftLootInventory/);
+  assert.match(page, /giftHistory/);
+  assert.match(page, /GIFT HISTORY|ИСТОРИЯ ПОДАРКОВ/);
+  assert.match(store, /giftHistory: GiftHistoryEntry\[\]/);
   assert.match(store, /claimFriendGiftAction/);
   assert.match(store, /const claimGift = useCallback/);
 });
