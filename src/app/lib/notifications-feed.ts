@@ -39,12 +39,14 @@ export function buildClubNotifications(input: {
   youthDepartures?: unknown;
   lastRewardClaimDate?: unknown;
   today: string;
+  language?: string;
   rewardDay?: number;
   nextMatch?: unknown;
   nowMs?: number;
 }): ClubNotification[] {
   const now = Number.isFinite(input.nowMs) ? Number(input.nowMs) : Date.now();
   const items: ClubNotification[] = [];
+  const ru = input.language !== 'en';
 
   const gifts = Array.isArray(input.gifts) ? input.gifts : [];
   for (const value of gifts) {
@@ -57,8 +59,10 @@ export function buildClubNotifications(input: {
     items.push({
       id: `gift:${id}`,
       kind: 'gift',
-      title: 'Новое послание клуба',
-      description: sender ? `${sender} отправил вам: ${label}` : `Вам отправлено: ${label}`,
+      title: ru ? 'Новое послание клуба' : 'New club gift',
+      description: sender
+        ? (ru ? `${sender} отправил вам: ${label}` : `${sender} sent you: ${label}`)
+        : (ru ? `Вам отправлено: ${label}` : `You received: ${label}`),
       createdAt: timestamp(gift.createdAt) || now,
       href: '/profile',
     });
@@ -74,8 +78,8 @@ export function buildClubNotifications(input: {
     items.push({
       id: `youth-departure:${id}`,
       kind: 'youth_departure',
-      title: 'Изменения в академии',
-      description: `${name} завершил карьеру в академии`,
+      title: ru ? 'Изменения в академии' : 'Academy update',
+      description: ru ? `${name} завершил карьеру в академии` : `${name} has left the academy`,
       createdAt: timestamp(departure.date) || now,
       href: '/youth-academy/squad',
     });
@@ -86,8 +90,10 @@ export function buildClubNotifications(input: {
     items.push({
       id: `daily-reward:${input.today}`,
       kind: 'daily_reward',
-      title: 'Ежедневная награда доступна',
-      description: `Можно получить награду за день ${Math.max(1, Number(input.rewardDay) || 1)}`,
+      title: ru ? 'Ежедневная награда доступна' : 'Daily reward available',
+      description: ru
+        ? `Можно получить награду за день ${Math.max(1, Number(input.rewardDay) || 1)}`
+        : `Your day ${Math.max(1, Number(input.rewardDay) || 1)} reward is ready to claim`,
       createdAt: now,
       href: '/',
     });
@@ -98,12 +104,12 @@ export function buildClubNotifications(input: {
     const matchAt = timestamp(match.startTime ?? match.scheduledStartAt ?? match.scheduledAt ?? match.date ?? match.matchDate);
     if (matchAt > now) {
       const id = String(match.id ?? match.matchId ?? matchAt);
-      const opponent = String(match.opponentName || match.opponent || match.awayName || match.homeName || 'Следующий соперник');
+      const opponent = String(match.opponentName || match.opponent || match.awayName || match.homeName || (ru ? 'Следующий соперник' : 'your next opponent'));
       items.push({
         id: `next-match:${id}`,
         kind: 'next_match',
-        title: 'Приближается матч',
-        description: `Следующая игра: ${opponent}`,
+        title: ru ? 'Приближается матч' : 'Upcoming match',
+        description: ru ? `Следующая игра: ${opponent}` : `Next fixture: ${opponent}`,
         createdAt: matchAt,
         href: match.id || match.matchId ? `/match?id=${encodeURIComponent(id)}` : '/events',
       });
