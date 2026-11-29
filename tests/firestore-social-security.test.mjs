@@ -64,7 +64,7 @@ test('private message sender Premium state is checked against the authoritative 
   assert.match(rules, /function managerClubLogo\(userId\)/);
   assert.match(createRule[1], /request\.resource\.data\.read\s*==\s*false/);
   assert.match(createRule[1], /request\.resource\.data\.createdAt is string/);
-  const updateRule = messageRule[1].match(/allow update: if([\\s\\S]*?);/);
+  const updateRule = messageRule[1].match(/allow update: if([\s\S]*?);/);
   assert.ok(updateRule, 'private message read receipt rule exists');
   assert.match(updateRule[1], /request\\.auth\\.uid == resource\\.data\\.receiverId/);
   assert.match(updateRule[1], /resource\\.data\\.read == false/);
