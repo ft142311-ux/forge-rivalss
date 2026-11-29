@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { 
   ChevronLeft, ChevronRight, Shield, Globe, 
-  PlusCircle, History, Users, 
+  PlusCircle, History, Users, Trophy, Building2, 
   ShieldCheck, Loader2, UserPlus, Check, X,
   LogOut, Newspaper, Crown, User, Mail, AlertTriangle,
   Clock, Info, ShieldX, UserMinus, Trash2, Lock
@@ -38,7 +38,7 @@ import { useRouter } from 'next/navigation';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { listFoundationAssociationTournamentsAction } from '@/app/actions/foundation-management';
 
-type AssocTab = 'menu' | 'all' | 'create' | 'my_assoc' | 'requests' | 'history' | 'news';
+type AssocTab = 'menu' | 'all' | 'create' | 'my_assoc' | 'roster' | 'cup' | 'requests' | 'history' | 'news';
 
 interface AssocMember {
   uid: string;
@@ -220,7 +220,9 @@ export default function AssociationPage() {
       lockedJoin: "B-Tier License Required", lockedCreate: "S-Tier License Required",
       offline: "OFFLINE: Alliance terminal restricted.",
       tabs: {
-        my_assoc: { label: "My Association", desc: "Manage your current alliance", icon: ShieldCheck, color: "text-primary" },
+        my_assoc: { label: "My Association", desc: "Association overview", icon: ShieldCheck, color: "text-primary" },
+        roster: { label: "Club Roster", desc: "All clubs in your association", icon: Building2, color: "text-cyan-400" },
+        cup: { label: "Association Cup", desc: "Nine-round inter-association cup", icon: Trophy, color: "text-yellow-400" },
         news: { label: "News Feed", desc: "Recent alliance events", icon: Newspaper, color: "text-accent" },
         all: { label: "All Associations", desc: "Browse all available alliances", icon: Globe, color: "text-blue-400" },
         create: { label: "Create Association", desc: "Found your own alliance network", icon: PlusCircle, color: "text-green-400" },
@@ -239,7 +241,9 @@ export default function AssociationPage() {
       lockedJoin: "Нужна Лицензия B-Tier", lockedCreate: "Нужна Лицензия S-Tier",
       offline: "ОФЛАЙН: Терминал ассоциаций недоступен.",
       tabs: {
-        my_assoc: { label: "Моя ассоциация", desc: "Управление вашим альянсом", icon: ShieldCheck, color: "text-primary" },
+        my_assoc: { label: "Обзор ассоциации", desc: "Информация и управление альянсом", icon: ShieldCheck, color: "text-primary" },
+        roster: { label: "Состав клубов", desc: "Все клубы вашей ассоциации", icon: Building2, color: "text-cyan-400" },
+        cup: { label: "Кубок ассоциаций", desc: "Межассоциационный турнир из девяти раундов", icon: Trophy, color: "text-yellow-400" },
         news: { label: "Лента новостей", desc: "Последние события альянса", icon: Newspaper, color: "text-accent" },
         all: { label: "Все ассоциации", desc: "Список всех доступных альянсов", icon: Globe, color: "text-blue-400" },
         create: { label: "Создать ассоциацию", desc: "Основать собственную сеть альянса", icon: PlusCircle, color: "text-green-400" },
@@ -525,6 +529,59 @@ export default function AssociationPage() {
         if (!myAssoc) return null;
         return renderAssocDetails(myAssoc, true);
 
+      case 'roster': {
+        if (!myAssoc) return null;
+        const members = getDisplayMembers(myAssoc);
+        return (
+          <div className="space-y-4 pb-6">
+            <Card className="glass-card border-primary/20 bg-primary/5">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div><p className="text-[9px] uppercase tracking-widest text-muted-foreground">{language === 'ru' ? 'Клубов в ассоциации' : 'Clubs in association'}</p><p className="text-2xl font-black">{members.length}</p></div>
+                <Users className="w-8 h-8 text-primary" />
+              </CardContent>
+            </Card>
+            <div className="space-y-2">
+              {members.map((member, index) => (
+                <Card key={member.uid} className="glass-card border-white/5 bg-secondary/10">
+                  <CardContent className="p-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-background flex items-center justify-center text-[10px] font-black text-muted-foreground">{index + 1}</div>
+                      <div className="min-w-0"><p className="text-xs font-bold uppercase truncate">{member.name}</p><p className="text-[8px] text-muted-foreground">{member.uid === myAssoc.ownerId ? (language === 'ru' ? 'Основатель' : 'Founder') : member.uid === myAssoc.deputyId ? (language === 'ru' ? 'Заместитель' : 'Deputy') : (language === 'ru' ? 'Участник' : 'Member')}</p></div>
+                    </div>
+                    {member.uid === user?.uid && <Badge className="text-[7px]">{language === 'ru' ? 'ВЫ' : 'YOU'}</Badge>}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      case 'cup':
+        if (!myAssoc) return null;
+        return (
+          <div className="space-y-4 pb-6">
+            <Card className="glass-card border-yellow-500/20 bg-yellow-500/5">
+              <CardContent className="p-5 space-y-3">
+                <div className="flex items-center gap-3"><Trophy className="w-7 h-7 text-yellow-400" /><div><h2 className="text-sm font-black uppercase">{language === 'ru' ? 'Кубок ассоциаций' : 'Association Cup'}</h2><p className="text-[9px] text-muted-foreground uppercase tracking-widest">{language === 'ru' ? 'Отдельный межсезонный турнир' : 'Separate cross-season tournament'}</p></div></div>
+                <p className="text-xs text-muted-foreground">{language === 'ru' ? 'Ассоциация автоматически получает право участия при наличии 45 доступных клубов. Для каждого раунда лидер выбирает пять клубов.' : 'An association qualifies automatically when it has 45 available clubs. The leader selects five clubs for each round.'}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-lg bg-background/50 p-3"><p className="text-xl font-black">9</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Раундов' : 'Rounds'}</p></div>
+                  <div className="rounded-lg bg-background/50 p-3"><p className="text-xl font-black">5 × 5</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Клубных пар за раунд' : 'Club pairings per round'}</p></div>
+                  <div className="rounded-lg bg-background/50 p-3"><p className="text-xl font-black">BO3</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Формат каждой пары' : 'Each club matchup'}</p></div>
+                  <div className="rounded-lg bg-background/50 p-3"><p className="text-xl font-black">45</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Уникальных клубов на турнир' : 'Unique clubs per tournament'}</p></div>
+                </div>
+                <div className="rounded-lg border border-white/5 p-3 space-y-2">
+                  <p className="text-[9px] font-black uppercase tracking-widest">{language === 'ru' ? 'Время раундов' : 'Round schedule'}</p>
+                  <div className="grid grid-cols-3 gap-2 text-[10px] font-mono">{['07:30','09:30','11:30','13:30','15:30','17:30','19:30','21:30','23:30'].map((time, index) => <div key={time} className="rounded bg-background/50 p-2 text-center"><span className="text-muted-foreground">R{index + 1}</span><br />{time}</div>)}</div>
+                </div>
+                <div className="flex items-start gap-2 text-[10px] text-muted-foreground"><Info className="w-4 h-4 shrink-0 mt-0.5" /><p>{language === 'ru' ? 'Пятёрки клубов не повторяются в следующих раундах. Если лидер не выставит состав, клубные матчи раунда будут засчитаны как технические поражения. Управление составом будет доступно только лидеру ассоциации.' : 'Clubs cannot be reused in later rounds. If the leader submits no lineup, the round is forfeited. Only the association leader will manage the lineup.'}</p></div>
+                <Badge variant="outline" className="text-[8px] uppercase border-yellow-500/30 text-yellow-400">{language === 'ru' ? 'Подготовка турнирного модуля' : 'Tournament module in preparation'}</Badge>
+              </CardContent>
+            </Card>
+          </div>
+        );
+
       case 'requests':
         if (!canManage || !myAssoc) return null;
         return (
@@ -598,6 +655,8 @@ export default function AssociationPage() {
     const menuItems = [
       ...(hasAssoc ? [
         { id: 'my_assoc', ...t.tabs.my_assoc },
+        { id: 'roster', ...t.tabs.roster },
+        { id: 'cup', ...t.tabs.cup },
         { id: 'news', ...t.tabs.news }
       ] : [{ id: 'create', ...t.tabs.create }]),
       { id: 'all', ...t.tabs.all },
