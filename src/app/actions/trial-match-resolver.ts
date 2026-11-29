@@ -15,6 +15,7 @@ import { isProcessingLeaseStale } from '@/app/lib/match-processing-lease';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 
 function startTimeMs(match: any): number {
   const raw = match?.startTime || match?.scheduledStartAt || match?.scheduledAt;
@@ -124,7 +125,7 @@ export async function createTrialMatchAction(idToken: string) {
       }
       if (existing.exists) throw new Error('TRIAL_MATCH_ID_COLLISION');
       const managerXpAttempt = isEligibleManagerProfile(uid, currentProfile)
-        ? tryCreateManagerXpAward(currentProfile, Math.round(getManagerMatchXp('trial', report.winnerId === uid) * getInfrastructureEffects(currentProfile).managerXpMultiplier), 'trial_match')
+        ? tryCreateManagerXpAward(currentProfile, Math.round(getManagerMatchXp('trial', report.winnerId === uid) * getInfrastructureEffects(currentProfile).managerXpMultiplier * resolveClubEntitlements(currentProfile).managerXpMultiplier), 'trial_match')
         : null;
       const managerXpAward = managerXpAttempt?.award ?? null;
       report.managerXpAwards = managerXpAward ? [{ userId: uid, ...managerXpAward.receipt }] : [];
@@ -216,7 +217,7 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
         const profileData = profileSnap.exists ? profileSnap.data() || {} : null;
         const winnerId = getMatchWinnerId(simulation.winnerSide, data.homeId, data.awayId);
         const managerXpAttempt = profileData && isEligibleManagerProfile(uid, profileData)
-          ? tryCreateManagerXpAward(profileData, Math.round(getManagerMatchXp('trial', winnerId === uid) * getInfrastructureEffects(profileData).managerXpMultiplier), 'trial_match')
+          ? tryCreateManagerXpAward(profileData, Math.round(getManagerMatchXp('trial', winnerId === uid) * getInfrastructureEffects(profileData).managerXpMultiplier * resolveClubEntitlements(profileData).managerXpMultiplier), 'trial_match')
           : null;
         const managerXpAward = managerXpAttempt?.award ?? null;
         if (managerXpAward) transaction.update(profileRef, managerXpAward.profilePatch);
