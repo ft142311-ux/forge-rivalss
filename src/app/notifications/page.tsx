@@ -61,6 +61,7 @@ export default function NotificationsPage() {
       youthDepartures: youthAcademyDepartureHistory,
       lastRewardClaimDate,
       today: getMoscowDateString(new Date(now)),
+      language,
       rewardDay,
       nextMatch,
       nowMs: now,
