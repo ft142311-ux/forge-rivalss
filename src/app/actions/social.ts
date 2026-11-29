@@ -139,14 +139,15 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
       if (!senderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (!recipientSnap.exists) throw new Error('FRIEND_NOT_FOUND');
 
-      const friendshipQuery = db.collection('friend_requests_v4')
-        .where('status', '==', 'accepted').where('fromId', '==', uid).where('toId', '==', cleanFriendId);
-      const reverseFriendshipQuery = db.collection('friend_requests_v4')
-        .where('status', '==', 'accepted').where('fromId', '==', cleanFriendId).where('toId', '==', uid);
-      const [forwardFriendship, reverseFriendship] = await Promise.all([
-        tx.get(friendshipQuery), tx.get(reverseFriendshipQuery),
+      const outgoingFriendshipQuery = db.collection('friend_requests_v4').where('fromId', '==', uid);
+      const incomingFriendshipQuery = db.collection('friend_requests_v4').where('fromId', '==', cleanFriendId);
+      const [outgoingFriendship, incomingFriendship] = await Promise.all([
+        tx.get(outgoingFriendshipQuery), tx.get(incomingFriendshipQuery),
       ]);
-      if (forwardFriendship.empty && reverseFriendship.empty) throw new Error('FRIENDSHIP_REQUIRED');
+      const hasAcceptedFriendship =
+        outgoingFriendship.docs.some((doc) => doc.data().toId === cleanFriendId && doc.data().status === 'accepted') ||
+        incomingFriendship.docs.some((doc) => doc.data().toId === uid && doc.data().status === 'accepted');
+      if (!hasAcceptedFriendship) throw new Error('FRIENDSHIP_REQUIRED');
 
       const sender = senderSnap.data() || {};
       const recipient = recipientSnap.data() || {};
