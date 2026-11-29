@@ -82,7 +82,7 @@ test('license and VIP purchases use transaction receipts to prevent duplicate ch
     assert.match(action, /shop_operation_receipts/);
     assert.match(action, /IDEMPOTENCY_KEY_REUSED/);
     assert.match(action, /receiptSnap.exists/);
-    assert.match(action, /t.create(receiptRef/);
+    assert.match(action, /t\.create\(receiptRef/);
     assert.match(action, /INVALID_OPERATION_ID/);
   }
   const page = source('../src/app/shop/page.tsx');
