@@ -305,3 +305,41 @@ export async function disbandAssociationAction(idToken: string, associationId: s
     return { success: true };
   } catch (error: any) { return { success: false, error: error?.message || 'ASSOCIATION_DISBAND_FAILED' }; }
 }
+
+
+/** Returns only the public club roster fields to verified members of the same association. */
+export async function getAssociationRosterAction(idToken: string, associationId: string) {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    if (typeof associationId !== 'string' || !associationId.trim() || associationId.length > 128) {
+      throw new Error('INVALID_ASSOCIATION_ID');
+    }
+    const db = getAdminDb();
+    const associationRef = db.collection('associations_v4').doc(associationId);
+    const associationSnap = await associationRef.get();
+    if (!associationSnap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
+    const association = associationSnap.data() || {};
+    const members = membersOf(association);
+    if (!members.some((member) => member.uid === uid)) throw new Error('FORBIDDEN');
+
+    const roster = await Promise.all(members.map(async (member) => {
+      const profileSnap = await db.collection('players_v14').doc(member.uid).get();
+      if (!profileSnap.exists) return null;
+      const profile = profileSnap.data() || {};
+      if (profile.associationId && profile.associationId !== associationId) return null;
+      const entitlements = resolveClubEntitlements(profile);
+      return {
+        uid: member.uid,
+        clubName: text(profile.clubName, 80) || text(profile.displayName, 80) || 'Unnamed club',
+        managerName: text(profile.displayName, 80) || text(member.name, 80) || 'Manager',
+        joinedAt: text(member.joinedAt, 40),
+        role: member.uid === association.ownerId ? 'owner' : member.uid === association.deputyId ? 'deputy' : 'member',
+        licenseTier: entitlements.licenseTier,
+        isVip: entitlements.isVip,
+      };
+    }));
+    return { success: true, roster: roster.filter(Boolean) };
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'ASSOCIATION_ROSTER_UNAVAILABLE' };
+  }
+}
