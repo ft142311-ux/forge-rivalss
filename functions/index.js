@@ -2,7 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { isEligibleRegistrationSlot, validateRegistrationSchedule, generateStartingSquad, buildRegistrationMatchPlan, transferBotStandingToUser, DEFAULT_ARENA_CAPACITY } = require('./registration-core');
 const { recordUserActivityUnlessRetiring } = require('./club-activity-fence');
-const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep, invokeDailySettlement } = require('./season-orchestrator-scheduler');
+const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep, invokeDailySettlement, isFreshDailySettlementEvent } = require('./season-orchestrator-scheduler');
 
 /**
  * @fileOverview Р•РґРёРЅРѕРµ СЃРµСЂРІРµСЂРЅРѕРµ СЏРґСЂРѕ СЂРµРіРёСЃС‚СЂР°С†РёРё v165.
@@ -514,7 +514,13 @@ exports.runDailySettlement = functions
   .pubsub.schedule('0 21 * * *')
   .retryConfig(DAILY_SETTLEMENT_RETRY_CONFIG)
   .timeZone('UTC')
-  .onRun(async () => {
+  .onRun(async (context) => {
+    if (!isFreshDailySettlementEvent(context?.timestamp)) {
+      console.error('[DAILY SETTLEMENT SCHEDULE] Dropping stale or invalid scheduled event', {
+        timestamp: context?.timestamp || null,
+      });
+      return { success: false, skipped: true, reason: 'STALE_OR_INVALID_SCHEDULE_EVENT' };
+    }
     const result = await invokeDailySettlement({
       seasonOrchestratorUrl: process.env.SEASON_ORCHESTRATOR_URL,
       secret: process.env.CRON_SECRET,

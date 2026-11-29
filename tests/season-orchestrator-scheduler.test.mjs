@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import scheduler from '../functions/season-orchestrator-scheduler.js';
+const { isFreshDailySettlementEvent, DAILY_SETTLEMENT_MAX_EVENT_AGE_MS } = scheduler;
 
 const url = 'https://forge-rivals.example.com/api/cron/season-orchestrator';
 const secret = 'test-secret-value-that-is-long-enough-123456';
@@ -229,6 +230,18 @@ test('Firebase scheduled tournament and Pyramid Cup sweep runs every five minute
   assert.match(scheduledFunction, /maxInstances:\s*1/);
 });
 
+test('daily settlement retries discard stale or invalid Pub/Sub events after a bounded freshness window', () => {
+  const now = Date.parse('2026-11-29T21:00:00.000Z');
+  assert.equal(DAILY_SETTLEMENT_MAX_EVENT_AGE_MS, 2 * 60 * 60 * 1000);
+  assert.equal(isFreshDailySettlementEvent('2026-11-29T21:00:00.000Z', now), true);
+  assert.equal(isFreshDailySettlementEvent('2026-11-29T19:00:00.000Z', now), true);
+  assert.equal(isFreshDailySettlementEvent('2026-11-29T18:59:59.999Z', now), false);
+  assert.equal(isFreshDailySettlementEvent('2026-11-29T21:04:59.999Z', now), true);
+  assert.equal(isFreshDailySettlementEvent('2026-11-29T21:05:00.001Z', now), false);
+  assert.equal(isFreshDailySettlementEvent('not-a-timestamp', now), false);
+  assert.equal(isFreshDailySettlementEvent(undefined, now), false);
+});
+
 test('daily settlement scheduler derives the protected route and reports Foundation payroll outcomes', async () => {
   let requestedUrl;
   let requestedOptions;
@@ -313,6 +326,7 @@ test('Firebase daily settlement scheduler runs at 00:00 Moscow time with the sha
   assert.ok(scheduledFunction.includes('maxInstances: 1'));
   assert.ok(scheduledFunction.includes("memory: '512MB'"));
   assert.match(scheduledFunction, /failurePolicy:\s*true/);
+  assert.match(scheduledFunction, /isFreshDailySettlementEvent\(context\?\.timestamp\)/);
   assert.match(scheduledFunction, /\.retryConfig\(DAILY_SETTLEMENT_RETRY_CONFIG\)/);
   const retryConfigStart = source.indexOf('const DAILY_SETTLEMENT_RETRY_CONFIG');
   assert.notEqual(retryConfigStart, -1);

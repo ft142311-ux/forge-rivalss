@@ -5,6 +5,17 @@ const DAILY_SETTLEMENT_PATH = '/api/cron/daily-settlement';
 // Keep the HTTP request below the Next.js route's 300-second maxDuration.
 // The 30-second margin lets the scheduler record a clean timeout before the route is terminated.
 const REQUEST_TIMEOUT_MS = 270_000;
+const DAILY_SETTLEMENT_MAX_EVENT_AGE_MS = 2 * 60 * 60 * 1000;
+const DAILY_SETTLEMENT_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/** Drop delayed Pub/Sub retries instead of replaying a prior day's cycle. */
+function isFreshDailySettlementEvent(timestamp, nowMs = Date.now()) {
+  if (typeof timestamp !== 'string' || !Number.isFinite(nowMs)) return false;
+  const eventMs = Date.parse(timestamp);
+  return Number.isFinite(eventMs) &&
+    eventMs <= nowMs + DAILY_SETTLEMENT_MAX_CLOCK_SKEW_MS &&
+    nowMs - eventMs <= DAILY_SETTLEMENT_MAX_EVENT_AGE_MS;
+}
 
 function resolveOrchestratorUrl(value) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -242,4 +253,6 @@ module.exports = {
   invokeMarketExpirySweep,
   invokeTournamentSweep,
   invokeDailySettlement,
+  DAILY_SETTLEMENT_MAX_EVENT_AGE_MS,
+  isFreshDailySettlementEvent,
 };
