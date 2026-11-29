@@ -47,3 +47,154 @@ export async function acceptFriendRequestAction(idToken: string, requestId: stri
     return { success: false, error: error?.message || 'FRIEND_REQUEST_ACCEPT_FAILED' };
   }
 }
+
+
+const DAILY_GIFT_POOL = [
+  { type: 'architect', value: 2, ru: 'Архитектор Метавселенной 2', en: 'Metaverse Architect 2' },
+  { type: 'architect', value: 6, ru: 'Архитектор Метавселенной 6', en: 'Metaverse Architect 6' },
+  { type: 'architect', value: 12, ru: 'Архитектор Метавселенной 12', en: 'Metaverse Architect 12' },
+  { type: 'teambuilding', value: 1, ru: 'Тимбилдинг на Мальдивах 1', en: 'Team Building Maldives 1' },
+  { type: 'teambuilding', value: 3, ru: 'Тимбилдинг на Мальдивах 3', en: 'Team Building Maldives 3' },
+  { type: 'teambuilding', value: 6, ru: 'Тимбилдинг на Мальдивах 6', en: 'Team Building Maldives 6' },
+  { type: 'secret', value: 0, ru: 'Секретный Сундук', en: 'Secret Chest' },
+  { type: 'grant', value: 1_000_000, ru: 'Венчурный Грант 1', en: 'Venture Grant 1' },
+  { type: 'grant', value: 3_000_000, ru: 'Венчурный Грант 3', en: 'Venture Grant 3' },
+  { type: 'grant', value: 5_000_000, ru: 'Венчурный Грант 5', en: 'Venture Grant 5' },
+  { type: 'shard', value: 50, ru: 'Осколок Еремеевита 50', en: 'Jeremejevite Shard 50' },
+  { type: 'shard', value: 100, ru: 'Осколок Еремеевита 100', en: 'Jeremejevite Shard 100' },
+  { type: 'shard', value: 250, ru: 'Осколок Еремеевита 250', en: 'Jeremejevite Shard 250' },
+  { type: 'curse', value: 1, ru: 'Проклятие Гения 1', en: 'Genius Curse 1' },
+  { type: 'curse', value: 3, ru: 'Проклятие Гения 3', en: 'Genius Curse 3' },
+  { type: 'curse', value: 6, ru: 'Проклятие Гения 6', en: 'Genius Curse 6' },
+] as const;
+
+function moscowCalendarDate(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value || '';
+  return value('year') + '-' + value('month') + '-' + value('day');
+}
+
+/** S-Tier managers receive one server-generated gift per Moscow calendar day. */
+export async function generateDailyFriendGiftAction(idToken: string, language: 'ru' | 'en') {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    const db = getAdminDb();
+    const profileRef = db.collection('players_v14').doc(uid);
+    const today = moscowCalendarDate();
+
+    return await db.runTransaction(async (tx) => {
+      const profileSnap = await tx.get(profileRef);
+      if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+      const profile = profileSnap.data() || {};
+      if (Number(profile.activeLicenseTier) !== 1) throw new Error('S_TIER_REQUIRED');
+
+      const existingGifts = Array.isArray(profile.availableGiftsToSend) ? profile.availableGiftsToSend : [];
+      if (profile.lastGiftGenDate === today) {
+        return { success: true, generated: false, gift: existingGifts[0] || null };
+      }
+
+      const template = DAILY_GIFT_POOL[Math.floor(Math.random() * DAILY_GIFT_POOL.length)];
+      const gift = {
+        id: 'g_' + Date.now() + '_' + Math.floor(Math.random() * 1_000_000),
+        type: template.type,
+        value: template.value,
+        label: language === 'ru' ? template.ru : template.en,
+        createdAt: new Date().toISOString(),
+        claimed: false,
+      };
+      tx.update(profileRef, {
+        availableGiftsToSend: [gift],
+        lastGiftGenDate: today,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return { success: true, generated: true, gift };
+    });
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'GIFT_GENERATION_FAILED' };
+  }
+}
+
+/** Moves an existing S-Tier gift to a confirmed friend's inbox exactly once. */
+export async function sendFriendGiftAction(idToken: string, giftId: string, friendId: string) {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    const cleanGiftId = String(giftId || '').trim();
+    const cleanFriendId = String(friendId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,120}$/.test(cleanGiftId)) throw new Error('INVALID_GIFT_ID');
+    if (!cleanFriendId || cleanFriendId.length > 128 || cleanFriendId === uid) throw new Error('INVALID_FRIEND');
+
+    const db = getAdminDb();
+    const senderRef = db.collection('players_v14').doc(uid);
+    const recipientRef = db.collection('players_v14').doc(cleanFriendId);
+    const receiptRef = db.collection('gift_transfer_receipts_v1').doc(uid + '_' + cleanGiftId);
+    const notificationRef = db.collection('notifications_v7').doc();
+
+    return await db.runTransaction(async (tx) => {
+      const receiptSnap = await tx.get(receiptRef);
+      if (receiptSnap.exists) return { success: true, duplicate: true };
+
+      const [senderSnap, recipientSnap] = await Promise.all([tx.get(senderRef), tx.get(recipientRef)]);
+      if (!senderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+      if (!recipientSnap.exists) throw new Error('FRIEND_NOT_FOUND');
+
+      const friendshipQuery = db.collection('friend_requests_v4')
+        .where('status', '==', 'accepted').where('fromId', '==', uid).where('toId', '==', cleanFriendId);
+      const reverseFriendshipQuery = db.collection('friend_requests_v4')
+        .where('status', '==', 'accepted').where('fromId', '==', cleanFriendId).where('toId', '==', uid);
+      const [forwardFriendship, reverseFriendship] = await Promise.all([
+        tx.get(friendshipQuery), tx.get(reverseFriendshipQuery),
+      ]);
+      if (forwardFriendship.empty && reverseFriendship.empty) throw new Error('FRIENDSHIP_REQUIRED');
+
+      const sender = senderSnap.data() || {};
+      const recipient = recipientSnap.data() || {};
+      if (Number(sender.activeLicenseTier) !== 1) throw new Error('S_TIER_REQUIRED');
+
+      const available = Array.isArray(sender.availableGiftsToSend) ? sender.availableGiftsToSend : [];
+      const gift = available.find((item: any) => item && String(item.id) === cleanGiftId);
+      if (!gift || gift.claimed === true) throw new Error('GIFT_NOT_AVAILABLE');
+
+      const received = Array.isArray(recipient.receivedGifts) ? recipient.receivedGifts : [];
+      if (received.some((item: any) => String(item?.id) === cleanGiftId && item?.senderId === uid)) {
+        throw new Error('GIFT_ALREADY_RECEIVED');
+      }
+
+      const senderName = String(sender.clubName || sender.displayName || 'Manager').slice(0, 80);
+      const transferredGift = {
+        id: cleanGiftId,
+        type: gift.type,
+        value: Number(gift.value) || 0,
+        label: String(gift.label || 'Gift').slice(0, 120),
+        senderId: uid,
+        senderName,
+        createdAt: new Date().toISOString(),
+        claimed: false,
+      };
+      tx.update(senderRef, {
+        availableGiftsToSend: available.filter((item: any) => String(item?.id) !== cleanGiftId),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(recipientRef, {
+        receivedGifts: [...received, transferredGift],
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      tx.create(receiptRef, {
+        senderId: uid, recipientId: cleanFriendId, giftId: cleanGiftId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.create(notificationRef, {
+        userId: cleanFriendId,
+        title: 'Новый подарок!',
+        description: senderName + ' отправил вам: ' + transferredGift.label,
+        type: 'gift',
+        read: false,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return { success: true };
+    });
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'GIFT_SEND_FAILED' };
+  }
+}
