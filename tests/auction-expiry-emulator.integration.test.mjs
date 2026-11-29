@@ -63,8 +63,8 @@ test('Firestore Emulator blocks standard and special bids while a fresh Season 1
     stagingSeasonOneResetInProgress: true,
     worldReady: false,
   });
-  await db.collection('players_v14').doc('standard-buyer').set({ credits: 1000, ownedPlayers: [] });
-  await db.collection('players_v14').doc('pro-buyer').set({ crystals: 1000, ownedPlayers: [] });
+  await db.collection('players_v14').doc('standard-buyer').set({ credits: 1000, activeLicenseTier: 1, ownedPlayers: [] });
+  await db.collection('players_v14').doc('pro-buyer').set({ crystals: 1000, activeLicenseTier: 1, ownedPlayers: [] });
   await db.collection('market_v7').doc('standard-reset-fence').set({
     sellerId: 'seller', currentBid: 100, startingPrice: 100, currency: 'credits',
     expiresAt, highestBidderId: null, bidders: [],
@@ -1221,7 +1221,7 @@ test('Firestore Emulator extends the Youth seller reservation with an anti-snipi
       transferMarketId: 'youth-anti-snipe',
     }],
   });
-  await db.collection('players_v14').doc('youth-buyer').set({ credits: 500, youthAcademyPlayers: [] });
+  await db.collection('players_v14').doc('youth-buyer').set({ credits: 500, activeLicenseTier: 1, youthAcademyPlayers: [] });
   const lotRef = db.collection('market_v7').doc('youth-anti-snipe');
   await lotRef.set({
     sellerId: 'youth-seller', isYouth: true, currency: 'credits',
@@ -1439,6 +1439,7 @@ test('Firestore Emulator rejects standard bids when a legacy lot records the sel
   });
   await db.collection('players_v14').doc('self-bid-buyer').set({
     credits: 1000,
+    activeLicenseTier: 1,
     ownedPlayers: [],
   });
   const lotRef = db.collection('market_v7').doc('self-bid-lot');
@@ -1533,7 +1534,7 @@ test('Firestore Emulator resolves legacy bidder UID aliases when accepting stand
     youthAcademyPlayers: [{ id: 'youth-legacy-player', name: 'Youth Legacy Player', onTransferUntil: expiresAt, transferMarketId: 'youth-legacy-alias' }],
   });
   await db.collection('players_v14').doc('youth-previous').set({ credits: 700, youthAcademyPlayers: [] });
-  await db.collection('players_v14').doc('youth-buyer').set({ credits: 1000, youthAcademyPlayers: [] });
+  await db.collection('players_v14').doc('youth-buyer').set({ credits: 1000, activeLicenseTier: 1, youthAcademyPlayers: [] });
   await db.collection('market_v7').doc('youth-legacy-alias').set({
     sellerId: 'youth-seller', isYouth: true, currency: 'credits',
     currentBid: 100, startingPrice: 100, highestBidderId: ' ', highestBidderUid: 'youth-previous',
@@ -2035,7 +2036,7 @@ test('Firestore Emulator preserves exact-expiry lockless legacy standard listing
   };
 
   await sellerRef.set({ credits: 0, ownedPlayers: [player] });
-  await buyerRef.set({ credits: 1000, ownedPlayers: [] });
+  await buyerRef.set({ credits: 1000, activeLicenseTier: 1, ownedPlayers: [] });
   await lotRef.set({
     sellerId: 'lockless-legacy-seller',
     marketType: 'player',
