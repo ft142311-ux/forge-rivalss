@@ -47,6 +47,21 @@ export interface Gift {
   claimed: boolean;
 }
 
+export interface GiftHistoryEntry {
+  giftId: string;
+  giftType: Gift['type'];
+  label: string;
+  value: number;
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  recipientName: string;
+  direction: 'sent' | 'received';
+  status: 'sent' | 'received' | 'claimed';
+  createdAt: string;
+  claimedAt?: string;
+}
+
 interface TrophyRecord {
   id: string;
   name: string;
@@ -86,6 +101,7 @@ interface GameState {
   receivedGifts: Gift[];
   lastGiftGenDate: string | null;
   giftLootInventory: Array<{ id: string; name: string; type: string; rarity: string; receivedAt: string }>;
+  giftHistory: GiftHistoryEntry[];
 
   addCrystals: (amount: number) => void;
   addCredits: (amount: number) => void;
@@ -178,6 +194,7 @@ const DEFAULT_STATE: GameState = {
   isDataReady: false, allSeasonMatches: [], nextMatch: null, isMatchesLoading: true,
   lastProcessedSeason: 0, trophies: [], version: 245,
   availableGiftsToSend: [], receivedGifts: [], lastGiftGenDate: null, giftLootInventory: [],
+  giftHistory: [],
   addCrystals: () => {}, addCredits: () => {}, updatePlayer: () => {}, removePlayer: () => {}, assignToRole: () => {}, updateLineup: () => {}, updateTactics: () => {},
   claimReward: async () => false, setLanguage: () => {}, purchaseLicense: () => false, purchasePremium: () => false,
   setTrainingFocus: () => {}, startDailyPlayerTraining: async () => false, claimDailyPlayerTraining: async () => false,
