@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { generateUniquePlayer, Player, Role } from '@/app/lib/moba-data';
 
 const ROLES: Role[] = ['Carry', 'Midlaner', 'Tank', 'Jungler', 'Support'];
@@ -392,6 +393,7 @@ export async function createShopPlayerAction(
       if (crystals < creationCost) throw new Error('INSUFFICIENT_FUNDS');
       const owned: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
       const youth: Player[] = Array.isArray(data.youthAcademyPlayers) ? data.youthAcademyPlayers : [];
+      if (age >= 18 && owned.length >= resolveClubEntitlements(data).squadLimit) throw new Error('SQUAD_LIMIT_REACHED');
       if ([...owned, ...youth].some((p: any) => String(p?.name || '').toLowerCase() === nickname.toLowerCase())) throw new Error('PLAYER_NAME_ALREADY_EXISTS');
 
       const player = generateUniquePlayer(parsedRole, owned.length + youth.length, false, playerId);
