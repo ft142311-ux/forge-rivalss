@@ -12,8 +12,10 @@ test('Firestore Emulator publishes and clears retry-exhausted tournament attenti
   );
   const db = getFirestore(app);
   const tournamentRef = db.collection('tournaments_v1').doc(`cycle-health-${randomUUID()}`);
+  const resetConfigRef = db.collection('tournament_cycle_health_test_config').doc('season_config');
 
   try {
+    await resetConfigRef.set({ stagingSeasonOneResetInProgress: false, stagingFreshSeasonOneReset: false });
     await tournamentRef.set({
       status: 'active',
       stage: 'groups',
@@ -37,7 +39,7 @@ test('Firestore Emulator publishes and clears retry-exhausted tournament attenti
       }),
     ]);
 
-    const attention = await reconcileTournamentOperationalHealth(db, tournamentRef);
+    const attention = await reconcileTournamentOperationalHealth(db, tournamentRef, resetConfigRef);
     assert.equal(attention.operationalStatus, 'attention_required');
     assert.equal(attention.retryExhaustedMatchCount, 1);
 
@@ -46,8 +48,17 @@ test('Firestore Emulator publishes and clears retry-exhausted tournament attenti
     assert.equal(attentionSnap.data()?.operationalErrorCode, 'TOURNAMENT_MATCH_RETRY_EXHAUSTED');
     assert.equal(attentionSnap.data()?.retryExhaustedMatchCount, 1);
 
+    await resetConfigRef.update({ stagingSeasonOneResetInProgress: true });
+    await assert.rejects(
+      reconcileTournamentOperationalHealth(db, tournamentRef, resetConfigRef),
+      /STAGING_SEASON_ONE_RESET_IN_PROGRESS/,
+    );
+    const fencedSnap = await tournamentRef.get();
+    assert.equal(fencedSnap.data()?.operationalStatus, 'attention_required');
+    await resetConfigRef.update({ stagingSeasonOneResetInProgress: false });
+
     await tournamentRef.collection('matches').doc('exhausted').update({ status: 'finished' });
-    const recovered = await reconcileTournamentOperationalHealth(db, tournamentRef);
+    const recovered = await reconcileTournamentOperationalHealth(db, tournamentRef, resetConfigRef);
     assert.equal(recovered.operationalStatus, 'healthy');
     assert.equal(recovered.retryExhaustedMatchCount, 0);
 
@@ -59,6 +70,7 @@ test('Firestore Emulator publishes and clears retry-exhausted tournament attenti
     const matches = await tournamentRef.collection('matches').get();
     await Promise.all(matches.docs.map(matchDoc => matchDoc.ref.delete()));
     await tournamentRef.delete();
+    await resetConfigRef.delete();
     await deleteApp(app);
   }
 });

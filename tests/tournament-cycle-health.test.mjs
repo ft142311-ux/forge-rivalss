@@ -36,7 +36,8 @@ test('tournament cycle persists operational attention and returns an explicit fa
   const cycle = source.slice(start, end);
   assert.match(cycle, /reconcileTournamentOperationalHealth\(db, doc\.ref\)/);
   assert.match(cycle, /retryExhaustedMatches \+= health\.retryExhaustedMatchCount/);
-  assert.match(cycle, /success: retryExhaustedMatches === 0/);
+  assert.match(cycle, /const success = retryExhaustedMatches === 0/);
+  assert.match(cycle, /\bsuccess,/);
   assert.match(cycle, /TOURNAMENT_MATCH_RETRY_EXHAUSTED/);
 
   const resolver = source.slice(source.indexOf('async function resolveTournamentMatch'), source.indexOf('async function stageMatchesDone'));
@@ -51,6 +52,12 @@ test('cron and Scheduler fail closed and preserve the safe tournament error code
   const scheduler = read('../functions/season-orchestrator-scheduler.js');
   assert.match(scheduler, /TOURNAMENT_SWEEP_UNSUCCESSFUL\$\{errorCode\}/);
   assert.match(scheduler, /\^\[A-Z0-9_:\-\]\{1,80\}\$/);
+
+  const healthHelper = read('../src/app/lib/tournament-cycle-health-firestore.ts');
+  assert.match(healthHelper, /transaction\.get\(resetConfigRef\)/);
+  assert.match(healthHelper, /resetState\.stagingSeasonOneResetInProgress === true/);
+  assert.match(healthHelper, /resetState\.stagingFreshSeasonOneReset === true/);
+  assert.match(healthHelper, /STAGING_SEASON_ONE_RESET_IN_PROGRESS/);
 });
 
 test('active tournaments remain visible and exhausted matches have a distinct player-facing state', () => {

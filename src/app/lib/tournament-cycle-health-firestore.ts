@@ -4,12 +4,22 @@ import {
   TOURNAMENT_MATCH_RETRY_EXHAUSTED,
 } from './tournament-match-health';
 
-export async function reconcileTournamentOperationalHealth(db: any, tournamentRef: any) {
+export async function reconcileTournamentOperationalHealth(
+  db: any,
+  tournamentRef: any,
+  resetConfigRef: any = db.collection('system_v1').doc('season_config'),
+) {
   return db.runTransaction(async (transaction: any) => {
-    const [tournamentSnap, matchesSnap] = await Promise.all([
+    const [resetConfigSnap, tournamentSnap, matchesSnap] = await Promise.all([
+      transaction.get(resetConfigRef),
       transaction.get(tournamentRef),
       transaction.get(tournamentRef.collection('matches')),
     ]);
+
+    const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
+    if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
+      throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
+    }
 
     if (!tournamentSnap.exists) {
       return { operationalStatus: 'missing', retryExhaustedMatchCount: 0, changed: false };
