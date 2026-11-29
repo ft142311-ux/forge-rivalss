@@ -291,6 +291,8 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
         value: amount,
         senderId: String(gift.senderId || ''),
         senderName: String(gift.senderName || 'Manager').slice(0, 80),
+        recipientId: uid,
+        recipientName: String(profile.clubName || profile.displayName || 'Manager').slice(0, 80),
         direction: 'received',
         status: 'claimed',
         createdAt: String(gift.createdAt || nowIso),
