@@ -47,7 +47,6 @@ export async function claimDailyRewardAction(idToken: string) {
 
       const rewardDay = getNextDailyRewardDay(p.rewardDay, Boolean(p.lastRewardClaimDate));
       const { credits, crystals: baseCrystals } = getDailyRewardForDay(rewardDay);
-      const premiumUntilMs = p.premiumUntil ? new Date(String(p.premiumUntil)).getTime() : 0;
       const entitlements = resolveClubEntitlements(p, Date.now());
       const premiumBonus = getPremiumDailyCrystalBonus(entitlements.isVip);
       const licenseBonus = entitlements.licenseTier === 1 ? 10 : 0;
