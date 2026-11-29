@@ -98,8 +98,12 @@ export async function generateDailyFriendGiftAction(idToken: string, language: '
 
       const existingGifts = Array.isArray(profile.availableGiftsToSend) ? profile.availableGiftsToSend : [];
       if (profile.lastGiftGenDate === today) {
-        return { success: true, generated: false, gift: existingGifts[0] || null };
+        return { success: true, generated: false, gift: existingGifts[existingGifts.length - 1] || null };
       }
+      // Never silently destroy unspent gifts when the next daily gift is generated.
+      // A hard cap protects the profile document from unbounded growth; managers
+      // can send their pending gifts before another one is issued.
+      if (existingGifts.length >= 100) throw new Error('GIFT_INVENTORY_FULL');
 
       const template = DAILY_GIFT_POOL[Math.floor(Math.random() * DAILY_GIFT_POOL.length)];
       const gift = {
@@ -111,7 +115,7 @@ export async function generateDailyFriendGiftAction(idToken: string, language: '
         claimed: false,
       };
       tx.update(profileRef, {
-        availableGiftsToSend: [gift],
+        availableGiftsToSend: [...existingGifts, gift],
         lastGiftGenDate: today,
         updatedAt: FieldValue.serverTimestamp(),
       });
