@@ -27,3 +27,12 @@ test('VIP shop copy does not promise unsupported sponsor multipliers or unlimite
   assert.match(shop, /5x manager XP/);
   assert.match(shop, /VIP-статус профиля/);
 });
+
+test('VIP renewals extend the remaining term and accept Firestore timestamp values', () => {
+  const shop = source('../src/app/actions/shop.ts');
+  assert.match(shop, /function readTimestampMillis\(value: unknown\)/);
+  assert.match(shop, /timestamp\.toMillis\(\)/);
+  assert.match(shop, /const extensionBase = currentUntil > now \? currentUntil : now/);
+  assert.match(shop, /extensionBase \+ 30 \* 24 \* 60 \* 60 \* 1000/);
+  assert.doesNotMatch(shop, /PREMIUM_ALREADY_ACTIVE/);
+});
