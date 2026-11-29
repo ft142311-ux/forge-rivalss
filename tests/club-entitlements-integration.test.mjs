@@ -55,3 +55,12 @@ test('profile renders entitlements from the live profile snapshot and displays V
   assert.match(profile, /VIP active until|VIP действует до/);
   assert.match(profile, /entitlements\.vipUntil/);
 });
+
+test('active VIP remains visible in the shop and can be renewed before expiry', () => {
+  const shop = source('../src/app/shop/page.tsx');
+  assert.match(shop, /resolveClubEntitlements\(\{ activeLicenseTier, isPremium, premiumUntil \}\)/);
+  assert.match(shop, /isPremiumActive \? t\.premiumInfo\.renew : t\.premiumInfo\.buy/);
+  assert.match(shop, /EXTEND VIP BY 30 DAYS/);
+  assert.match(shop, /ПРОДЛИТЬ VIP ЕЩЁ НА 30 ДНЕЙ/);
+  assert.doesNotMatch(shop, /isPremiumActive \? \(/);
+});
