@@ -16,6 +16,7 @@ import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-seas
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
+import { buildTrialMatchId } from '@/app/lib/trial-match-request';
 
 function startTimeMs(match: any): number {
   const raw = match?.startTime || match?.scheduledStartAt || match?.scheduledAt;
@@ -39,9 +40,10 @@ function isTrialMatchProcessingLeaseStale(match: any, nowMs: number): boolean {
 
 
 /** Creates and persists an immediate BO2 trial match using the authoritative profile. */
-export async function createTrialMatchAction(idToken: string) {
+export async function createTrialMatchAction(idToken: string, requestId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
+    const matchId = buildTrialMatchId(uid, requestId);
     const db = getAdminDb();
     const profileRef = db.collection('players_v14').doc(uid);
     const profileSnap = await profileRef.get();
@@ -56,7 +58,6 @@ export async function createTrialMatchAction(idToken: string) {
     const starters = starterIds.map((id) => ownedPlayers.find((player) => String(player?.id) === id)).filter(Boolean);
     if (starters.length !== 5) throw new Error('STARTER_NOT_OWNED');
 
-    const matchId = `trial_${uid}_${Date.now()}_${hash32(`${uid}:trial:${Date.now()}`)}`;
     const homeName = String(profile.clubName || profile.displayName || 'My Club');
     const botOverall = 23 + (hash32(`${matchId}:bot-ovr`) % 5);
     const botId = `trial_bot_${hash32(`${matchId}:bot-id`)}`;
@@ -111,19 +112,27 @@ export async function createTrialMatchAction(idToken: string) {
     };
 
     const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
-    await db.runTransaction(async (tx) => {
+    const persistedReport = await db.runTransaction(async (tx) => {
       await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [existing, currentProfileSnap] = await Promise.all([
         tx.get(matchRef),
         tx.get(profileRef),
       ]);
+      if (existing.exists) {
+        const existingReport = existing.data() || {};
+        if (existingReport.homeId !== uid || existingReport.isTrial !== true) {
+          throw new Error('TRIAL_MATCH_ID_COLLISION');
+        }
+        // A retry after a lost response returns the original committed match.
+        // XP and match creation are not applied a second time.
+        return existingReport;
+      }
       if (!currentProfileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const currentProfile: any = currentProfileSnap.data() || {};
       if (JSON.stringify(currentProfile.lineup || {}) !== JSON.stringify(profile.lineup || {}) ||
           JSON.stringify(currentProfile.ownedPlayers || []) !== JSON.stringify(profile.ownedPlayers || [])) {
         throw new Error('TRIAL_PROFILE_CHANGED_RETRY');
       }
-      if (existing.exists) throw new Error('TRIAL_MATCH_ID_COLLISION');
       const managerXpAttempt = isEligibleManagerProfile(uid, currentProfile)
         ? tryCreateManagerXpAward(currentProfile, Math.round(getManagerMatchXp('trial', report.winnerId === uid) * getInfrastructureEffects(currentProfile).managerXpMultiplier * resolveClubEntitlements(currentProfile).managerXpMultiplier), 'trial_match')
         : null;
@@ -134,9 +143,10 @@ export async function createTrialMatchAction(idToken: string) {
         : [];
       if (managerXpAward) tx.update(profileRef, managerXpAward.profilePatch);
       tx.create(matchRef, { ...report, createdAt: FieldValue.serverTimestamp() });
+      return report;
     });
 
-    return { success: true, matchId, report };
+    return { success: true, matchId, report: persistedReport };
   } catch (error: any) {
     return { success: false, error: error?.message || 'TRIAL_MATCH_CREATE_FAILED' };
   }
