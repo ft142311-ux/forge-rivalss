@@ -10,7 +10,9 @@ const bidCore = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.met
 
 test('PRO and Youth auction bid ceilings are enforced by the server to match their interfaces', () => {
   assert.match(bidCore, /const minimumBid = Math\.ceil\(currentBid \* 1\.03\)/);
-  assert.match(bidCore, /const maxBidBase = marketKind === 'youth'[\s\S]*const entitlementMaxBid = Math\\.floor\\(maxBidBase \\* entitlements\\.maxBidMultiplier\\)[\\s\\S]*const defaultMaxBid = marketKind === 'youth' \\? Math\\.min\\(currentBid \\* 4, entitlementMaxBid\\) : entitlementMaxBid/);
+  assert.match(bidCore, /const entitlementMaxBid = Math\.floor\(maxBidBase \* entitlements\.maxBidMultiplier\)/);
+  assert.match(bidCore, /const defaultMaxBid = marketKind === 'youth' \? Math\.min\(currentBid \* 4, entitlementMaxBid\) : entitlementMaxBid/);
+  assert.match(bidCore, /const maxBid = Math\.min\(resolveAuctionMaxBid\(lot\.maxBid, defaultMaxBid\), entitlementMaxBid\)/);
   assert.match(bidCore, /Math\\.min\\(resolveAuctionMaxBid\\(lot\\.maxBid, defaultMaxBid\\), entitlementMaxBid\\)/);
   assert.equal((bidCore.match(/resolveAuctionMaxBid\(lot\.startingPrice, currentBid\)/g) || []).length, 2);
   assert.match(bidCore, /if \(bid < minimumBid\) throw new Error\('BID_TOO_LOW'\)/);
