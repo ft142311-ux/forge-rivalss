@@ -60,16 +60,28 @@ function readTimestampMillis(value: unknown): number {
 }
 
 
-export async function purchaseLicenseAction(idToken: string, requestedTier: number) {
+export async function purchaseLicenseAction(idToken: string, requestedTier: number, operationId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
     const tier = Number(requestedTier);
     const cost = LICENSE_COSTS[tier];
     if (!cost) throw new Error('INVALID_LICENSE_TIER');
+    const normalizedOperationId = String(operationId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{16,80}$/.test(normalizedOperationId)) throw new Error('INVALID_OPERATION_ID');
 
     const db = getAdminDb();
+    const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_license_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
+      const receiptSnap = await t.get(receiptRef);
+      if (receiptSnap.exists) {
+        const receipt = receiptSnap.data() || {};
+        if (receipt.userId !== uid || receipt.operation !== 'LICENSE_PURCHASE' || Number(receipt.tier) !== tier) {
+          throw new Error('IDEMPOTENCY_KEY_REUSED');
+        }
+        return { ...(receipt.result || {}), duplicate: true };
+      }
+
       const ref = db.collection('players_v14').doc(uid);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
@@ -85,7 +97,7 @@ export async function purchaseLicenseAction(idToken: string, requestedTier: numb
         updatedAt: FieldValue.serverTimestamp(),
       });
       const tx = db.collection('economy_transactions').doc();
-      t.set(tx, {
+      t.create(tx, {
         userId: uid,
         amount: -cost,
         currency: 'crystals',
@@ -96,19 +108,39 @@ export async function purchaseLicenseAction(idToken: string, requestedTier: numb
         balanceAfter: crystals - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
-      return { success: true, tier, crystals: crystals - cost };
+      const result = { success: true, tier, crystals: crystals - cost };
+      t.create(receiptRef, {
+        userId: uid,
+        operation: 'LICENSE_PURCHASE',
+        tier,
+        result,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return result;
     });
   } catch (e) {
     return { success: false, error: errorMessage(e) };
   }
 }
 
-export async function purchasePremiumShopAction(idToken: string) {
+export async function purchasePremiumShopAction(idToken: string, operationId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
+    const normalizedOperationId = String(operationId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{16,80}$/.test(normalizedOperationId)) throw new Error('INVALID_OPERATION_ID');
     const db = getAdminDb();
+    const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_premium_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
+      const receiptSnap = await t.get(receiptRef);
+      if (receiptSnap.exists) {
+        const receipt = receiptSnap.data() || {};
+        if (receipt.userId !== uid || receipt.operation !== 'PREMIUM_PURCHASE') {
+          throw new Error('IDEMPOTENCY_KEY_REUSED');
+        }
+        return { ...(receipt.result || {}), duplicate: true };
+      }
+
       const ref = db.collection('players_v14').doc(uid);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
@@ -130,7 +162,7 @@ export async function purchasePremiumShopAction(idToken: string) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       const tx = db.collection('economy_transactions').doc();
-      t.set(tx, {
+      t.create(tx, {
         userId: uid,
         amount: -cost,
         currency: 'crystals',
@@ -141,7 +173,14 @@ export async function purchasePremiumShopAction(idToken: string) {
         balanceAfter: crystals - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
-      return { success: true, premiumUntil, crystals: crystals - cost };
+      const result = { success: true, premiumUntil, crystals: crystals - cost };
+      t.create(receiptRef, {
+        userId: uid,
+        operation: 'PREMIUM_PURCHASE',
+        result,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return result;
     });
   } catch (e) {
     return { success: false, error: errorMessage(e) };
