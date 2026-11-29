@@ -156,8 +156,16 @@ export function isMatchSideForManager(
 }
 
 function resolveMatchReportMode(match: any, collectionName?: string): string {
-  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase();
-  if (explicitMode) return explicitMode;
+  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase().replace(/[\\s_]+/g, '-');
+  if (explicitMode) {
+    const aliases: Record<string, string> = {
+      'cw-basket': 'association',
+      'pyramid-cup': 'cup',
+      'friendly-match': 'friendly',
+      'trial-match': 'trial',
+    };
+    return aliases[explicitMode] || explicitMode;
+  }
   const collection = String(collectionName || match?.reportCollection || '').trim();
   if (collection === MATCH_COLLECTIONS.league) return 'league';
   if (collection === MATCH_COLLECTIONS.cup) return 'cup';
@@ -183,6 +191,7 @@ export function getMatchCompetitionLabel(
         trial: 'ПРОБНЫЙ МАТЧ',
         training: 'ТРЕНИРОВКА',
         association: 'КЛУБНАЯ ВОЙНА',
+        scrim: 'СКРИМ',
         unknown: 'МАТЧ',
       }
     : {
@@ -193,6 +202,7 @@ export function getMatchCompetitionLabel(
         trial: 'TRIAL MATCH',
         training: 'TRAINING',
         association: 'CLUB WAR',
+        scrim: 'SCRIM',
         unknown: 'MATCH',
       };
   const base = (labels as Record<string, string>)[mode] || labels.unknown;

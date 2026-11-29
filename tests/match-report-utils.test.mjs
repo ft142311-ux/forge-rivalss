@@ -344,6 +344,8 @@ test('match competition labels preserve actual game mode and best-of format', ()
   assert.equal(getMatchCompetitionLabel({ type: 'tournament', matchFormat: 'BO2' }, 'en'), 'TOURNAMENT · BO2');
   assert.equal(getMatchCompetitionLabel({ reportCollection: 'matches_v2', bestOf: 1 }, 'ru'), 'ЛИГА · BO1');
   assert.equal(getMatchCompetitionLabel({ type: 'friendly' }, 'ru'), 'ТОВАРИЩЕСКИЙ МАТЧ');
+  assert.equal(getMatchCompetitionLabel({ matchType: 'cw-basket', bestOf: 3 }, 'ru'), 'КЛУБНАЯ ВОЙНА · BO3');
+  assert.equal(getMatchCompetitionLabel({ type: 'scrim' }, 'en'), 'SCRIM');
   assert.equal(getMatchCompetitionLabel({ type: 'tournament', bestOf: 2 }, 'de'), 'TOURNAMENT · BO2');
 });
 
