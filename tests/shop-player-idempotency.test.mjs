@@ -58,7 +58,7 @@ test('premium renewal extends the active term and the transaction receipt preven
   const end = action.indexOf('export async function purchaseDiamondPackAction', start);
   const premium = action.slice(start, end);
   assert.match(premium, /const currentUntil = data\.isPremium === true \? readTimestampMillis\(data\.premiumUntil\) : 0/);
-  assert.match(premium, /const extensionBase = currentUntil > now \\? currentUntil : now/);
+  assert.match(premium, /const extensionBase = currentUntil > now \? currentUntil : now/);
   assert.match(premium, /crystals: crystals - cost,[\s\S]*isPremium: true,[\s\S]*premiumUntil/);
   assert.match(premium, /t\.create\(tx,[\s\S]*type: 'PREMIUM_PURCHASE'/);
   assert.ok(premium.indexOf('extensionBase') < premium.indexOf('crystals: crystals - cost'));
