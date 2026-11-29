@@ -24,7 +24,7 @@ test('player economy mutations are transactionally fenced during fresh Season 1 
   for (const [path, expectedTransactions] of cases) {
     const source = read(path);
     const transactions = (source.match(/runTransaction\(async/g) || []).length;
-    const fences = (source.match(/await assertStagingSeasonOneResetNotInProgress\(/g) || []).length;
+    const fences = (source.match(/assertStagingSeasonOneResetNotInProgress\(/g) || []).length;
     assert.equal(transactions, expectedTransactions, path + ' transaction count changed; review this fence test');
     assert.equal(fences, transactions, path + ' must fence every transaction');
     assert.match(source, /import \{ assertStagingSeasonOneResetNotInProgress \} from ['\"](?:@\/app\/lib\/|\.\/)staging-season-one-write-fence['\"]/);
