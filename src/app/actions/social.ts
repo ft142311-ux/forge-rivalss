@@ -90,6 +90,7 @@ export async function generateDailyFriendGiftAction(idToken: string, language: '
     const today = moscowCalendarDate();
 
     return await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const profileSnap = await tx.get(profileRef);
       if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const profile = profileSnap.data() || {};
@@ -137,6 +138,7 @@ export async function sendFriendGiftAction(idToken: string, giftId: string, frie
     const notificationRef = db.collection('notifications_v7').doc();
 
     return await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const receiptSnap = await tx.get(receiptRef);
       if (receiptSnap.exists) return { success: true, duplicate: true };
 
