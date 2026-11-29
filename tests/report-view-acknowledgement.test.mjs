@@ -117,11 +117,12 @@ test('reports queue aggregates the canonical training collection for trial repor
 });
 
 test('training fixtures have their own unread report queue classification', () => {
-  assert.match(reportsPage, /const training = currentClubPersonal[\\s\\S]*?m\?\.type === 'training' \\|\\| m\?\.matchType === 'training'/);
-  assert.match(reportsPage, /source: 'training', isUnread: true/);
-  assert.match(reportsPage, /training: 'Тренировка'/);
-  assert.match(reportsPage, /training: 'Training'/);
-  assert.match(reportsPage, /\\[\\.\\.\\.history,[\\s\\S]*?\\.\\.\\.trial, \\.\\.\\.training\\]/);
+  assert.ok(reportsPage.includes('const training = currentClubPersonal'));
+  assert.ok(reportsPage.includes("m?.type === 'training' || m?.matchType === 'training'"));
+  assert.ok(reportsPage.includes("source: 'training', isUnread: true"));
+  assert.ok(reportsPage.includes("training: 'Тренировка'"));
+  assert.ok(reportsPage.includes("training: 'Training'"));
+  assert.ok(reportsPage.includes('...trial, ...training'));
 });
 
 test('the menu badge and report queue share the same one-time historical unread cutoff', () => {
