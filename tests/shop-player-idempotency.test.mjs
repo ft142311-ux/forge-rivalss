@@ -38,7 +38,7 @@ test('shop client persists the same creation operation across an ambiguous reque
   const handlerEnd = page.indexOf('const handleBuyDiamonds', handlerStart);
   const handler = page.slice(handlerStart, handlerEnd);
   assert.ok(handler.indexOf('if (!res.success)') < handler.indexOf('clearPendingPlayerCreationOperationId(userId, fingerprint)'));
-  assert.match(handler, /catch \\(e: any\\) \\{\\s*const code = String\\(e\\?\\.message[\\s\\S]*toast/);
+  assert.match(handler, /catch \(e: any\) \{\s*const code = String\(e\?\.message[\s\S]*toast/);
   assert.doesNotMatch(handler.slice(handler.indexOf('catch (e: any)'), handler.indexOf('finally')), /clearPendingPlayerCreationOperationId/);
 });
 
