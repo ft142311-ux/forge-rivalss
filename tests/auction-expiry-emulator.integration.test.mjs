@@ -29,7 +29,11 @@ async function withIsolatedFirestore(t) {
       collection.doc = (...args) => {
         const ref = originalDoc(...args);
         const originalSet = ref.set.bind(ref);
-        ref.set = (data, ...options) => originalSet({ activeLicenseTier: 1, ...data }, ...options);
+        ref.set = (data, ...options) => originalSet({
+          activeLicenseTier: 1,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          ...data,
+        }, ...options);
         return ref;
       };
       return collection;
@@ -158,6 +162,72 @@ test('Firestore Emulator rechecks the fresh reset marker when it appears after s
 });
 
 
+
+test('Firestore Emulator rejects new auction bids without a stable bidder club generation before reserving escrow', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('missing-generation-standard-seller');
+  const standardBidderRef = db.collection('players_v14').doc('missing-generation-standard-bidder');
+  const specialBidderRef = db.collection('players_v14').doc('missing-generation-special-bidder');
+  const standardLotRef = db.collection('market_v7').doc('missing-generation-standard-lot');
+  const specialLotRef = db.collection('market_v7').doc('missing-generation-special-lot');
+
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [{
+      id: 'missing-generation-standard-player',
+      transferMarketId: standardLotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await standardBidderRef.set({ createdAt: null, credits: 1000, ownedPlayers: [] });
+  await specialBidderRef.set({ createdAt: null, crystals: 1000, ownedPlayers: [] });
+  await standardLotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    currentBid: 200,
+    startingPrice: 200,
+    currency: 'credits',
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'missing-generation-standard-player', name: 'Standard Player' },
+  });
+  await specialLotRef.set({
+    sellerId: 'system',
+    isSystem: true,
+    isPro: true,
+    currency: 'crystals',
+    currentBid: 200,
+    startingPrice: 200,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'missing-generation-special-player', name: 'Special Player' },
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, standardBidderRef.id, standardLotRef.id, 300),
+    /MARKET_BIDDER_GENERATION_MISSING/,
+  );
+  await assert.rejects(
+    placeSpecialMarketBidWithDb(db, specialBidderRef.id, specialLotRef.id, 300, 'pro', now),
+    /MARKET_BIDDER_GENERATION_MISSING/,
+  );
+
+  assert.equal((await standardBidderRef.get()).get('credits'), 1000);
+  assert.equal((await specialBidderRef.get()).get('crystals'), 1000);
+  assert.equal((await standardLotRef.get()).get('highestBidderId'), null);
+  assert.equal((await standardLotRef.get()).get('escrowedAmount'), undefined);
+  assert.equal((await specialLotRef.get()).get('highestBidderId'), null);
+  assert.equal((await specialLotRef.get()).get('escrowedAmount'), undefined);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
 
 test('Firestore Emulator refunds the outbid manager and charges only the incremental amount for a same-bidder raise', {
   skip: !emulatorHost,

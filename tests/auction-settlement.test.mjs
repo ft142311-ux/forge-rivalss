@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import {
   isSystemAuctionSeller,
   normalizeAuctionBalance,
@@ -185,4 +186,17 @@ test('bid ceiling resolver rejects corrupt live prices and non-finite entitlemen
     currentBid: 1000, startingPrice: 500, configuredMaxBid: undefined,
     maxBidMultiplier: Infinity, marketKind: 'standard',
   }), /MARKET_BID_LIMITS_INVALID/);
+});
+
+test('standard and special bid paths require a stable bidder generation before any escrow writes', () => {
+  const source = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.meta.url), 'utf8');
+  const specialStart = source.indexOf('export async function placeSpecialMarketBidWithDb');
+  const standardStart = source.indexOf('export async function placeStandardMarketBidWithDb');
+  const special = source.slice(specialStart, standardStart);
+  const standard = source.slice(standardStart);
+  const guard = /if \(bidderClubCreatedAtMs === null\) throw new Error\('MARKET_BIDDER_GENERATION_MISSING'\)/;
+  assert.match(special, guard);
+  assert.match(standard, guard);
+  assert.ok(special.indexOf('MARKET_BIDDER_GENERATION_MISSING') < special.indexOf('tx.update(bidderRef'));
+  assert.ok(standard.indexOf('MARKET_BIDDER_GENERATION_MISSING') < standard.indexOf('tx.update(bidderRef'));
 });

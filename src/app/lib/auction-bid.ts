@@ -105,6 +105,7 @@ export async function placeSpecialMarketBidWithDb(
     if (lot.status === 'settled' || lot.status === 'expired') throw new Error('MARKET_LOT_NOT_ACTIVE');
     const bidder: any = bidderSnap.data() || {};
     const bidderClubCreatedAtMs = resolveClubGeneration(bidder.createdAt);
+    if (bidderClubCreatedAtMs === null) throw new Error('MARKET_BIDDER_GENERATION_MISSING');
     const isExpectedLot = marketKind === 'pro'
       ? lot.isPro === true && lot.currency === 'crystals'
       : lot.isYouth === true && (lot.currency === undefined || lot.currency === null || lot.currency === '' || lot.currency === 'credits');
@@ -310,6 +311,7 @@ export async function placeStandardMarketBidWithDb(
     if (!bidderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
     const bidderData: any = bidderSnap.data() || {};
     const bidderClubCreatedAtMs = resolveClubGeneration(bidderData.createdAt);
+    if (bidderClubCreatedAtMs === null) throw new Error('MARKET_BIDDER_GENERATION_MISSING');
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
     const minimumBid = Math.ceil(currentBid * 1.03);
