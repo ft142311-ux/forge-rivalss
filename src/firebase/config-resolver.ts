@@ -43,6 +43,27 @@ function normalizedValue(value: unknown): string {
 }
 
 /**
+ * The browser connects to emulators through the hostname used to open the
+ * Next.js app. This lets a phone on the same trusted LAN reach the computer's
+ * emulators instead of trying to connect to the phone's own loopback device.
+ * Ports remain fixed and are added by the Firebase SDK call sites.
+ */
+export function resolveFirebaseEmulatorHost(hostname?: string): string {
+  const candidate = normalizedValue(hostname).toLowerCase();
+  if (
+    !candidate ||
+    candidate.length > 253 ||
+    !/^[a-z0-9.-]+$/.test(candidate) ||
+    candidate.startsWith('.') ||
+    candidate.endsWith('.') ||
+    candidate.includes('..')
+  ) {
+    return 'localhost';
+  }
+  return candidate;
+}
+
+/**
  * Resolve Firebase configuration without mixing hosted Beta values with the
  * disposable emulator project's defaults. Non-emulator clients may connect
  * only to the explicitly configured forge-rivals-beta Web App.
