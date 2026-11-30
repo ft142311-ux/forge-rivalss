@@ -59,3 +59,19 @@ test('duplicate, missing and malformed pairings fail closed', () => {
   assert.throws(() => mergeCupRoundPairings([scheduled], []), /CUP_ROUND_STATE_INVALID/);
   assert.throws(() => mergeCupRoundPairings([scheduled], [{ ...scheduled, winnerId: 'foreign-club', status: 'finished' }]), /CUP_ROUND_STATE_INVALID/);
 });
+
+test('pairing status and identity values are normalized before monotonic comparison', () => {
+  const legacyFinished = {
+    ...finished,
+    id: ' r7_m1 ',
+    status: ' FINISHED ',
+    winnerId: ' club-home ',
+    home: { id: ' club-home ' },
+    away: { id: ' club-away ' },
+  };
+  const merged = mergeCupRoundPairings([legacyFinished], [scheduled]);
+  assert.equal(merged[0].status, 'finished');
+  assert.equal(merged[0].id, 'r7_m1');
+  assert.equal(merged[0].winnerId, 'club-home');
+  assert.equal(merged[0].home.id, 'club-home');
+});

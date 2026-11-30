@@ -31,7 +31,16 @@ function readPairing(value: unknown): CupRoundPairing {
       (status === 'scheduled' && winnerId)) {
     throw new Error('CUP_ROUND_STATE_INVALID');
   }
-  return pairing as unknown as CupRoundPairing;
+  const matchId = String(pairing.matchId || '').trim();
+  return {
+    ...pairing,
+    id,
+    matchId: matchId || null,
+    status: status as 'scheduled' | 'finished',
+    winnerId: winnerId || null,
+    home: { ...home, id: homeId },
+    away: { ...away, id: awayId },
+  } as unknown as CupRoundPairing;
 }
 
 function assertSamePairingIdentity(stored: CupRoundPairing, incoming: CupRoundPairing): void {
