@@ -812,7 +812,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
     worldReady: true,
     preparedSeasonNumber: season + 1,
     preparedWorldReady: true,
-    preparedPublished: true,
+    preparedPublished: false,
   });
   await playerRef.set({
     id: uid, clubName: 'Processing Fixture Club', selectedLeagueId: 'ALPHA',
@@ -871,6 +871,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
     status: 'active',
     participants: [{ id: uid, isBot: false }],
   });
+  await configRef.set({ preparedPublished: true }, { merge: true });
   const preparedCupDeferred = await retireInactiveClub({
     db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
   });
@@ -887,7 +888,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
   assert.equal(missingPreparedCup.reason, 'PREPARED_CUP_STATE_UNKNOWN');
   assert.equal(disabled, false);
 
-  await configRef.set({ pyramidCupReady: false }, { merge: true });
+  await configRef.set({ preparedPublished: false }, { merge: true });
   const result = await retireInactiveClub({
     db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
   });

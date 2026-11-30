@@ -23,6 +23,7 @@ function createRegistrationCup(season) {
           group,
           rank,
           seed: participants.length + 1,
+          isBot: true,
         });
       }
     }
@@ -572,9 +573,6 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
       updateUser: (...args) => auth.updateUser(...args),
       revokeRefreshTokens: (...args) => auth.revokeRefreshTokens(...args),
     };
-    // This Cup fixture only validates registration readiness; it is no longer
-    // an active competition when the test exercises the separate retirement saga.
-    await cupRef.update({ status: 'completed' });
     const retirement = await retireInactiveClub({
       db,
       auth: retirementAuth,

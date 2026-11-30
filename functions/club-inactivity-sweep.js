@@ -576,7 +576,7 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
         currentConfig.preparedWorldReady === true &&
         Number(currentConfig.preparedSeasonNumber) === preparedSeason;
       if (currentConfig.preparedPublished === true &&
-          (currentConfig.preparedWorldReady !== true || !preparedCupSnap.exists)) {
+          (!preparedCupMarkedReady || !preparedCupSnap.exists)) {
         preparedCupStateUnknown = true;
       }
     } else if (currentConfig.preparedWorldReady === true || currentConfig.preparedPublished === true) {
