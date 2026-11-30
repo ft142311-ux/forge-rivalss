@@ -92,3 +92,52 @@ export function mergeCupRoundPairings<T>(persisted: unknown, incoming: T[]): T[]
     return { ...current, ...next } as T;
   });
 }
+
+
+/**
+ * Validate a round transition against the transaction's latest persisted state.
+ * The next round must contain every persisted winner exactly once, plus only
+ * explicitly supplied entrants (the D1 opening-round rest field).
+ */
+export function resolveCupRoundTransition<T>(
+  persisted: unknown,
+  incoming: T[],
+  nextPairings: unknown,
+  additionalAdvancingTeamIds: unknown = [],
+): { mergedPairings: T[]; advancingTeamIds: string[] } {
+  const mergedPairings = mergeCupRoundPairings(persisted, incoming);
+  if (mergedPairings.some(value => readPairing(value).status !== 'finished')) {
+    throw new Error('CUP_ROUND_TRANSITION_INCOMPLETE');
+  }
+  if (!Array.isArray(nextPairings) || nextPairings.length === 0 ||
+      !Array.isArray(additionalAdvancingTeamIds)) {
+    throw new Error('CUP_ROUND_ADVANCEMENT_CONFLICT');
+  }
+
+  const winnerIds = mergedPairings.map(value => String(readPairing(value).winnerId || '').trim());
+  const additionalIds = additionalAdvancingTeamIds.map(value => typeof value === 'string' ? value.trim() : '');
+  const advancingTeamIds = [...winnerIds, ...additionalIds];
+  const expectedIds = new Set(advancingTeamIds);
+  if (advancingTeamIds.some(id => !id) || expectedIds.size !== advancingTeamIds.length) {
+    throw new Error('CUP_ROUND_ADVANCEMENT_CONFLICT');
+  }
+
+  const nextPairingIds = new Set<string>();
+  const nextTeamIds = new Set<string>();
+  for (const value of nextPairings) {
+    const pairing = readPairing(value);
+    if (pairing.status !== 'scheduled' || pairing.winnerId || nextPairingIds.has(pairing.id) ||
+        nextTeamIds.has(pairing.home.id) || nextTeamIds.has(pairing.away.id)) {
+      throw new Error('CUP_ROUND_ADVANCEMENT_CONFLICT');
+    }
+    nextPairingIds.add(pairing.id);
+    nextTeamIds.add(pairing.home.id);
+    nextTeamIds.add(pairing.away.id);
+  }
+  if (nextTeamIds.size !== expectedIds.size ||
+      [...expectedIds].some(id => !nextTeamIds.has(id))) {
+    throw new Error('CUP_ROUND_ADVANCEMENT_CONFLICT');
+  }
+
+  return { mergedPairings, advancingTeamIds };
+}

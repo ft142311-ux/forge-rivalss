@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCupRoundPairings } from '../src/app/lib/cup-round-state.ts';
+import { mergeCupRoundPairings, resolveCupRoundTransition } from '../src/app/lib/cup-round-state.ts';
 
 const scheduled = {
   id: 'r7_m1',
@@ -74,4 +74,43 @@ test('pairing status and identity values are normalized before monotonic compari
   assert.equal(merged[0].id, 'r7_m1');
   assert.equal(merged[0].winnerId, 'club-home');
   assert.equal(merged[0].home.id, 'club-home');
+});
+
+
+const nextPairing = (homeId, awayId) => ({
+  id: 'r2_m1',
+  matchId: null,
+  status: 'scheduled',
+  winnerId: null,
+  home: { id: homeId },
+  away: { id: awayId },
+});
+
+test('round transition uses persisted winners when a worker submits a stale scheduled snapshot', () => {
+  const result = resolveCupRoundTransition([finished], [scheduled], [nextPairing('club-home', 'd1-rest')], ['d1-rest']);
+  assert.equal(result.mergedPairings[0].status, 'finished');
+  assert.equal(result.mergedPairings[0].winnerId, 'club-home');
+  assert.deepEqual(new Set(result.advancingTeamIds), new Set(['club-home', 'd1-rest']));
+});
+
+test('round transition refuses to advance while any persisted pairing is unfinished', () => {
+  assert.throws(
+    () => resolveCupRoundTransition([scheduled], [scheduled], [nextPairing('club-home', 'd1-rest')], ['d1-rest']),
+    /CUP_ROUND_TRANSITION_INCOMPLETE/,
+  );
+});
+
+test('round transition rejects stale or duplicate next-round participants', () => {
+  assert.throws(
+    () => resolveCupRoundTransition([finished], [scheduled], [nextPairing('club-away', 'd1-rest')], ['d1-rest']),
+    /CUP_ROUND_ADVANCEMENT_CONFLICT/,
+  );
+  assert.throws(
+    () => resolveCupRoundTransition([finished], [scheduled], [nextPairing('club-home', 'd1-rest')], ['club-home']),
+    /CUP_ROUND_ADVANCEMENT_CONFLICT/,
+  );
+  assert.throws(
+    () => resolveCupRoundTransition([finished], [scheduled], [nextPairing('club-home', 'd1-rest')], [{ id: 'd1-rest' }]),
+    /CUP_ROUND_ADVANCEMENT_CONFLICT/,
+  );
 });

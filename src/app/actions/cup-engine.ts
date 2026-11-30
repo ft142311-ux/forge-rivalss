@@ -11,7 +11,7 @@ import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
 import { resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState } from '@/app/lib/cup-prize-ledger';
-import { mergeCupRoundPairings } from '@/app/lib/cup-round-state';
+import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
 
 const LEAGUE_ID = 'ALPHA';
 const CUP_COLLECTION = 'cup_pyramid_v1';
@@ -326,11 +326,75 @@ async function commitCupRoundTransition(
     if (current.status === 'completed' || Number(current.currentRound || 1) !== expectedRound) {
       return false;
     }
+    if (nextRound !== expectedRound + 1 || nextRound > ROUND_COUNT) {
+      throw new Error('CUP_ROUND_TRANSITION_INVALID');
+    }
+
+    const rounds: Record<string, any[]> = { ...(current.rounds || {}) };
+    const restEntries = expectedRound === 1 ? current.openingRoundRestTeams : [];
+    if (expectedRound === 1 && (!Array.isArray(restEntries) || restEntries.length !== TEAMS_PER_GROUP)) {
+      throw new Error('CUP_D1_OPENING_ROUND_REST_COUNT_INVALID');
+    }
+    const additionalAdvancingTeamIds = expectedRound === 1
+      ? restEntries.map((team: any) => String(team?.id || '').trim())
+      : [];
+    // The transition path must use the same monotonic merge as the waiting
+    // path. Otherwise a worker with an old snapshot could advance the bracket
+    // using winners that no longer match the persisted, committed round.
+    const transition = resolveCupRoundTransition(
+      rounds[roundKey(expectedRound)],
+      pairings,
+      nextPairings,
+      additionalAdvancingTeamIds,
+    );
+    const mergedPairings = transition.mergedPairings as Pairing[];
+    const advancingTeams: Team[] = [];
+    for (const pairing of mergedPairings) {
+      const home = teamFromPublic(pairing.home);
+      const away = teamFromPublic(pairing.away);
+      const winnerId = String(pairing.winnerId || '').trim();
+      const winner = home?.id === winnerId ? home : away?.id === winnerId ? away : null;
+      if (!winner) throw new Error('CUP_ROUND_ADVANCEMENT_CONFLICT');
+      advancingTeams.push(winner);
+    }
+    if (expectedRound === 1) {
+      for (const raw of restEntries as any[]) {
+        const team = teamFromPublic(raw);
+        if (!team || team.level !== 1 || advancingTeams.some(existing => existing.id === team.id)) {
+          throw new Error('CUP_D1_OPENING_ROUND_REST_TEAM_INVALID');
+        }
+        advancingTeams.push(team);
+      }
+    }
+    if (advancingTeams.length !== ROUND_TEAM_COUNTS[expectedRound]) {
+      throw new Error('CUP_WINNER_COUNT_INVALID');
+    }
+    const canonicalNextPairings = buildRoundPairings(nextRound, advancingTeams);
+    if (canonicalNextPairings.length !== nextPairings.length ||
+        canonicalNextPairings.some((expected, index) => {
+          const actual = nextPairings[index];
+          return !actual || expected.id !== actual.id || expected.index !== Number(actual.index) ||
+            expected.home.id !== String(actual.home?.id || '') ||
+            expected.away.id !== String(actual.away?.id || '');
+        })) {
+      throw new Error('CUP_ROUND_ADVANCEMENT_CONFLICT');
+    }
+    const nextRounds = {
+      ...rounds,
+      [roundKey(expectedRound)]: mergedPairings.map(publicPairing),
+      [roundKey(nextRound)]: nextPairings.map(publicPairing),
+    };
+    if (!isPyramidCupRoundProgressionValid(
+      nextRounds,
+      nextRound,
+      current.openingRoundRestTeams,
+      current.participants,
+    )) {
+      throw new Error('CUP_ROUND_TRANSITION_PROGRESS_INVALID');
+    }
 
     const scheduledAt = Timestamp.fromDate(roundDate(seasonStart, ROUND_DAYS[nextRound - 1]));
-    const advancingTeamIds = [...new Set(nextPairings.flatMap(pairing =>
-      [pairing.home?.id, pairing.away?.id].filter((id): id is string => Boolean(id))
-    ))];
+    const advancingTeamIds = transition.advancingTeamIds;
     const participantSnapshots = await Promise.all(advancingTeamIds.map(async teamId => ({
       teamId,
       snap: await tx.get(participantSnapshotRef(db, season, teamId)),
@@ -393,11 +457,9 @@ async function commitCupRoundTransition(
       tx.create(entry.dedicatedRef, entry.expectedFixture);
     });
 
-    const rounds: Record<string, any[]> = { ...(current.rounds || {}) };
-    rounds[roundKey(expectedRound)] = pairings.map(publicPairing);
-    rounds[roundKey(nextRound)] = nextPairings.map(publicPairing);
+    nextRounds[roundKey(nextRound)] = nextPairings.map(publicPairing);
     tx.update(cupRef, {
-      rounds,
+      rounds: nextRounds,
       currentRound: nextRound,
       updatedAt: FieldValue.serverTimestamp(),
     });

@@ -11,10 +11,15 @@ test('cup fixture creation and round advancement share one fenced transaction', 
   const transition = source.slice(start, end);
   assert.match(transition, /db\.runTransaction\(async \(tx: any\) =>/);
   assert.match(transition, /Number\(current\.currentRound \|\| 1\) !== expectedRound/);
+  assert.match(transition, /resolveCupRoundTransition\(/);
+  assert.match(transition, /buildRoundPairings\(nextRound, advancingTeams\)/);
+  assert.match(transition, /isPyramidCupRoundProgressionValid\(/);
+  assert.match(transition, /\[roundKey\(expectedRound\)\]: mergedPairings\.map\(publicPairing\)/);
+  assert.match(transition, /CUP_ROUND_ADVANCEMENT_CONFLICT/);
   assert.match(transition, /tx\.get\(entry\.dedicatedRef\)/);
   assert.match(transition, /tx\.get\(entry\.legacyRef\)/);
   assert.match(transition, /tx\.create\(entry\.dedicatedRef/);
-  assert.match(transition, /rounds\[roundKey\(nextRound\)\] = nextPairings/);
+  assert.match(transition, /\[roundKey\(nextRound\)\]: nextPairings\.map\(publicPairing\)/);
   assert.match(transition, /currentRound: nextRound/);
   assert.ok(transition.indexOf('Promise.all(entries.map') < transition.indexOf('entries.forEach'));
   assert.doesNotMatch(transition, /batch\.set\(/);
