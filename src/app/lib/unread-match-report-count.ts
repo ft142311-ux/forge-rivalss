@@ -53,6 +53,18 @@ export function countUnreadMatchReportRecords(
     copyKeysById.set(id, keys);
   }
 
+  // Convert unambiguous legacy bare IDs to logical copy keys. This suppresses
+  // every explicit mirror of the same report, even when mirror document IDs differ.
+  const legacyViewedCopyKeys = new Set<string>();
+  for (const viewedId of locallyViewed) {
+    if (viewedId.includes('/')) continue;
+    const matchingKeys = copyKeysById.get(viewedId);
+    if (matchingKeys?.size === 1) {
+      const onlyKey = matchingKeys.values().next().value;
+      if (onlyKey) legacyViewedCopyKeys.add(onlyKey);
+    }
+  }
+
   const unreadIds = new Set<string>();
   for (const record of records) {
     const match = record?.match || {};
@@ -61,15 +73,13 @@ export function countUnreadMatchReportRecords(
     const scopedId = getMatchReportScopedId(record.collectionName, id);
     const copyKey = copyKeysByScopedId.get(scopedId);
     if (!copyKey) continue;
-    const legacyBareIdIsUnambiguous =
-      locallyViewed.has(id) && copyKeysById.get(id)?.size === 1;
     const finished = isMatchReportFinished(match);
     if (
       !finished ||
       match.seen === true ||
       match.reportStatus === 'viewed' ||
       locallyViewed.has(scopedId) ||
-      legacyBareIdIsUnambiguous
+      legacyViewedCopyKeys.has(copyKey)
     ) continue;
     // Historical reports that predate the one-time per-manager baseline stay in Match Center history.
     if (cutoff > 0 && getReportTimestamp(match) <= cutoff) continue;

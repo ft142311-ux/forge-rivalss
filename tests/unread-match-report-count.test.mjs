@@ -92,16 +92,16 @@ test('legacy bare viewed IDs do not suppress distinct reports with colliding doc
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['same-id']), 2);
 });
 
-test('legacy bare viewed IDs still suppress explicit mirrors of one logical report', () => {
+test('legacy bare viewed IDs suppress explicit mirrors even when mirror document IDs differ', () => {
   const records = [
-    record(MATCH_COLLECTIONS.league, 'same-id', {
+    record(MATCH_COLLECTIONS.league, 'legacy-mirror-a', {
       type: 'league', homeId: uid, matchInstanceId: 'shared-match',
     }),
-    record(MATCH_COLLECTIONS.cup, 'same-id', {
+    record(MATCH_COLLECTIONS.cup, 'legacy-mirror-b', {
       type: 'cup', awayId: uid, matchInstanceId: 'shared-match',
     }),
   ];
-  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['same-id']), 0);
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['legacy-mirror-a']), 0);
 });
 
 test('a foreign report with the same ID makes a legacy bare acknowledgement ambiguous', () => {
