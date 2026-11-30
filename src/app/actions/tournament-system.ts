@@ -346,9 +346,9 @@ export async function unregisterFromTournamentAction(idToken: string, tournament
       const contract = resolveTournamentRegistrationContract(data);
       if (contract === 'unsupported') throw new Error('TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED');
       if (data.status !== 'registration') throw new Error('REGISTRATION_CLOSED');
-      const window = getTournamentRegistrationWindow(data);
-      if (!window) throw new Error('REGISTRATION_WINDOW_INVALID');
-      if (Date.now() >= window.closesAt) throw new Error('REGISTRATION_CLOSED');
+      const registrationWindow = getTournamentRegistrationWindow(data);
+      if (!registrationWindow) throw new Error('REGISTRATION_WINDOW_INVALID');
+      if (Date.now() >= registrationWindow.closesAt) throw new Error('REGISTRATION_CLOSED');
       const ids = normalizeTournamentRegisteredIds(data.registeredIds);
       if (!ids.includes(uid)) throw new Error('NOT_REGISTERED');
 
