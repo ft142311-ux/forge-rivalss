@@ -14,6 +14,7 @@ import { isTournamentMatchLeaseExpired, TOURNAMENT_MATCH_LEASE_MS } from '@/app/
 import { TOURNAMENT_MATCH_MAX_ATTEMPTS, TOURNAMENT_MATCH_RETRY_EXHAUSTED } from '@/app/lib/tournament-match-health';
 import { reconcileTournamentOperationalHealth } from '@/app/lib/tournament-cycle-health-firestore';
 import { mergeTournamentCatalogEntries } from '@/app/lib/tournament-catalog';
+import { getTournamentClubGeneration, isTournamentClubGenerationCurrent, normalizeTournamentClubGenerations } from '@/app/lib/tournament-club-generation';
 import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
 import { getTournamentRegistrationCapacity, getTournamentRegistrationWindow, normalizeTournamentRegisteredIds } from '@/app/lib/tournament-registration-window';
 import { isTournamentStageFixtureCompatible } from '@/app/lib/tournament-stage-transition';
@@ -47,6 +48,7 @@ type Team = {
   players?: any[];
   lineup?: any;
   clubName?: string;
+  clubCreatedAtMs?: number | null;
 };
 
 function moscowDateAt(dateString: string, hhmm: string) {
@@ -144,6 +146,7 @@ async function readManager(db: any, id: string): Promise<Team | null> {
     players: Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [],
     lineup: data.lineup || {},
     clubName: data.clubName || data.displayName,
+    clubCreatedAtMs: getTournamentClubGeneration(data.createdAt),
   };
 }
 
@@ -181,6 +184,8 @@ async function generateDailyTournamentsInternal() {
       registrationCloseAt: addMinutes(startAt, -REGISTRATION_CLOSE_MINUTES),
       startAt,
       registeredIds: [],
+      registrationGenerationVersion: 1,
+      registeredClubGenerations: {},
       participantCount: 0,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
@@ -258,18 +263,32 @@ export async function registerForTournamentAction(idToken: string, tournamentId:
     const { uid } = await requireServerActor(idToken);
     const db = getAdminDb();
     const ref = db.collection('tournaments_v1').doc(tournamentId);
-    const manager = await readManager(db, uid);
-    if (!manager) throw new Error('PLAYER_NOT_FOUND');
+    const profileRef = db.collection('players_v14').doc(uid);
 
-    await db.runTransaction(async (t: any) => {
-    const resetConfigSnap = await t.get(db.collection('system_v1').doc('season_config'));
-    const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
-    if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
-      throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
-    }
-      const snap = await t.get(ref);
+    // Read the live club and tournament in the same transaction. A profile
+    // reset between a preflight read and registration must not attach the
+    // replacement club to an older registration.
+    const manager = await db.runTransaction(async (t: any) => {
+      const [resetConfigSnap, profileSnap, snap] = await Promise.all([
+        t.get(db.collection('system_v1').doc('season_config')),
+        t.get(profileRef),
+        t.get(ref),
+      ]);
+      const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
+      if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
+        throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
+      }
+      if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (!snap.exists) throw new Error('TOURNAMENT_NOT_FOUND');
+
+      const profile = profileSnap.data() || {};
       const data = snap.data() || {};
+      const generationAware = Number(data.registrationGenerationVersion) === 1;
+      const clubCreatedAtMs = getTournamentClubGeneration(profile.createdAt);
+      if (generationAware && clubCreatedAtMs === null) {
+        throw new Error('TOURNAMENT_CLUB_GENERATION_MISSING');
+      }
+
       const now = Date.now();
       const registrationWindow = getTournamentRegistrationWindow(data);
       const capacity = getTournamentRegistrationCapacity(data.maxParticipants);
@@ -281,14 +300,24 @@ export async function registerForTournamentAction(idToken: string, tournamentId:
       if (now >= registrationWindow.closesAt) throw new Error('REGISTRATION_CLOSED');
       if (ids.includes(uid)) throw new Error('ALREADY_REGISTERED');
       if (ids.length >= capacity) throw new Error('TOURNAMENT_FULL');
-      t.update(ref, {
+
+      const patch: Record<string, any> = {
         registeredIds: [...ids, uid],
         participantCount: ids.length + 1,
         updatedAt: FieldValue.serverTimestamp(),
-      });
+      };
+      if (generationAware && clubCreatedAtMs !== null) {
+        const generations = normalizeTournamentClubGenerations(data.registeredClubGenerations);
+        patch.registeredClubGenerations = { ...generations, [uid]: clubCreatedAtMs };
+      }
+      t.update(ref, patch);
+      return {
+        id: uid,
+        name: String(profile.clubName || profile.displayName || `Manager ${uid.slice(0, 6)}`),
+      };
     });
 
-    return { success: true, team: { id: manager.id, name: manager.name } };
+    return { success: true, team: manager };
   } catch (e: any) {
     return { success: false, error: e?.message || 'TOURNAMENT_REGISTER_FAILED' };
   }
@@ -315,7 +344,17 @@ export async function unregisterFromTournamentAction(idToken: string, tournament
       const ids = normalizeTournamentRegisteredIds(data.registeredIds);
       if (!ids.includes(uid)) throw new Error('NOT_REGISTERED');
       const next = ids.filter(id => id !== uid);
-      t.update(ref, { registeredIds: next, participantCount: next.length, updatedAt: FieldValue.serverTimestamp() });
+      const patch: Record<string, any> = {
+        registeredIds: next,
+        participantCount: next.length,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (Number(data.registrationGenerationVersion) === 1) {
+        const generations = normalizeTournamentClubGenerations(data.registeredClubGenerations);
+        delete generations[uid];
+        patch.registeredClubGenerations = generations;
+      }
+      t.update(ref, patch);
     });
     return { success: true };
   } catch (e: any) {
@@ -370,9 +409,19 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     if (registeredIds.length > maxParticipants) {
       throw new Error('TOURNAMENT_PARTICIPANT_INTEGRITY_FAILED');
     }
+    const generationAwareRegistration = Number(tournament.registrationGenerationVersion) === 1;
+    const registeredClubGenerations = normalizeTournamentClubGenerations(tournament.registeredClubGenerations);
     const managerResults = await Promise.all(registeredIds.map(id => readManager(db, id)));
-    const realTeams = managerResults.filter((team): team is Team => Boolean(team));
+    const realTeams = managerResults.filter((team, index): team is Team => {
+      if (!team) return false;
+      if (!generationAwareRegistration) return true;
+      return isTournamentClubGenerationCurrent(registeredClubGenerations[registeredIds[index]], team.clubCreatedAtMs);
+    });
     const uniqueRealTeams = Array.from(new Map(realTeams.map(team => [team.id, team])).values());
+    const activeRegisteredIds = uniqueRealTeams.map(team => team.id);
+    const activeRegisteredGenerations = generationAwareRegistration
+      ? Object.fromEntries(activeRegisteredIds.map(id => [id, registeredClubGenerations[id]]))
+      : undefined;
     const teams: Team[] = [...uniqueRealTeams];
     for (let i = teams.length; i < maxParticipants; i++) {
       teams.push(botTeam(tournamentId, i));
@@ -444,13 +493,34 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
         throw new Error('TOURNAMENT_INITIALIZATION_LEASE_LOST');
       }
 
+      if (generationAwareRegistration) {
+        if (Number(current.registrationGenerationVersion) !== 1) {
+          throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
+        }
+        const currentGenerations = normalizeTournamentClubGenerations(current.registeredClubGenerations);
+        const profileSnaps = await Promise.all(uniqueRealTeams.map(team =>
+          t.get(db.collection('players_v14').doc(team.id))
+        ));
+        for (let index = 0; index < uniqueRealTeams.length; index += 1) {
+          const team = uniqueRealTeams[index];
+          const profileSnap = profileSnaps[index];
+          const profileData = profileSnap.exists ? profileSnap.data() || {} : {};
+          if (!profileSnap.exists ||
+              !isTournamentClubGenerationCurrent(registeredClubGenerations[team.id], currentGenerations[team.id]) ||
+              !isTournamentClubGenerationCurrent(team.clubCreatedAtMs, getTournamentClubGeneration(profileData.createdAt))) {
+            throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
+          }
+        }
+      }
+
       participantWrites.forEach(item => t.create(ref.collection('participants').doc(item.id), item.data));
       groupWrites.forEach(item => t.create(ref.collection('groups').doc(item.id), item.data));
       matchWrites.forEach(item => t.create(ref.collection('matches').doc(item.id), item.data));
       t.update(ref, {
         status: 'groups',
         stage: 'groups',
-        registeredIds,
+        registeredIds: activeRegisteredIds,
+        ...(generationAwareRegistration ? { registeredClubGenerations: activeRegisteredGenerations } : {}),
         participantCount: teams.length,
         realParticipantCount: uniqueRealTeams.length,
         botParticipantCount: teams.length - uniqueRealTeams.length,
@@ -608,6 +678,11 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         if (!profileSnap.exists) return [];
         const profileData = profileSnap.data() || {};
         if (!isEligibleManagerProfile(team.id, profileData)) return [];
+        if (team.clubCreatedAtMs !== undefined && team.clubCreatedAtMs !== null &&
+            !isTournamentClubGenerationCurrent(team.clubCreatedAtMs, getTournamentClubGeneration(profileData.createdAt))) {
+          managerXpSkipped.push({ userId: team.id, reason: 'CLUB_GENERATION_CHANGED' });
+          return [];
+        }
         const attempt = tryCreateManagerXpAward(profileData, Math.round(getManagerMatchXp('tournament', winnerId === team.id) * getInfrastructureEffects(profileData).managerXpMultiplier), 'tournament_match');
         if (!attempt.award) {
           if (attempt.skippedReason) managerXpSkipped.push({ userId: team.id, reason: attempt.skippedReason });
@@ -795,7 +870,7 @@ function expectedStageMatchCount(maxParticipants: number, stage: string) {
  * Keep a durable pending marker until every human profile receives its
  * idempotent arrayUnion entry, so an interrupted cron run can resume.
  */
-async function syncTournamentHistoryForParticipant(db: any, participantId: string, historyEntry: Record<string, any>) {
+async function syncTournamentHistoryForParticipant(db: any, participantId: string, clubCreatedAtMs: unknown, historyEntry: Record<string, any>) {
   const playerRef = db.collection('players_v14').doc(participantId);
   const archiveRef = db.collection('inactive_clubs_v1').doc(participantId);
   return db.runTransaction(async (t: any) => {
@@ -808,21 +883,33 @@ async function syncTournamentHistoryForParticipant(db: any, participantId: strin
       t.get(playerRef),
       t.get(archiveRef),
     ]);
-    if (playerSnap.exists) {
+    const expectedGeneration = getTournamentClubGeneration(clubCreatedAtMs);
+    const activeGeneration = playerSnap.exists
+      ? getTournamentClubGeneration((playerSnap.data() || {}).createdAt)
+      : null;
+    if (playerSnap.exists && (expectedGeneration === null ||
+        isTournamentClubGenerationCurrent(expectedGeneration, activeGeneration))) {
       t.update(playerRef, {
         tournamentHistory: FieldValue.arrayUnion(historyEntry),
         updatedAt: FieldValue.serverTimestamp(),
       });
       return 'active';
     }
-    // Inactive-club retirement deletes the live profile but preserves its
-    // snapshot. Keep completed tournament history with that archived club.
-    if (archiveSnap.exists) {
+    // A retired club can share its UID with a newly-created profile. Match the
+    // immutable participant generation before attaching history to the archive.
+    const archivedGeneration = archiveSnap.exists
+      ? getTournamentClubGeneration((archiveSnap.data() || {}).clubSnapshot?.createdAt)
+      : null;
+    if (archiveSnap.exists && (expectedGeneration === null ||
+        isTournamentClubGenerationCurrent(expectedGeneration, archivedGeneration))) {
       t.update(archiveRef, {
         'clubSnapshot.tournamentHistory': FieldValue.arrayUnion(historyEntry),
         updatedAt: FieldValue.serverTimestamp(),
       });
       return 'archived';
+    }
+    if (playerSnap.exists || archiveSnap.exists) {
+      throw new Error('TOURNAMENT_HISTORY_PROFILE_GENERATION_CHANGED');
     }
     throw new Error('TOURNAMENT_HISTORY_PROFILE_MISSING');
   });
@@ -853,7 +940,7 @@ async function syncCompletedTournamentHistory(db: any, tournament: any) {
       startDate,
       endDate,
     };
-    return syncTournamentHistoryForParticipant(db, participantId, historyEntry);
+    return syncTournamentHistoryForParticipant(db, participantId, participant.clubCreatedAtMs, historyEntry);
   });
 
   await Promise.all(updates);
