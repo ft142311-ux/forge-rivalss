@@ -32,11 +32,11 @@ The local development server and Firebase Emulator Suite can be reached from a p
 ### Start on Windows
 
 1. Use Node.js 22 and install dependencies once: `npm ci`.
-2. Ensure the local `.env.local` contains the emulator settings from `.env.example`. Do not add any production or Beta service-account key.
-3. In terminal 1, start the emulators: `npm run emulators:lan`.
-4. In terminal 2, start Next.js for LAN access: `npm run dev:lan`.
-5. Run `ipconfig` and find the computer's IPv4 address under the Wi-Fi adapter (for example, `192.168.1.25`).
-6. Connect the phone to the same Wi-Fi and open `http://<COMPUTER-IP>:9002`.
+2. From the project root, run `powershell -ExecutionPolicy Bypass -File .\\scripts\\start-local-lan.ps1`.
+3. The launcher opens separate emulator and Next.js terminal windows, pins server-side Firebase access to the local `demo-forge-rivals` emulator project, and prints available computer IPv4 addresses.
+4. Connect the phone to the same Wi-Fi and open the printed `http://<COMPUTER-IP>:9002` address.
+
+The launcher does not modify `.env.local`, install credentials, or run any reset/seed command.
 
 The browser automatically uses the hostname in the page URL to connect to Auth Emulator on port 9099 and Firestore Emulator on port 8080. Server-side Firebase Admin continues to use loopback endpoints on the computer.
 
