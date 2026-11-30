@@ -88,6 +88,33 @@ export function isMatchReportFinished(match: any): boolean {
   );
 }
 
+/**
+ * Server lookup failures are authoritative and must not be replaced with a
+ * stale browser copy. Network/transport failures remain eligible for the
+ * account-scoped local history fallback.
+ */
+const LOCAL_REPORT_FALLBACK_BLOCKING_ERRORS = new Set([
+  'INVALID_MATCH_ID',
+  'INVALID_MATCH_COLLECTION',
+  'MATCH_COLLECTION_REQUIRED',
+  'MATCH_ACCESS_DENIED',
+  'MATCH_NOT_FOUND',
+  'UNAUTHENTICATED',
+  'UNAUTHORIZED',
+  'PERMISSION_DENIED',
+  'AUTH/INVALID-ID-TOKEN',
+  'AUTH/ID-TOKEN-EXPIRED',
+  'AUTH/USER-TOKEN-EXPIRED',
+  'AUTH/INVALID-USER-TOKEN',
+]);
+
+export function shouldRejectLocalMatchReportFallback(error: unknown): boolean {
+  const candidate = typeof error === 'string'
+    ? error
+    : String((error as any)?.code || (error as any)?.message || '');
+  return LOCAL_REPORT_FALLBACK_BLOCKING_ERRORS.has(candidate.trim().toUpperCase());
+}
+
 
 export type MatchReportSide = 'home' | 'away';
 export type MatchReportLanguage = 'ru' | 'en';
@@ -153,6 +180,17 @@ export function isMatchSideForManager(
   const expectedRank = Number(league.rank);
   const sideRank = Number(side === 'home' ? match?.homeRank : match?.awayRank);
   return Number.isInteger(sideRank) && sideRank === expectedRank;
+}
+
+/** True only when the current manager is one of the two report participants. */
+export function isMatchReportForManager(
+  match: any,
+  uid: string,
+  league: MatchReportLeagueContext,
+  collectionName?: string,
+): boolean {
+  return isMatchSideForManager(match, 'home', uid, league, collectionName) ||
+    isMatchSideForManager(match, 'away', uid, league, collectionName);
 }
 
 function resolveMatchReportMode(match: any, collectionName?: string): string {

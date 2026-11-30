@@ -9,7 +9,9 @@ import {
   isMatchSideForManager,
   hasValidClubCreatedAt,
   isMatchReportFinished,
+  isMatchReportForManager,
   isMatchWithinClubLifetime,
+  shouldRejectLocalMatchReportFallback,
   normalizeMatchTimeline,
   parseMatchSeriesScore,
   resolveMatchSimulation,
@@ -181,10 +183,39 @@ test('unread report queue and header badge exclude local history from a prior cl
   assert.match(home, /!isMatchReportFinished\(m\)/);
 });
 
-test('match player does not fall back to a report from a prior club lifetime', () => {
+test('match player only restores local reports owned by the current manager and club lifetime', () => {
   const page = readFileSync(new URL('../src/app/match/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /isMatchReportForManager\(match, user\.uid, localLeagueContext, collectionName\)/);
   assert.match(page, /isMatchWithinClubLifetime\(localCandidate, profile\.createdAt\)/);
-  assert.match(page, /response\.error === 'MATCH_ACCESS_DENIED' \? null/);
+  assert.match(page, /shouldRejectLocalMatchReportFallback\(response\.error\)/);
+  assert.match(page, /shouldRejectLocalMatchReportFallback\(error\)/);
+});
+
+test('authoritative report lookup and authorization failures never render stale local copies', () => {
+  for (const error of [
+    'INVALID_MATCH_ID',
+    'INVALID_MATCH_COLLECTION',
+    'MATCH_COLLECTION_REQUIRED',
+    'MATCH_ACCESS_DENIED',
+    'MATCH_NOT_FOUND',
+    'UNAUTHENTICATED',
+    'UNAUTHORIZED',
+    'PERMISSION_DENIED',
+    'auth/id-token-expired',
+  ]) {
+    assert.equal(shouldRejectLocalMatchReportFallback(error), true, error);
+  }
+  assert.equal(shouldRejectLocalMatchReportFallback('auth/network-request-failed'), false);
+  assert.equal(shouldRejectLocalMatchReportFallback(new Error('fetch failed')), false);
+});
+
+test('local report restoration uses UID identity for every mode and scoped rank only for league', () => {
+  const league = { leagueId: 'ALPHA', level: 2, groupId: 'G1', rank: 3 };
+  assert.equal(isMatchReportForManager({ homeUid: 'manager-1' }, 'manager-1', league, 'cup_matches'), true);
+  assert.equal(isMatchReportForManager({ challengerId: 'manager-1' }, 'manager-1', league, 'association_matches_v1'), true);
+  assert.equal(isMatchReportForManager({ homeRank: 3, awayRank: 4, type: 'cup' }, 'manager-1', league, 'cup_matches'), false);
+  assert.equal(isMatchReportForManager({ homeRank: 3, awayRank: 4, type: 'league', leagueId: 'ALPHA', level: 2, groupId: 'G1' }, 'manager-1', league, 'matches_v2'), true);
+  assert.equal(isMatchReportForManager({ homeRank: 3, awayRank: 4, type: 'league', leagueId: 'ALPHA', level: 2, groupId: 'G2' }, 'manager-1', league, 'matches_v2'), false);
 });
 
 

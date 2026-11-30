@@ -28,7 +28,7 @@ import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc, collection, query, where } from 'firebase/firestore';
 import { getMatchReportAction } from '@/app/actions/match-report';
 import { getCanonicalMatchReportCollection } from '@/app/lib/match-storage';
-import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation } from '../lib/match-report-utils';
+import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchReportFinished, isMatchReportForManager, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation, shouldRejectLocalMatchReportFallback } from '../lib/match-report-utils';
 
 type MatchStep = 'preview' | 'live' | 'stats';
 
@@ -102,15 +102,24 @@ function MatchContent() {
     let cancelled = false;
     const fetchMatch = async () => {
       setIsDataLoading(true);
+      const localLeagueContext = {
+        leagueId: String(profile?.selectedLeagueId || ''),
+        level: Number(profile?.leagueLevel),
+        groupId: String(profile?.groupId || ''),
+        rank: Number(profile?.rank),
+      };
       const localCandidate = (matchHistory || []).find((match: any) => {
-        if (String(match?.id || '') !== matchIdFromUrl) return false;
-        if (!matchCollectionFromUrl) return true;
+        if (String(match?.id || '') !== matchIdFromUrl || !user?.uid || !profile) return false;
         const collectionName = String(match.reportCollection || getCanonicalMatchReportCollection(match) || '');
-        return collectionName === matchCollectionFromUrl;
+        if (matchCollectionFromUrl && collectionName !== matchCollectionFromUrl) return false;
+        return isMatchReportForManager(match, user.uid, localLeagueContext, collectionName);
       });
+      const localCollectionName = localCandidate
+        ? String(localCandidate.reportCollection || getCanonicalMatchReportCollection(localCandidate) || '')
+        : '';
       const localMatch = localCandidate && profile &&
         isMatchWithinClubLifetime(localCandidate, profile.createdAt)
-        ? { ...localCandidate, reportCollection: localCandidate.reportCollection || matchCollectionFromUrl || getCanonicalMatchReportCollection(localCandidate) }
+        ? { ...localCandidate, reportCollection: localCandidate.reportCollection || matchCollectionFromUrl || localCollectionName }
         : null;
 
       try {
@@ -124,12 +133,11 @@ function MatchContent() {
         const idToken = await user.getIdToken();
         const response = await getMatchReportAction(idToken, matchIdFromUrl, matchCollectionFromUrl);
         if (cancelled) return;
-        const lookupError = String(response.error || '');
-        const failClosed = ['MATCH_ACCESS_DENIED', 'MATCH_COLLECTION_REQUIRED', 'INVALID_MATCH_COLLECTION'].includes(lookupError);
+        const failClosed = shouldRejectLocalMatchReportFallback(response.error);
         setMatchData(response.success ? { ...response.match, reportCollection: response.collection } : failClosed ? null : localMatch || null);
       } catch (error) {
-        console.error('[MATCH] Firestore lookup failed; trying local history:', error);
-        if (!cancelled) setMatchData(localMatch || null);
+        console.error('[MATCH] Firestore lookup failed; checking whether local history is safe:', error);
+        if (!cancelled) setMatchData(shouldRejectLocalMatchReportFallback(error) ? null : localMatch || null);
       } finally {
         if (!cancelled) setIsDataLoading(false);
       }
