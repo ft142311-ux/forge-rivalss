@@ -113,3 +113,48 @@ Protected scheduled routes require the shared `CRON_SECRET`, stored in Firebase 
 - Production build
 
 CI validation is not a deployment. The working branch and draft pull request must remain unmerged until explicitly approved.
+
+
+## Oracle Cloud Always Free: isolated Beta hosting
+
+The Oracle deployment target runs the Next.js application and its autonomous scheduler on an Ubuntu VM. It uses the existing isolated Firebase project `forge-rivals-beta` for Auth and Firestore. It does **not** use Production and does not expose Firebase Emulator ports publicly. The local `demo-forge-rivals` emulator remains a development/test environment.
+
+### OCI resource profile
+
+Prefer an Always Free eligible Ampere A1 VM with 2 OCPUs and 12 GB RAM (ARM64), subject to capacity in the tenancy home region. Oracle's current Always Free allowance is 2 OCPUs / 12 GB RAM total for A1, and 200 GB combined boot/block volume. Oracle may reclaim an Always Free compute instance considered idle under its published 7-day CPU, network and (for A1) memory thresholds. Free capacity is not guaranteed in every region or at every time. See Oracle's [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+
+### Deployment files
+
+- `Dockerfile`: multi-stage Node 22 image, Next standalone runtime, ARM64-compatible base.
+- `docker-compose.oracle.yml`: app, private scheduler and Caddy HTTPS reverse proxy.
+- `Caddyfile`: automatic HTTPS for the configured domain.
+- `scripts/oracle-bootstrap.sh`: installs Docker on Ubuntu and opens only SSH/HTTP/HTTPS in UFW.
+- `scripts/oracle-deploy.sh`: deploy guard; refuses any branch except `feature/beta-fresh-season-one` and any Firebase project except `forge-rivals-beta`.
+- `scripts/oracle-cron.mjs`: lifecycle and market sweep every 5 minutes; daily settlement at 00:00 Europe/Moscow.
+
+### One-time Oracle setup
+
+1. Create an OCI account and select a home region. Create an Always Free eligible Ubuntu ARM64 Ampere A1 VM, ideally 2 OCPUs / 12 GB RAM, with a public IPv4 address. Do not create paid resources or upgrade the account just to bypass Always Free capacity limits.
+2. Configure the VM's OCI Network Security List / NSG to allow inbound TCP 22 from your trusted IP, and TCP 80/443 from the internet. Do not open ports 3000, 4000, 5001, 8080 or 9099.
+3. Create an A record for your domain pointing to the VM public IPv4 address.
+4. SSH into the VM, clone this private repository and switch to `feature/beta-fresh-season-one`.
+5. Run `sudo bash scripts/oracle-bootstrap.sh`.
+6. Copy `.env.oracle.example` to `.env.oracle`. Fill in the Firebase Web App settings from **forge-rivals-beta only**, set `DOMAIN`, and generate a unique `CRON_SECRET` of at least 32 random characters.
+7. Create `.secrets/firebase-admin.json` using a service-account JSON created in the **forge-rivals-beta** Firebase project. Never use a Production service account. Restrict file permissions: `chmod 600 .env.oracle .secrets/firebase-admin.json`.
+8. Verify the service account's `project_id` is exactly `forge-rivals-beta`, then run `bash scripts/oracle-deploy.sh`.
+9. Verify the domain over HTTPS and inspect logs with `docker compose --env-file .env.oracle -f docker-compose.oracle.yml logs -f app scheduler caddy`.
+
+### Isolation and data safety
+
+- Hosted browser and Admin SDK are configured for `forge-rivals-beta`; server Admin initialization now rejects other hosted project IDs.
+- Admin credentials are mounted as a Docker secret from `.secrets/firebase-admin.json`; neither secret nor `.env.oracle` is committed or copied into the image.
+- The app, scheduler and Caddy communicate over a private Docker network. Only ports 80/443 are published by Compose.
+- The scheduler uses the existing authenticated cron routes and a dedicated `CRON_SECRET`.
+- No Firebase deploy, emulator reset, world seed, season reset, Production connection or migration is performed by these scripts.
+- The canonical local `CLEAN_S1_V1` emulator backup is not imported or modified by this Oracle deployment.
+- Firebase Beta is a separate hosted project, not an emulator. Before enabling player registrations, verify its Season 1 world and Pyramid Cup readiness with the existing read-only diagnostics. Do not run any world reset or bootstrap automatically.
+- Configure and test a separate Firestore export/backup policy for the Beta project before real player data is entered. Docker volume backups alone do not back up Firestore.
+
+### Limits
+
+Always Free is not an unlimited production SLA. OCI A1 capacity can be unavailable in the home region; idle instances may be reclaimed; CPU, RAM, disk and network are capped. Build and runtime performance must be load-tested before inviting players. Domain registration and some optional OCI services may cost money.
