@@ -47,7 +47,7 @@ if ($missing.Count -gt 0) {
 
 Write-Host "Node: $(& node --version)" -ForegroundColor Green
 Write-Host "npm:  $(& npm --version)" -ForegroundColor Green
-Write-Host "Java: $(& java -version 2>&1 | Select-Object -First 1)" -ForegroundColor Green
+Write-Host "Java: installed (Firebase Emulator will verify runtime availability)" -ForegroundColor Green
 
 if (-not (Test-Path (Join-Path $root '.env.local'))) {
   Copy-Item (Join-Path $root '.env.example') (Join-Path $root '.env.local')
