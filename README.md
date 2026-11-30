@@ -25,14 +25,40 @@ The existing canonical-world backup/export is retained as the recovery point. Do
 5. Registration must claim an existing canonical league slot; it must not generate tables, slots, or fixtures.
 6. Season transitions must use the guarded prepare → publish → activate lifecycle. Do not bypass the canonical archive, rollover-plan, or cleanup fences.
 
-## Emulator endpoints
+## LAN development: play from a phone on the same Wi-Fi
 
-| Service | Local endpoint |
-|---|---|
-| Authentication | `127.0.0.1:9099` |
-| Firestore | `127.0.0.1:8080` |
-| Functions | `127.0.0.1:5001` |
-| Emulator UI | `http://127.0.0.1:4000` |
+The local development server and Firebase Emulator Suite can be reached from a phone on the same trusted home/private Wi-Fi network. This mode uses only the disposable local project `demo-forge-rivals`; it does not connect to Beta or Production Firebase.
+
+### Start on Windows
+
+1. Use Node.js 22 and install dependencies once: `npm ci`.
+2. Ensure the local `.env.local` contains the emulator settings from `.env.example`. Do not add any production or Beta service-account key.
+3. In terminal 1, start the emulators: `npm run emulators:lan`.
+4. In terminal 2, start Next.js for LAN access: `npm run dev:lan`.
+5. Run `ipconfig` and find the computer's IPv4 address under the Wi-Fi adapter (for example, `192.168.1.25`).
+6. Connect the phone to the same Wi-Fi and open `http://<COMPUTER-IP>:9002`.
+
+The browser automatically uses the hostname in the page URL to connect to Auth Emulator on port 9099 and Firestore Emulator on port 8080. Server-side Firebase Admin continues to use loopback endpoints on the computer.
+
+### Windows Firewall
+
+If Windows Firewall prompts, allow Node.js/Firebase Emulator traffic on **Private networks only**. If no prompt appears, an administrator can add private-profile inbound TCP rules for ports 9002, 8080, 9099, 5001 and 4000. Do not expose these ports on Public networks or forward them from the router to the internet.
+
+Both devices must be on the same LAN. Guest Wi-Fi client isolation can prevent the phone from reaching the computer. Temporarily disable a phone VPN if it routes local traffic away from Wi-Fi.
+
+### Local endpoints
+
+| Service | Computer loopback | Phone uses computer IP |
+|---|---|---|
+| Next.js game | `http://127.0.0.1:9002` | `http://<COMPUTER-IP>:9002` |
+| Authentication | `127.0.0.1:9099` | `<COMPUTER-IP>:9099` |
+| Firestore | `127.0.0.1:8080` | `<COMPUTER-IP>:8080` |
+| Functions | `127.0.0.1:5001` | `<COMPUTER-IP>:5001` |
+| Emulator UI | `http://127.0.0.1:4000` | `http://<COMPUTER-IP>:4000` |
+
+The emulator listeners bind to `0.0.0.0` so LAN devices can reach them. Do not run this setup on an untrusted network. Keep the emulator project ID fixed at `demo-forge-rivals`.
+
+**Data safety:** these commands do not reset, reseed, import, or export the canonical world. Keep the existing emulator backup untouched. Do not use `firebase emulators:exec` reset scripts against the canonical world.
 
 ## Scheduled server tasks
 
