@@ -315,18 +315,22 @@ test('league report queue and unread badge retain unviewed reports across season
   const queue = action.slice(queueStart, badgeStart);
   const badge = action.slice(badgeStart);
 
-  assert.match(queue, /const participantFields = \['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId'\]/);
+  const queryHelper = readFileSync(new URL('../src/app/lib/match-report-query.ts', import.meta.url), 'utf8');
+
+  assert.match(queue, /MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS/);
+  assert.match(queue, /createMatchReportParticipantFilter\(uid, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS\)/);
   assert.match(queue, /where\('season', '==', season\)/);
   assert.match(queue, /where\('leagueId', '==', leagueId\)/);
-  assert.match(queue, /participantFields\.map\(field =>\s*db\.collection\(MATCH_COLLECTIONS\.league\)\.where\(field, '==', uid\)\.get\(\)/);
   assert.match(queue, /isMatchReportParticipant\(raw, uid\)/);
   assert.match(queue, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
 
   assert.match(badge, /where\('season', '==', season\)/);
   assert.match(badge, /where\('leagueId', '==', league\.leagueId\)/);
+  assert.match(badge, /MATCH_REPORT_PARTICIPANT_QUERY_GROUPS\.map/);
+  assert.match(badge, /createMatchReportParticipantFilter\(uid, fields\)/);
   assert.match(badge, /countUnreadMatchReportRecords\(/);
-  assert.match(badge, /{ collectionName: MATCH_COLLECTIONS\.league, field: 'hostId' }/);
-  assert.match(badge, /{ collectionName: MATCH_COLLECTIONS\.league, field: 'challengerId' }/);
+  assert.doesNotMatch(badge, /querySpecs/);
+  assert.match(queryHelper, /'homeId'[\s\S]*'awayId'[\s\S]*'homeUid'[\s\S]*'awayUid'[\s\S]*'hostId'[\s\S]*'challengerId'/);
 });
 
 test('league report queue does not discard completed legacy results solely because resolvedAt is absent', () => {
