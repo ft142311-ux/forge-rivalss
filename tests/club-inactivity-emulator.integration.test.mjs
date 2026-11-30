@@ -812,9 +812,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
     worldReady: true,
     preparedSeasonNumber: season + 1,
     preparedWorldReady: true,
-    pyramidCupRequired: true,
-    pyramidCupReady: true,
-    pyramidCupReadySeasonNumber: season + 1,
+    preparedPublished: true,
   });
   await playerRef.set({
     id: uid, clubName: 'Processing Fixture Club', selectedLeagueId: 'ALPHA',
@@ -876,7 +874,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
   const preparedCupDeferred = await retireInactiveClub({
     db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
   });
-  assert.equal(preparedCupDeferred.action, 'DEFERRED_CUP_ACTIVE');
+  assert.equal(preparedCupDeferred.action, 'DEFERRED_CUP_ACTIVE', JSON.stringify(preparedCupDeferred));
   assert.equal(disabled, false, 'Auth access must be restored while the prepared next-season Cup protects the participant');
   assert.equal((await playerRef.get()).exists, true);
   assert.equal((await slotRef.get()).get('occupantId'), uid);

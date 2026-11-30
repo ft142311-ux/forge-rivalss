@@ -572,13 +572,16 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
       preparedCupId = `cup_s${preparedSeason}_l${LEAGUE_ID}`;
       const preparedCupSnap = await transaction.get(db.collection('cup_pyramid_v1').doc(preparedCupId));
       preparedCup = preparedCupSnap.exists ? preparedCupSnap.data() || null : null;
-      const preparedCupMarkedReady = currentConfig.pyramidCupRequired === true &&
-        currentConfig.pyramidCupReady === true &&
-        Number(currentConfig.pyramidCupReadySeasonNumber) === preparedSeason;
-      if (preparedCupMarkedReady && !preparedCupSnap.exists) preparedCupStateUnknown = true;
-    } else if (currentConfig.preparedWorldReady === true) {
-      // A prepared world without a valid next-season identity cannot be
-      // reconciled safely with the inactivity operation.
+      const preparedCupMarkedReady = currentConfig.preparedPublished === true &&
+        currentConfig.preparedWorldReady === true &&
+        Number(currentConfig.preparedSeasonNumber) === preparedSeason;
+      if (currentConfig.preparedPublished === true &&
+          (currentConfig.preparedWorldReady !== true || !preparedCupSnap.exists)) {
+        preparedCupStateUnknown = true;
+      }
+    } else if (currentConfig.preparedWorldReady === true || currentConfig.preparedPublished === true) {
+      // A published/prepared world without a valid next-season identity cannot
+      // be reconciled safely with the inactivity operation.
       preparedCupStateUnknown = true;
     }
 
