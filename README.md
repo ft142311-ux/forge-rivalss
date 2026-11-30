@@ -25,6 +25,35 @@ The existing canonical-world backup/export is retained as the recovery point. Do
 5. Registration must claim an existing canonical league slot; it must not generate tables, slots, or fixtures.
 6. Season transitions must use the guarded prepare → publish → activate lifecycle. Do not bypass the canonical archive, rollover-plan, or cleanup fences.
 
+## GitHub Codespaces: cloud development (recommended)
+
+The primary development environment is GitHub Codespaces. The repository includes a Dev Container that installs Node.js 22 and Java 21, installs root and Firebase Functions dependencies, then starts the game and the isolated Firebase Emulator Suite.
+
+### Start a Codespace
+
+1. Open the repository on GitHub and switch to `feature/beta-fresh-season-one`.
+2. Select **Code → Codespaces → Create codespace on feature/beta-fresh-season-one**.
+3. Wait for the Dev Container setup to finish. The game is served on port 9002; Codespaces forwards it as a private, authenticated URL. Open the forwarded **Forge-Rivals Beta** port to play from your phone or computer.
+4. Open port 4000 for the Firebase Emulator UI.
+
+### Emulator data persistence and canonical Season 1
+
+The Codespace stores emulator state under `.firebase-codespaces-data/` in its persistent workspace. The directory is git-ignored and is never committed. On a subsequent start, the launcher imports it only when a valid `firebase-export-metadata.json` exists, and exports emulator state on exit.
+
+**Important:** the canonical `CLEAN_S1_V1` backup is not present in the Git repository. A newly created Codespace therefore starts an EMPTY isolated emulator until the approved canonical export is restored into `.firebase-codespaces-data/`. Do not run any reset, bootstrap, seed, or season-generation script before that restore. The launcher never connects to the Beta hosted Firebase project or Production.
+
+For a clean first setup, create the Codespace and then restore the already-approved `CLEAN_S1_V1` Firebase Emulator export into `.firebase-codespaces-data/` before starting gameplay. Keep that export outside Git and retain a separate backup copy.
+
+### Services and access
+
+- Game: forwarded port 9002 (private)
+- Firebase Emulator UI: forwarded port 4000 (private)
+- Auth Emulator: 9099
+- Firestore Emulator: 8080
+- Functions Emulator: 5001
+
+The app and server-side Firebase clients are pinned to the disposable project ID `demo-forge-rivals`. No hosted Firebase credentials are required. Codespaces may stop when idle; the workspace and ignored emulator-data directory persist across normal stop/start. Rebuilds and deletion of a Codespace should be treated as data-risk events: export and retain a separate backup first.
+
 ## LAN development: play from a phone on the same Wi-Fi
 
 The local development server and Firebase Emulator Suite can be reached from a phone on the same trusted home/private Wi-Fi network. This mode uses only the disposable local project `demo-forge-rivals`; it does not connect to Beta or Production Firebase.
