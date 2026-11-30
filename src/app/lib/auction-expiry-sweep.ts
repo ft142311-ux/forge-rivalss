@@ -10,6 +10,45 @@ import {
   isYouthMarketLockValidForLot,
 } from './youth-academy-rules';
 
+function safeRecoveryEscrowAmount(value: unknown): number | null {
+  try {
+    const amount = resolveRecordedAuctionEscrowAmount(value);
+    return amount > 0 ? amount : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildAuctionRecoveryPatch(
+  lot: any,
+  reason: string,
+  escrowAmount: number | null,
+  currency: string | null,
+  observedBidder: any = null,
+) {
+  const bidderId = resolveAuctionBidderId(lot);
+  return {
+    status: 'recovery_required',
+    recoveryVersion: 1,
+    recoveryReason: reason,
+    recoveryEscrowAmount: escrowAmount,
+    recoveryCurrency: currency,
+    recoveryEscrowCurrency: lot.escrowCurrency ?? null,
+    recoveryObservedCurrency: lot.currency ?? null,
+    recoveryObservedPrice: lot.currentBid ?? lot.startingPrice ?? lot.price ?? null,
+    recoveryBidderId: bidderId || null,
+    recoveryExpectedBidderGenerationMs: resolveClubGeneration(lot.highestBidderClubCreatedAtMs),
+    recoveryObservedBidderGenerationMs: observedBidder
+      ? resolveClubGeneration(observedBidder.createdAt)
+      : null,
+    recoverySellerId: normalizeAuctionUserId(lot.sellerId) || null,
+    recoverySellerGenerationMs: resolveClubGeneration(lot.sellerClubCreatedAtMs),
+    recoveryPlayerId: String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim() || null,
+    recoveryDetectedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
 /**
  * Finalizes expired transfer-market listings from the server only.
  *
@@ -40,11 +79,9 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
 
         const sellerId = normalizeAuctionUserId(lot.sellerId);
         const bidderId = resolveAuctionBidderId(lot);
-        const price = resolveAuctionPrice(lot.currentBid, lot.startingPrice, lot.price);
         const playerId = String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim();
 
         const isSystemSeller = isSystemAuctionSeller(sellerId, lot.isSystem);
-        const currency = resolveAuctionCurrency(lot.currency);
         const sellerRef = isSystemSeller || !sellerId ? null : db.collection('players_v14').doc(sellerId);
         const buyerRef = bidderId ? db.collection('players_v14').doc(bidderId) : null;
         const sellerSnap = sellerRef ? await tx.get(sellerRef) : null;
@@ -98,53 +135,76 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           sellerPlayerLockIdMatchesLot &&
           (sellerGenerationMatches || (!sellerHasCrossRosterDuplicate && sellerLockUntilMs === expiryMs))
         );
+        const quarantine = (reason: string, escrowAmount: number | null, recoveryCurrency: string | null) => {
+          if (canUnlockSellerPlayer) {
+            sellerPlayers[sellerIndex] = {
+              ...sellerPlayers[sellerIndex],
+              onTransferUntil: null,
+              transferMarketId: null,
+            };
+            tx.update(sellerRef!, {
+              [playerArrayKey]: sellerPlayers,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+          tx.update(lotRef, buildAuctionRecoveryPatch(
+            lot,
+            reason,
+            escrowAmount,
+            recoveryCurrency,
+            buyerSnap?.exists ? buyer : null,
+          ));
+          return 'RECOVERY_REQUIRED';
+        };
+
         const systemPlayer: any = isSystemSeller && lot.heroData?.id === playerId ? lot.heroData : null;
-        const recordedEscrowAmount = resolveRecordedAuctionEscrowAmount(lot.escrowedAmount);
+        let currency: ReturnType<typeof resolveAuctionCurrency>;
+        try {
+          currency = resolveAuctionCurrency(lot.currency);
+        } catch {
+          return quarantine(
+            'UNSUPPORTED_AUCTION_CURRENCY',
+            safeRecoveryEscrowAmount(lot.escrowedAmount),
+            null,
+          );
+        }
+
+        let price: number;
+        try {
+          price = resolveAuctionPrice(lot.currentBid, lot.startingPrice, lot.price);
+        } catch {
+          return quarantine(
+            'AUCTION_PRICE_INVALID',
+            safeRecoveryEscrowAmount(lot.escrowedAmount),
+            currency,
+          );
+        }
+
+        let recordedEscrowAmount: number;
+        try {
+          recordedEscrowAmount = resolveRecordedAuctionEscrowAmount(lot.escrowedAmount);
+        } catch {
+          return quarantine('AUCTION_ESCROW_AMOUNT_INVALID', null, currency);
+        }
 
         if (recordedEscrowAmount > 0) {
-          if (lot.escrowCurrency !== currency) throw new Error('AUCTION_ESCROW_CURRENCY_MISMATCH');
+          if (lot.escrowCurrency !== currency) {
+            return quarantine('AUCTION_ESCROW_CURRENCY_MISMATCH', recordedEscrowAmount, currency);
+          }
           if (!Number.isSafeInteger(price) || price <= 0 || recordedEscrowAmount !== price) {
-            throw new Error('AUCTION_ESCROW_AMOUNT_MISMATCH');
+            return quarantine('AUCTION_ESCROW_AMOUNT_MISMATCH', recordedEscrowAmount, currency);
           }
 
           // A recorded escrow must never be credited to a newly-created club
           // that happens to reuse the bidder UID. Missing bidder profiles are
           // also quarantined because there is no safe refund destination.
           if (!bidderId || !buyerSnap?.exists || !buyerGenerationMatches) {
-            if (canUnlockSellerPlayer) {
-              sellerPlayers[sellerIndex] = {
-                ...sellerPlayers[sellerIndex],
-                onTransferUntil: null,
-                transferMarketId: null,
-              };
-              tx.update(sellerRef!, {
-                [playerArrayKey]: sellerPlayers,
-                updatedAt: FieldValue.serverTimestamp(),
-              });
-            }
             const recoveryReason = !bidderId
               ? 'BIDDER_ID_MISSING'
               : !buyerSnap?.exists
                 ? 'BIDDER_PROFILE_MISSING'
                 : 'BIDDER_CLUB_GENERATION_CHANGED';
-            tx.update(lotRef, {
-              status: 'recovery_required',
-              recoveryVersion: 1,
-              recoveryReason,
-              recoveryEscrowAmount: recordedEscrowAmount,
-              recoveryCurrency: currency,
-              recoveryBidderId: bidderId || null,
-              recoveryExpectedBidderGenerationMs: resolveClubGeneration(lot.highestBidderClubCreatedAtMs),
-              recoveryObservedBidderGenerationMs: buyerSnap?.exists
-                ? resolveClubGeneration(buyer.createdAt)
-                : null,
-              recoverySellerId: sellerId || null,
-              recoverySellerGenerationMs: resolveClubGeneration(lot.sellerClubCreatedAtMs),
-              recoveryPlayerId: playerId || null,
-              recoveryDetectedAt: FieldValue.serverTimestamp(),
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-            return 'RECOVERY_REQUIRED';
+            return quarantine(recoveryReason, recordedEscrowAmount, currency);
           }
         }
 
