@@ -5,24 +5,24 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "false"
-        NEXT_PUBLIC_FIREBASE_API_KEY: \${NEXT_PUBLIC_FIREBASE_API_KEY:?Set Beta Firebase web config}
-        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: \${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:?Set Beta Firebase web config}
-        NEXT_PUBLIC_FIREBASE_PROJECT_ID: \${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-forge-rivals-beta}
-        NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: \${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
-        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: \${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:?Set Beta Firebase web config}
-        NEXT_PUBLIC_FIREBASE_APP_ID: \${NEXT_PUBLIC_FIREBASE_APP_ID:?Set Beta Firebase web config}
-        NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: \${NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID:-}
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:?Set Beta Firebase web config}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:?Set Beta Firebase web config}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-forge-rivals-beta}
+        NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:?Set Beta Firebase web config}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:?Set Beta Firebase web config}
+        NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: ${NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID:-}
     environment:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: 0.0.0.0
       NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "false"
-      NEXT_PUBLIC_FIREBASE_PROJECT_ID: \${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-forge-rivals-beta}
-      GCLOUD_PROJECT: \${GCLOUD_PROJECT:-forge-rivals-beta}
-      GCP_PROJECT: \${GCLOUD_PROJECT:-forge-rivals-beta}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-forge-rivals-beta}
+      GCLOUD_PROJECT: ${GCLOUD_PROJECT:-forge-rivals-beta}
+      GCP_PROJECT: ${GCLOUD_PROJECT:-forge-rivals-beta}
       FIREBASE_ADMIN_SDK_PATH: /run/secrets/firebase-admin.json
       FIREBASE_ADMIN_USE_ADC: "false"
-      CRON_SECRET: \${CRON_SECRET:?Set a long random CRON_SECRET}
+      CRON_SECRET: ${CRON_SECRET:?Set a long random CRON_SECRET}
       NODE_OPTIONS: --max-old-space-size=768
     secrets: [firebase-admin]
     restart: unless-stopped
@@ -41,7 +41,7 @@ services:
       - ./scripts/oracle-cron.mjs:/opt/forge/oracle-cron.mjs:ro
     environment:
       APP_BASE_URL: http://app:3000
-      CRON_SECRET: \${CRON_SECRET:?Set a long random CRON_SECRET}
+      CRON_SECRET: ${CRON_SECRET:?Set a long random CRON_SECRET}
       TZ: Europe/Moscow
     command: ["node", "/opt/forge/oracle-cron.mjs"]
     depends_on:
@@ -53,7 +53,7 @@ services:
   caddy:
     image: caddy:2-alpine
     environment:
-      DOMAIN: \${DOMAIN:?Set your public domain name}
+      DOMAIN: ${DOMAIN:?Set your public domain name}
     ports:
       - "80:80"
       - "443:443"
