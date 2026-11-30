@@ -125,3 +125,8 @@ node_modules.install-broken-*/
 # GitHub Codespaces persistent emulator state and logs
 /.firebase-codespaces-data/
 /.codespaces-logs/
+
+# Oracle Beta deployment credentials and runtime state
+.env.oracle
+.secrets/*
+!.secrets/.gitkeep
