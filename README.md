@@ -29,10 +29,15 @@ The existing canonical-world backup/export is retained as the recovery point. Do
 
 The local development server and Firebase Emulator Suite can be reached from a phone on the same trusted home/private Wi-Fi network. This mode uses only the disposable local project `demo-forge-rivals`; it does not connect to Beta or Production Firebase.
 
-### Start on Windows
+### Install the local development environment on Windows
 
-1. Use Node.js 22 and install dependencies once: `npm ci`.
-2. From the project root, run `powershell -ExecutionPolicy Bypass -File .\\scripts\\start-local-lan.ps1`.
+1. Open PowerShell in the cloned repository folder.
+2. Run `npm run setup:local`. The setup script checks Node.js 22 LTS, npm and Java 21 (Firebase Emulator requirement); when `winget` is available it installs missing prerequisites, then installs root and Functions dependencies using the committed lockfiles. If Node/Java was just installed, reopen PowerShell and rerun the command so PATH refreshes.
+3. The script creates `.env.local` from `.env.example` only if it does not already exist; it never overwrites existing local settings or adds cloud credentials.
+
+### Start the game on Windows LAN
+
+1. From the project root, run `npm run local:lan`.
 3. The launcher opens separate emulator and Next.js terminal windows, pins server-side Firebase access to the local `demo-forge-rivals` emulator project, and prints available computer IPv4 addresses.
 4. Connect the phone to the same Wi-Fi and open the printed `http://<COMPUTER-IP>:9002` address.
 
