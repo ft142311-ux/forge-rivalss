@@ -19,7 +19,8 @@
     "test:cup:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test \"node --conditions=react-server --import tsx --test tests/cup-preparation-emulator.integration.test.mjs\"",
     "test:season:lifecycle:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-season-lifecycle-test \"node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs\"",
     "setup:local": "powershell -ExecutionPolicy Bypass -File .\\\\scripts\\\\setup-local-dev.ps1",
-    "local:lan": "powershell -ExecutionPolicy Bypass -File .\\\\scripts\\\\start-local-lan.ps1"
+    "local:lan": "powershell -ExecutionPolicy Bypass -File .\\\\scripts\\\\start-local-lan.ps1",
+    "dev:codespace": "next dev --turbopack -H 0.0.0.0 -p 9002"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "^1.28.0",
