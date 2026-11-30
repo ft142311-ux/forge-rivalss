@@ -86,7 +86,11 @@ test('Cup progression rejects foreign winners and requires the final result befo
   assert.match(cycle, /isValidPyramidCupWinner\(match, homeId, awayId\)/);
   assert.match(cycle, /throw new Error\('CUP_MATCH_WINNER_INVALID'\)/);
   assert.match(cycle, /throw new Error\('CUP_FINAL_RESULT_INVALID'\)/);
-  assert.ok(cycle.indexOf('CUP_FINAL_RESULT_INVALID') < cycle.indexOf("payCupPrize(db, season, winnerTeam, 'champion')"));
+  const finalResultCommit = cycle.indexOf('const finalRoundCommitted = await commitCupRoundState(db, cup.ref, round, pairings)');
+  const championSettlement = cycle.indexOf("payCupPrize(db, season, winnerTeam, 'champion', expectedFinal)");
+  assert.ok(finalResultCommit >= 0, 'the final pairing must be committed through the fenced round writer');
+  assert.ok(championSettlement > finalResultCommit, 'prizes must follow the persisted final result');
+  assert.ok(cycle.includes('if (!finalRoundCommitted)'), 'a stale final-round commit must stop settlement');
   assert.match(cycle, /expectedCompetition: 'pyramid-cup'/);
   assert.match(source, /if \(!id \|\| !name \|\| typeof value\.isBot !== 'boolean'/);
 });
