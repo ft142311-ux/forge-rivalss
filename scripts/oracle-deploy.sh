@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 EXPECTED_BRANCH="feature/beta-fresh-season-one"
 CURRENT_BRANCH="$(git branch --show-current)"
@@ -23,15 +23,15 @@ fi
 set -a
 source .env.oracle
 set +a
-if [[ "\${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}" != "forge-rivals-beta" || "\${GCLOUD_PROJECT:-}" != "forge-rivals-beta" ]]; then
+if [[ "${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}" != "forge-rivals-beta" || "${GCLOUD_PROJECT:-}" != "forge-rivals-beta" ]]; then
   echo "Refusing deployment: only the isolated forge-rivals-beta Firebase project is permitted." >&2
   exit 1
 fi
-if [[ -z "\${DOMAIN:-}" || "$DOMAIN" == "game.example.com" ]]; then
+if [[ -z "${DOMAIN:-}" || "$DOMAIN" == "game.example.com" ]]; then
   echo "Set DOMAIN to a real DNS name pointing to this VM." >&2
   exit 1
 fi
-if [[ -z "\${CRON_SECRET:-}" || \${#CRON_SECRET} -lt 32 || "$CRON_SECRET" == "replace-with-a-long-random-secret" ]]; then
+if [[ -z "${CRON_SECRET:-}" || ${#CRON_SECRET} -lt 32 || "$CRON_SECRET" == "replace-with-a-long-random-secret" ]]; then
   echo "Set a unique CRON_SECRET with at least 32 characters." >&2
   exit 1
 fi
