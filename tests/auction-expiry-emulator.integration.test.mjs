@@ -578,7 +578,7 @@ test('Firestore Emulator refunds recorded escrow when the seller no longer owns 
   assert.equal(ledger.docs[0].get('balanceAfter'), 1000);
 });
 
-test('Firestore Emulator leaves lots untouched when recorded escrow or price is malformed', {
+test('Firestore Emulator quarantines malformed auction price, currency and escrow without moving money', {
   skip: !emulatorHost,
 }, async t => {
   const { db } = await withIsolatedFirestore(t);
@@ -587,23 +587,49 @@ test('Firestore Emulator leaves lots untouched when recorded escrow or price is 
     ownedPlayers: [{ id: 'hero-1', name: 'Test Hero' }],
   });
   await db.collection('players_v14').doc('buyer-1').set({ credits: 700, ownedPlayers: [] });
-  await db.collection('market_v7').doc('lot-corrupt-escrow').set(expiredLot({
-    escrowedAmount: 'corrupt',
-  }));
-  await db.collection('market_v7').doc('lot-corrupt-price').set(expiredLot({
-    currentBid: 'corrupt',
+  const corruptEscrowRef = db.collection('market_v7').doc('lot-corrupt-escrow');
+  const corruptPriceRef = db.collection('market_v7').doc('lot-corrupt-price');
+  const unsupportedCurrencyRef = db.collection('market_v7').doc('lot-unsupported-currency');
+  await corruptEscrowRef.set(expiredLot({ escrowedAmount: 'corrupt' }));
+  await corruptPriceRef.set(expiredLot({ currentBid: 'corrupt' }));
+  await unsupportedCurrencyRef.set(expiredLot({
+    currency: 'tokens',
+    escrowCurrency: 'tokens',
   }));
 
   const result = await runTransferMarketExpirySweepWithDb(db);
   assert.equal(result.success, false);
-  assert.ok(result.errors.some(error => /AUCTION_ESCROW_AMOUNT_INVALID/.test(error.error)));
-  assert.ok(result.errors.some(error => /AUCTION_PRICE_INVALID/.test(error.error)));
-  assert.equal((await db.collection('market_v7').doc('lot-corrupt-escrow').get()).exists, true);
-  assert.equal((await db.collection('market_v7').doc('lot-corrupt-price').get()).exists, true);
+  assert.equal(result.recoveryRequired, 3);
+  assert.equal(result.errors.length, 3);
+  assert.ok(result.errors.every(error => error.error === 'MARKET_ESCROW_RECOVERY_REQUIRED'));
+
+  const corruptEscrow = await corruptEscrowRef.get();
+  const corruptPrice = await corruptPriceRef.get();
+  const unsupportedCurrency = await unsupportedCurrencyRef.get();
+  assert.equal(corruptEscrow.get('status'), 'recovery_required');
+  assert.equal(corruptEscrow.get('recoveryReason'), 'AUCTION_ESCROW_AMOUNT_INVALID');
+  assert.equal(corruptEscrow.get('recoveryEscrowAmount'), null);
+  assert.equal(corruptEscrow.get('escrowedAmount'), 'corrupt', 'the original malformed value is preserved');
+  assert.equal(corruptPrice.get('status'), 'recovery_required');
+  assert.equal(corruptPrice.get('recoveryReason'), 'AUCTION_PRICE_INVALID');
+  assert.equal(corruptPrice.get('recoveryEscrowAmount'), 1000);
+  assert.equal(corruptPrice.get('recoveryCurrency'), 'credits');
+  assert.equal(unsupportedCurrency.get('status'), 'recovery_required');
+  assert.equal(unsupportedCurrency.get('recoveryReason'), 'UNSUPPORTED_AUCTION_CURRENCY');
+  assert.equal(unsupportedCurrency.get('recoveryCurrency'), null);
+
   assert.equal((await db.collection('players_v14').doc('buyer-1').get()).get('credits'), 700);
   assert.equal((await db.collection('players_v14').doc('seller-1').get()).get('credits'), 200);
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
   assert.equal((await db.collection('transfer_history').get()).size, 0);
+
+  const retry = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(retry.success, true, 'quarantined malformed lots are not retried as active auctions');
+  assert.equal(retry.recoveryRequired, 0);
+  assert.deepEqual(retry.errors, []);
+  assert.equal((await corruptEscrowRef.get()).get('status'), 'recovery_required');
+  assert.equal((await corruptPriceRef.get()).get('status'), 'recovery_required');
+  assert.equal((await unsupportedCurrencyRef.get()).get('status'), 'recovery_required');
 });
 
 
