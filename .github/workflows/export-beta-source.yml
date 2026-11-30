@@ -1,0 +1,84 @@
+name: Export Forge-Rivals Beta source ZIP
+
+on:
+  push:
+    branches:
+      - feature/beta-fresh-season-one
+    paths:
+      - .github/workflows/export-beta-source.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Beta branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/beta-fresh-season-one
+          fetch-depth: 1
+
+      - name: Build clean source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - <<'PY'
+          import os, zipfile, subprocess
+          from pathlib import PurePosixPath
+
+          root = os.getcwd()
+          files = subprocess.check_output(
+              ["git", "ls-files", "-z"], cwd=root
+          ).decode().split("\\0")
+          excluded_dirs = {
+              ".git", "node_modules", ".next", "out", "dist",
+              ".secrets", "firebase-emulator-data", "emulator-data",
+              "firestore-export", "database-export"
+          }
+          excluded_names = {
+              ".env", ".env.local", ".env.production", ".env.oracle",
+              "firebase-admin.json", "service-account.json"
+          }
+          excluded_suffixes = {".pem", ".key", ".p12", ".pfx"}
+          with zipfile.ZipFile("dist/Forge-Rivals-Beta-source.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              for rel in files:
+                  if not rel:
+                      continue
+                  p = PurePosixPath(rel)
+                  parts = set(p.parts)
+                  if parts & excluded_dirs:
+                      continue
+                  if p.name in excluded_names:
+                      continue
+                  if p.name.startswith(".env.") and p.name != ".env.example":
+                      continue
+                  if p.suffix.lower() in excluded_suffixes:
+                      continue
+                  if p.name.lower().endswith(".json") and (
+                      "service-account" in p.name.lower()
+                      or "firebase-admin" in p.name.lower()
+                      or "private-key" in p.name.lower()
+                  ):
+                      continue
+                  full = os.path.join(root, rel)
+                  if os.path.isfile(full):
+                      z.write(full, rel)
+          print("Created source archive")
+          PY
+          git rev-parse HEAD > dist/COMMIT.txt
+          printf "Forge-Rivals Beta\nBranch: feature/beta-fresh-season-one\nCommit: %s\n\nWindows quick start:\n1. Install Node.js 22 LTS and Git.\n2. Extract this ZIP.\n3. Open PowerShell in the project folder.\n4. Run: npm ci\n5. Configure local Firebase Emulator settings using the project's documented example files.\n6. Run the documented emulator command, then npm run dev.\n\nDo not add Production credentials. Do not reset or seed any existing database without a backup and explicit approval.\n" "$(git rev-parse --short HEAD)" > dist/README-WINDOWS.txt
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Forge-Rivals-Beta-source
+          path: |
+            dist/Forge-Rivals-Beta-source.zip
+            dist/COMMIT.txt
+            dist/README-WINDOWS.txt
+          if-no-files-found: error
+          retention-days: 7
