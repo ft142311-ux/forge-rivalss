@@ -25,7 +25,7 @@ async function tick() {
     }).formatToParts(new Date());
     const value = Object.fromEntries(parts.map(p => [p.type, p.value]));
     const day = value.year + '-' + value.month + '-' + value.day;
-    if (value.hour === '00' && Number(value.minute) < 5 && lastDailyRun !== day) {
+    if (value.hour === '00' && lastDailyRun !== day) {
       await invoke('/api/cron/daily-settlement');
       lastDailyRun = day;
     }
