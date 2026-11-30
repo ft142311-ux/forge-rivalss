@@ -244,7 +244,7 @@ function teamFromPublic(value: any): Team | null {
       !Number.isInteger(group) || group < 1 || group > Math.pow(2, level - 1) ||
       !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
       !Number.isInteger(seed) || seed < 1 || seed > TOTAL_TEAMS ||
-      (hasClubGeneration && (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0))) return null;
+      (hasClubGeneration && (!Number.isSafeInteger(clubCreatedAtMs) || Number(clubCreatedAtMs) <= 0))) return null;
   return { id, name, level, group, rank, isBot: value.isBot, seed, clubCreatedAtMs, matchSnapshot: Array.isArray(value.matchSnapshot?.players) ? value.matchSnapshot : undefined };
 }
 function buildRoundPairings(round: number, input: Team[]): Pairing[] {
