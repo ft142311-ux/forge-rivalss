@@ -6,6 +6,7 @@ import {
   normalizeAuctionBalance,
   resolveAuctionCurrency,
   resolveAuctionEscrow,
+  resolveRecordedAuctionEscrowAmount,
   resolvePreviousAuctionBidEscrow,
   resolveAuctionPrice,
   resolveAuctionMaxBid,
@@ -78,6 +79,17 @@ test('malformed recorded escrow fails closed instead of being treated as an empt
       currency: 'credits', escrowCurrency: 'credits', escrowedAmount,
       price: 500, bidderId: 'buyer-1', buyerExists: true,
     }), /AUCTION_ESCROW_AMOUNT_INVALID/);
+  }
+});
+
+test('recorded auction escrow amount can be validated without a live bidder profile', () => {
+  assert.equal(resolveRecordedAuctionEscrowAmount(500), 500);
+  assert.equal(resolveRecordedAuctionEscrowAmount('500'), 500);
+  assert.equal(resolveRecordedAuctionEscrowAmount(undefined), 0);
+  assert.equal(resolveRecordedAuctionEscrowAmount(null), 0);
+  assert.equal(resolveRecordedAuctionEscrowAmount(''), 0);
+  for (const value of ['corrupt', -1, 1.5, true, '   ', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => resolveRecordedAuctionEscrowAmount(value), /AUCTION_ESCROW_AMOUNT_INVALID/);
   }
 });
 

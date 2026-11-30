@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
-import { isSystemAuctionSeller, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionEscrow, resolveAuctionPrice, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
+import { isSystemAuctionSeller, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionEscrow, resolveAuctionPrice, normalizeAuctionUserId, resolveAuctionBidderId, resolveRecordedAuctionEscrowAmount } from './auction-settlement';
 import { isMarketClubGenerationCurrent, isStandardMarketReservationOwnedByLot, resolveMarketBidExpiryMs } from './market-bid-guards';
+import { resolveClubGeneration } from './club-generation';
 import { readFoundationRoster } from '@/game/foundation/guards';
 import {
   canAcceptYouthAuctionPurchase,
@@ -32,7 +33,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         }
         if (!lotSnap.exists) return 'SKIPPED';
         const lot: any = lotSnap.data() || {};
-        if (lot.status === 'settled' || lot.status === 'expired') return 'SKIPPED';
+        if (lot.status === 'settled' || lot.status === 'expired' || lot.status === 'recovery_required') return 'SKIPPED';
         const expiryMs = resolveMarketBidExpiryMs(lot.expiresAt);
         if (expiryMs === null || expiryMs > nowMs) return 'SKIPPED';
 
@@ -91,6 +92,14 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
             sellerLockUntilMs,
           );
         const sellerPlayerLockMatchesLot = sellerPlayerLockIdMatchesLot && sellerPlayerLockCoversLot;
+        // A recreated seller profile may still contain the exact old lot lock.
+        // Clear only that exact reservation (same lot ID and exact expiry); never
+        // touch a newer listing or a player with an ambiguous cross-roster owner.
+        const canUnlockSellerPlayer = Boolean(
+          sellerRef && sellerSnap?.exists && sellerIndex >= 0 &&
+          sellerPlayerLockMatchesLot && !sellerHasCrossRosterDuplicate &&
+          (sellerGenerationMatches || sellerLockUntilMs === expiryMs)
+        );
         const systemPlayer: any = isSystemSeller && lot.heroData?.id === playerId ? lot.heroData : null;
         const buyerPlayers: any[] = lot.isYouth === true
           ? readFoundationRoster(rawBuyerPlayers ?? [])
@@ -103,6 +112,55 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const buyerDoesNotAlreadyOwnYouth = lot.isYouth !== true ||
           !buyerOwnedPlayers.some((player: any) => String(player?.id) === playerId);
         const buyerBalance = normalizeAuctionBalance(buyer[currency]);
+        const recordedEscrowAmount = resolveRecordedAuctionEscrowAmount(lot.escrowedAmount);
+
+        if (recordedEscrowAmount > 0) {
+          if (lot.escrowCurrency !== currency) throw new Error('AUCTION_ESCROW_CURRENCY_MISMATCH');
+          if (!Number.isSafeInteger(price) || price <= 0 || recordedEscrowAmount !== price) {
+            throw new Error('AUCTION_ESCROW_AMOUNT_MISMATCH');
+          }
+
+          // A recorded escrow must never be credited to a newly-created club
+          // that happens to reuse the bidder UID. Missing bidder profiles are
+          // also quarantined because there is no safe refund destination.
+          if (!bidderId || !buyerSnap?.exists || !buyerGenerationMatches) {
+            if (canUnlockSellerPlayer) {
+              sellerPlayers[sellerIndex] = {
+                ...sellerPlayers[sellerIndex],
+                onTransferUntil: null,
+                transferMarketId: null,
+              };
+              tx.update(sellerRef!, {
+                [playerArrayKey]: sellerPlayers,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
+            const recoveryReason = !bidderId
+              ? 'BIDDER_ID_MISSING'
+              : !buyerSnap?.exists
+                ? 'BIDDER_PROFILE_MISSING'
+                : 'BIDDER_CLUB_GENERATION_CHANGED';
+            tx.update(lotRef, {
+              status: 'recovery_required',
+              recoveryVersion: 1,
+              recoveryReason,
+              recoveryEscrowAmount: recordedEscrowAmount,
+              recoveryCurrency: currency,
+              recoveryBidderId: bidderId || null,
+              recoveryExpectedBidderGenerationMs: resolveClubGeneration(lot.highestBidderClubCreatedAtMs),
+              recoveryObservedBidderGenerationMs: buyerSnap?.exists
+                ? resolveClubGeneration(buyer.createdAt)
+                : null,
+              recoverySellerId: sellerId || null,
+              recoverySellerGenerationMs: resolveClubGeneration(lot.sellerClubCreatedAtMs),
+              recoveryPlayerId: playerId || null,
+              recoveryDetectedAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            return 'RECOVERY_REQUIRED';
+          }
+        }
+
         const escrow = resolveAuctionEscrow({
           currency,
           escrowCurrency: lot.escrowCurrency,
@@ -179,7 +237,6 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         // A malformed/legacy lot can name the seller as its own bidder. In that
         // case the buyer and seller references are the same document, so combine
         // the refund and unlock into one update rather than leaving the escrow stuck.
-        const shouldUnlockSellerPlayer = Boolean(sellerRef && sellerSnap?.exists && sellerGenerationMatches && sellerIndex >= 0 && sellerPlayerLockIdMatchesLot);
         if (hasRecordedEscrow && buyerRef && buyerSnap?.exists) {
           if (!buyerGenerationMatches) throw new Error('AUCTION_BIDDER_GENERATION_CHANGED');
           const refundedBalance = buyerBalance + escrowedAmount;
@@ -188,10 +245,10 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
             [currency]: refundedBalance,
             updatedAt: FieldValue.serverTimestamp(),
           };
-          if (shouldUnlockSellerPlayer && sellerRef!.path === buyerRef.path) {
+          if (canUnlockSellerPlayer && sellerRef!.path === buyerRef.path) {
             sellerPlayers[sellerIndex] = { ...sellerPlayers[sellerIndex], onTransferUntil: null, transferMarketId: null };
             buyerPatch[playerArrayKey] = sellerPlayers;
-          } else if (shouldUnlockSellerPlayer) {
+          } else if (canUnlockSellerPlayer) {
             sellerPlayers[sellerIndex] = { ...sellerPlayers[sellerIndex], onTransferUntil: null, transferMarketId: null };
             tx.update(sellerRef!, { [playerArrayKey]: sellerPlayers, updatedAt: FieldValue.serverTimestamp() });
           }
@@ -208,7 +265,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
             balanceAfter: refundedBalance,
             timestamp: FieldValue.serverTimestamp(),
           });
-        } else if (shouldUnlockSellerPlayer) {
+        } else if (canUnlockSellerPlayer) {
           sellerPlayers[sellerIndex] = { ...sellerPlayers[sellerIndex], onTransferUntil: null, transferMarketId: null };
           tx.update(sellerRef!, { [playerArrayKey]: sellerPlayers, updatedAt: FieldValue.serverTimestamp() });
         }
@@ -254,6 +311,7 @@ export async function runTransferMarketExpirySweepWithDb(
   let settled = 0;
   let sold = 0;
   let expiredWithoutSale = 0;
+  let recoveryRequired = 0;
   let skipped = 0;
   let pages = 0;
   let cursorId: string | null = null;
@@ -337,7 +395,7 @@ export async function runTransferMarketExpirySweepWithDb(
       const pageDue: any[] = [];
       for (const doc of page.docs) {
         const lot = doc.data() || {};
-        if (lot.status === 'settled' || lot.status === 'expired') continue;
+        if (lot.status === 'settled' || lot.status === 'expired' || lot.status === 'recovery_required') continue;
         const expiresAt = resolveMarketBidExpiryMs(lot.expiresAt);
         if (expiresAt === null) {
           // Never silently strand an active lot with escrow or a seller lock.
@@ -360,7 +418,8 @@ export async function runTransferMarketExpirySweepWithDb(
         const outcomes = await Promise.all(
           pageDue.slice(offset, offset + concurrency).map((candidate) => settleCandidate(candidate, db, now())),
         );
-        for (const outcome of outcomes) {
+        for (let outcomeIndex = 0; outcomeIndex < outcomes.length; outcomeIndex++) {
+          const outcome = outcomes[outcomeIndex];
           if (outcome.error) {
             if (errors.length < 50) errors.push(outcome.error);
           } else if (outcome.result === 'SOLD') {
@@ -369,6 +428,12 @@ export async function runTransferMarketExpirySweepWithDb(
           } else if (outcome.result === 'EXPIRED') {
             settled++;
             expiredWithoutSale++;
+          } else if (outcome.result === 'RECOVERY_REQUIRED') {
+            recoveryRequired++;
+            if (errors.length < 50) errors.push({
+              id: pageDue[offset + outcomeIndex]?.id || 'unknown',
+              error: 'MARKET_ESCROW_RECOVERY_REQUIRED',
+            });
           } else {
             skipped++;
           }
@@ -414,6 +479,7 @@ export async function runTransferMarketExpirySweepWithDb(
     settled,
     sold,
     expiredWithoutSale,
+    recoveryRequired,
     skipped,
     errors: errors.slice(0, 50),
   };

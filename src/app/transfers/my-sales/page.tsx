@@ -11,6 +11,7 @@ import { collection, query, where, doc } from 'firebase/firestore';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { TransferPlayerCard } from '@/components/game/TransferPlayerCard';
 import { getMoscowTime } from '@/app/lib/time-utils';
+import { MarketRecoveryNotice } from '@/components/game/MarketRecoveryNotice';
 
 export default function MySalesPage() {
   const { language, isLoaded: isStoreLoaded } = useGameState();
@@ -36,8 +37,12 @@ export default function MySalesPage() {
   
   const { data: profile } = useDoc(userDocRef);
 
+  const recoverySales = useMemo(() =>
+    (agents || []).filter(a => a.status === 'recovery_required'),
+  [agents]);
+
   const activeSales = useMemo(() => {
-    return (agents || []).filter(a => new Date(a.expiresAt).getTime() > now)
+    return (agents || []).filter(a => a.status !== 'recovery_required' && new Date(a.expiresAt).getTime() > now)
       .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
   }, [agents, now]);
 
@@ -80,6 +85,9 @@ export default function MySalesPage() {
       </header>
 
       <div className="space-y-3 animate-in fade-in duration-500">
+        {recoverySales.map((agent) => (
+          <MarketRecoveryNotice key={agent.id} agent={agent} audience="seller" language={language} />
+        ))}
         {activeSales.length > 0 ? (
           activeSales.map((agent) => (
             <TransferPlayerCard 
@@ -92,7 +100,7 @@ export default function MySalesPage() {
               language={language}
             />
           ))
-        ) : (
+        ) : recoverySales.length === 0 ? (
           <div className="py-20 text-center opacity-30 text-[10px] uppercase font-black border border-dashed border-white/10 rounded-2xl flex flex-col items-center gap-4 p-10 leading-relaxed">
             <Coins className="w-10 h-10" />
             <p>No active asset listings found</p>
@@ -102,7 +110,7 @@ export default function MySalesPage() {
               </Button>
             </Link>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
