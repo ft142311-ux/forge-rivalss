@@ -2405,7 +2405,7 @@ test('Firestore Emulator quarantines escrow from a recreated bidder and unlocks 
     credits: 0,
     ownedPlayers: [originalPlayer],
   });
-  await bidderRef.set({ createdAt: recreatedBidderGeneration, credits: 0, ownedPlayers: [] });
+  await bidderRef.set({ createdAt: recreatedBidderGeneration, credits: 0, ownedPlayers: { corrupted: true } });
   const lotRef = db.collection('market_v7').doc(lotId);
   await lotRef.set({
     sellerId: sellerRef.id,

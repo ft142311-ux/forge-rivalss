@@ -20,13 +20,20 @@ export function MarketRecoveryNotice({ agent, audience, language }: MarketRecove
   const title = audience === 'buyer'
     ? (isRussian ? 'Возврат эскроу ожидает восстановления' : 'Escrow recovery is pending')
     : (isRussian ? 'Аукцион остановлен для сверки' : 'Auction paused for reconciliation');
+  const bidderProfileMissing = agent?.recoveryReason === 'BIDDER_PROFILE_MISSING';
+  const bidderIdMissing = agent?.recoveryReason === 'BIDDER_ID_MISSING';
+  const recoveryCause = bidderProfileMissing
+    ? (isRussian ? 'Профиль прежнего покупателя недоступен.' : 'The original bidder profile is unavailable.')
+    : bidderIdMissing
+      ? (isRussian ? 'Не удалось определить владельца эскроу.' : 'The escrow owner could not be identified.')
+      : (isRussian ? 'Поколение клуба покупателя изменилось.' : 'The bidder club generation changed.');
   const description = audience === 'buyer'
     ? (isRussian
-      ? 'Поколение клуба покупателя изменилось. Средства сохранены в эскроу и не зачислены в новый клуб. Лот изолирован до безопасного восстановления.'
-      : 'The bidder club generation changed. Funds remain in escrow and were not credited to the recreated club. The lot is isolated pending safe recovery.')
+      ? `${recoveryCause} Средства сохранены в эскроу и не зачислены в новый клуб. Лот изолирован до безопасного восстановления.`
+      : `${recoveryCause} Funds remain in escrow and were not credited to a replacement club. The lot is isolated pending safe recovery.`)
     : (isRussian
-      ? 'Поколение клуба покупателя изменилось. Игрок не будет передан автоматически; лот ожидает безопасной сверки эскроу.'
-      : 'The bidder club generation changed. The player will not transfer automatically while the escrow is being safely reconciled.');
+      ? `${recoveryCause} Игрок не будет передан автоматически; лот ожидает безопасной сверки эскроу.`
+      : `${recoveryCause} The player will not transfer automatically while the escrow is being safely reconciled.`);
   return (
     <div role="status" className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
