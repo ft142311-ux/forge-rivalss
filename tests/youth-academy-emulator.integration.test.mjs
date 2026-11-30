@@ -94,6 +94,33 @@ test('Firestore Emulator rejects recruitment when the youth academy is full', {
   assert.equal(profile.get('scoutingCandidates').length, 1);
 });
 
+test('Firestore Emulator refuses a Youth market listing when the seller club generation is missing', {
+  skip: !emulatorHost,
+}, async t => {
+  const db = await withIsolatedFirestore(t);
+  const uid = 'youth-missing-generation-manager-' + randomUUID();
+  const nowMs = 1_800_000_000_000;
+  const player = generateScoutedPlayer(0, 2, 'missing-generation-candidate', nowMs);
+  const profileRef = db.collection('players_v14').doc(uid);
+  await profileRef.set({
+    ownedPlayers: [],
+    youthAcademyPlayers: [player],
+    academy: {},
+  });
+
+  await assert.rejects(
+    createYouthMarketListingWithDb(db, uid, player.id, nowMs),
+    /MARKET_SELLER_GENERATION_MISSING/,
+  );
+  const [profile, lots] = await Promise.all([
+    profileRef.get(),
+    db.collection('market_v7').get(),
+  ]);
+  assert.equal(profile.get('youthAcademyPlayers')[0].transferMarketId, undefined);
+  assert.equal(profile.get('youthAcademyPlayers')[0].onTransferUntil, undefined);
+  assert.equal(lots.size, 0);
+});
+
 test('Firestore Emulator starts and completes one youth training cycle without allowing a concurrent market listing', {
   skip: !emulatorHost,
 }, async t => {
@@ -103,6 +130,7 @@ test('Firestore Emulator starts and completes one youth training cycle without a
   const player = generateScoutedPlayer(0, 2, 'training-candidate', nowMs);
   const profileRef = db.collection('players_v14').doc(uid);
   await profileRef.set({
+    createdAt: new Date(nowMs - 86_400_000).toISOString(),
     ownedPlayers: [],
     youthAcademyPlayers: [player],
     academy: {},
