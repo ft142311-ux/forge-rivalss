@@ -6,6 +6,7 @@ import {
   isTournamentMatchRetryExhausted,
   TOURNAMENT_MATCH_MAX_ATTEMPTS,
 } from '../src/app/lib/tournament-match-health.ts';
+import { getTournamentHistorySyncOperationalStatus, isTournamentHistorySyncLeaseActive, resolveTournamentOperationalHealthState } from '../src/app/lib/tournament-history-sync.ts';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -36,7 +37,9 @@ test('tournament cycle persists operational attention and returns an explicit fa
   const cycle = source.slice(start, end);
   assert.match(cycle, /reconcileTournamentOperationalHealth\(db, doc\.ref\)/);
   assert.match(cycle, /retryExhaustedMatches \+= health\.retryExhaustedMatchCount/);
-  assert.match(cycle, /const success = retryExhaustedMatches === 0/);
+  assert.match(cycle, /historiesPending === 0/);
+  assert.match(cycle, /unsupportedRegistrationTournaments === 0/);
+  assert.match(cycle, /TOURNAMENT_HISTORY_SYNC_PENDING/);
   assert.match(cycle, /\bsuccess,/);
   assert.match(cycle, /TOURNAMENT_MATCH_RETRY_EXHAUSTED/);
 
@@ -68,4 +71,33 @@ test('active tournaments remain visible and exhausted matches have a distinct pl
   const detail = read('../src/app/tournaments/[id]/page.tsx');
   assert.match(detail, /isTournamentMatchRetryExhausted\(m\)/);
   assert.match(detail, /ТРЕБУЕТ ВМЕШАТЕЛЬСТВА/);
+});
+
+test('history synchronization leases expire and attempts escalate after three failures', () => {
+  const now = 1_798_000_000_000;
+  assert.equal(isTournamentHistorySyncLeaseActive('worker', new Date(now + 1000), now), true);
+  assert.equal(isTournamentHistorySyncLeaseActive('worker', new Date(now - 1), now), false);
+  assert.equal(isTournamentHistorySyncLeaseActive('', new Date(now + 1000), now), false);
+  assert.equal(getTournamentHistorySyncOperationalStatus(1), 'retrying');
+  assert.equal(getTournamentHistorySyncOperationalStatus(2), 'retrying');
+  assert.equal(getTournamentHistorySyncOperationalStatus(3), 'attention_required');
+});
+
+test('match recovery cannot clear independent tournament history or registration attention', () => {
+  assert.deepEqual(resolveTournamentOperationalHealthState({
+    retryExhaustedMatchCount: 0,
+    historySyncOperationalStatus: 'attention_required',
+    historySyncLastErrorCode: 'TOURNAMENT_HISTORY_PROFILE_MISSING',
+  }), {
+    operationalStatus: 'attention_required',
+    operationalErrorCode: 'TOURNAMENT_HISTORY_PROFILE_MISSING',
+  });
+  assert.deepEqual(resolveTournamentOperationalHealthState({
+    retryExhaustedMatchCount: 0,
+    registrationOperationalStatus: 'attention_required',
+    registrationOperationalErrorCode: 'TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED',
+  }), {
+    operationalStatus: 'attention_required',
+    operationalErrorCode: 'TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED',
+  });
 });

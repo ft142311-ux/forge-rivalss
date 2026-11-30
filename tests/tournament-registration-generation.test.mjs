@@ -6,6 +6,7 @@ import {
   isTournamentClubGenerationCurrent,
   normalizeTournamentClubGenerations,
 } from '../src/app/lib/tournament-club-generation.ts';
+import { resolveTournamentRegistrationContract } from '../src/app/lib/tournament-registration-contract.ts';
 
 const source = readFileSync(new URL('../src/app/actions/tournament-system.ts', import.meta.url), 'utf8');
 
@@ -53,7 +54,8 @@ test('new tournament registrations snapshot the profile generation inside the tr
   assert.ok(start >= 0 && end > start);
   const action = source.slice(start, end);
   assert.match(action, /t\.get\(profileRef\)/);
-  assert.match(action, /registrationGenerationVersion\) === 1/);
+  assert.match(action, /resolveTournamentRegistrationContract\(data\)/);
+  assert.match(action, /TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED/);
   assert.match(action, /registeredClubGenerations/);
   assert.match(action, /TOURNAMENT_CLUB_GENERATION_MISSING/);
   assert.doesNotMatch(action, /readManager\(db, uid\)/);
@@ -64,6 +66,9 @@ test('initialization rejects stale registrations and rechecks every human genera
   const end = source.indexOf('async function participantSnapshot', start);
   assert.ok(start >= 0 && end > start);
   const initialization = source.slice(start, end);
+  assert.match(initialization, /resolveTournamentRegistrationContract\(data\)/);
+  assert.match(initialization, /TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED/);
+  assert.match(initialization, /registeredIds\.some\(id => !Number\.isSafeInteger\(registeredClubGenerations\[id\]\)\)/);
   assert.match(initialization, /isTournamentClubGenerationCurrent\(registeredClubGenerations\[registeredIds\[index\]\], team\.clubCreatedAtMs\)/);
   assert.match(initialization, /TOURNAMENT_PARTICIPANT_GENERATION_CHANGED/);
   assert.match(initialization, /registeredIds: activeRegisteredIds/);
@@ -79,12 +84,31 @@ test('tournament match XP is not credited to a replacement club with the same UI
   assert.match(resolver, /isTournamentClubGenerationCurrent\(team\.clubCreatedAtMs/);
 });
 
-test('completed tournament history is routed to the matching active or archived club generation', () => {
-  const start = source.indexOf('async function syncTournamentHistoryForParticipant');
-  const end = source.indexOf('async function syncCompletedTournamentHistory', start);
+test('unregistering a V1 registration is fenced to the registered club generation', () => {
+  const start = source.indexOf('export async function unregisterFromTournamentAction');
+  const end = source.indexOf('async function initializeTournament', start);
   assert.ok(start >= 0 && end > start);
-  const sync = source.slice(start, end);
-  assert.match(sync, /clubSnapshot\)\.createdAt|clubSnapshot\?\.createdAt/);
-  assert.match(sync, /TOURNAMENT_HISTORY_PROFILE_GENERATION_CHANGED/);
-  assert.match(source.slice(end, source.indexOf('commitTournamentStageTransition', end)), /participant\.clubCreatedAtMs/);
+  const action = source.slice(start, end);
+  assert.match(action, /resolveTournamentRegistrationContract\(data\)/);
+  assert.match(action, /t\.get\(profileRef\)/);
+  assert.match(action, /TOURNAMENT_CLUB_GENERATION_CHANGED/);
+});
+
+test('completed tournament history uses the generation-safe leased synchronizer', () => {
+  const sync = readFileSync(new URL('../src/app/lib/tournament-history-sync-firestore.ts', import.meta.url), 'utf8');
+  assert.match(sync, /resolveTournamentRegistrationContract\(lease\.tournament\)/);
+  assert.match(sync, /TOURNAMENT_HISTORY_CLUB_GENERATION_MISSING/);
+  assert.match(sync, /isTournamentClubGenerationCurrent\(expectedGeneration, activeGeneration\)/);
+  assert.match(sync, /isTournamentClubGenerationCurrent\(expectedGeneration, archivedGeneration\)/);
+  assert.match(sync, /Promise\.allSettled\(updates\)/);
+  assert.match(sync, /historySyncToken/);
+});
+
+test('registration contract is strict: absent is Legacy, only numeric version 1 is V1', () => {
+  assert.equal(resolveTournamentRegistrationContract({}), 'legacy');
+  assert.equal(resolveTournamentRegistrationContract({ registrationGenerationVersion: 1 }), 'generation_v1');
+  for (const version of [2, 0, -1, null, undefined, '1', 'invalid', {}, []]) {
+    assert.equal(resolveTournamentRegistrationContract({ registrationGenerationVersion: version }), 'unsupported');
+  }
+  assert.equal(resolveTournamentRegistrationContract(null), 'unsupported');
 });
