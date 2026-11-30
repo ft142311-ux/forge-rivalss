@@ -68,6 +68,18 @@ test('daily PRO rotation preserves system lots with a bidder or escrow for share
   assert.doesNotMatch(block, /for \(const oldLot of systemLots\.docs\) \{\s*if \(oldLot\.id !== lotId\) tx\.delete/);
 });
 
+test('quarantined lots are rejected by both bid paths and counted separately by PRO rotation', () => {
+  assert.equal((bidCore.match(/if \(isAuctionLotRecoveryLocked\(lot\)\) throw new Error\('MARKET_ESCROW_RECOVERY_REQUIRED'\)/g) || []).length, 2);
+  const start = proMarket.indexOf('export async function ensureProMarketDailyDropAction');
+  const end = proMarket.indexOf('/** Places a bid on a special auction', start);
+  const block = proMarket.slice(start, end);
+  const recoveryGuard = block.indexOf('if (isAuctionLotRecoveryLocked(oldLotData))');
+  const pruneGuard = block.indexOf('if (canPruneUnbidSystemAuctionLot(oldLotData))');
+  assert.ok(recoveryGuard >= 0 && pruneGuard > recoveryGuard, 'recovery lock must be checked before pruning');
+  assert.match(block, /retainedForRecovery\+\+/);
+  assert.match(block, /retainedForRecovery/);
+});
+
 test('new special-market bids validate existing escrow before charging or replacing it', () => {
   const block = bidCore;
   const guard = block.indexOf('resolvePreviousAuctionBidEscrow({');

@@ -23,6 +23,11 @@ export function isSystemAuctionSeller(sellerId: unknown, isSystem: unknown): boo
   return normalizeAuctionUserId(sellerId) === 'system' && isSystem === true;
 }
 
+/** A quarantined lot is immutable to ordinary market workflows until reconciled. */
+export function isAuctionLotRecoveryLocked(lot: any): boolean {
+  return Boolean(lot && typeof lot === 'object' && lot.status === 'recovery_required');
+}
+
 export function normalizeAuctionBalance(value: unknown): number {
   if (value === undefined || value === null || value === '') return 0;
   if (typeof value !== 'number' && typeof value !== 'string') throw new Error('AUCTION_BALANCE_INVALID');
@@ -187,6 +192,7 @@ export function resolvePreviousAuctionBidEscrow({
  */
 export function canPruneUnbidSystemAuctionLot(lot: any): boolean {
   if (!lot || typeof lot !== 'object') return false;
+  if (isAuctionLotRecoveryLocked(lot)) return false;
   if (resolveAuctionBidderId(lot)) return false;
   const rawEscrow = lot.escrowedAmount;
   if (rawEscrow === undefined || rawEscrow === null || rawEscrow === 0 || rawEscrow === '0' || rawEscrow === '') {

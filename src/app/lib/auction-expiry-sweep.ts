@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
-import { isSystemAuctionSeller, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionEscrow, resolveAuctionPrice, normalizeAuctionUserId, resolveAuctionBidderId, resolveRecordedAuctionEscrowAmount } from './auction-settlement';
+import { isSystemAuctionSeller, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionEscrow, resolveAuctionPrice, normalizeAuctionUserId, resolveAuctionBidderId, resolveRecordedAuctionEscrowAmount, isAuctionLotRecoveryLocked } from './auction-settlement';
 import { isMarketClubGenerationCurrent, isStandardMarketReservationOwnedByLot, resolveMarketBidExpiryMs } from './market-bid-guards';
 import { resolveClubGeneration } from './club-generation';
 import { readFoundationRoster } from '@/game/foundation/guards';
@@ -34,7 +34,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         }
         if (!lotSnap.exists) return 'SKIPPED';
         const lot: any = lotSnap.data() || {};
-        if (lot.status === 'settled' || lot.status === 'expired' || lot.status === 'recovery_required') return 'SKIPPED';
+        if (lot.status === 'settled' || lot.status === 'expired' || isAuctionLotRecoveryLocked(lot)) return 'SKIPPED';
         const expiryMs = resolveMarketBidExpiryMs(lot.expiresAt);
         if (expiryMs === null || expiryMs > nowMs) return 'SKIPPED';
 
@@ -397,7 +397,7 @@ export async function runTransferMarketExpirySweepWithDb(
       const pageDue: any[] = [];
       for (const doc of page.docs) {
         const lot = doc.data() || {};
-        if (lot.status === 'settled' || lot.status === 'expired' || lot.status === 'recovery_required') continue;
+        if (lot.status === 'settled' || lot.status === 'expired' || isAuctionLotRecoveryLocked(lot)) continue;
         const expiresAt = resolveMarketBidExpiryMs(lot.expiresAt);
         if (expiresAt === null) {
           // Never silently strand an active lot with escrow or a seller lock.

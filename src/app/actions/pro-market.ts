@@ -5,7 +5,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { generateVtunePlayer } from '@/app/lib/moba-data';
 import { getMoscowDateString, getMoscowTime } from '@/app/lib/time-utils';
-import { canPruneUnbidSystemAuctionLot } from '@/app/lib/auction-settlement';
+import { canPruneUnbidSystemAuctionLot, isAuctionLotRecoveryLocked } from '@/app/lib/auction-settlement';
 import { placeSpecialMarketBidWithDb } from '@/app/lib/auction-bid';
 import { createYouthMarketListingWithDb } from '@/app/lib/market-listing';
 
@@ -50,9 +50,15 @@ export async function ensureProMarketDailyDropAction(idToken: string) {
 
       let removed = 0;
       let retainedWithBids = 0;
+      let retainedForRecovery = 0;
       for (const oldLot of systemLots.docs) {
         if (oldLot.id === lotId) continue;
-        if (canPruneUnbidSystemAuctionLot(oldLot.data() || {})) {
+        const oldLotData = oldLot.data() || {};
+        if (isAuctionLotRecoveryLocked(oldLotData)) {
+          retainedForRecovery++;
+          continue;
+        }
+        if (canPruneUnbidSystemAuctionLot(oldLotData)) {
           tx.delete(oldLot.ref);
           removed++;
         } else {
@@ -81,7 +87,7 @@ export async function ensureProMarketDailyDropAction(idToken: string) {
         });
       }
 
-      return { created: !currentLot.exists, removed, retainedWithBids };
+      return { created: !currentLot.exists, removed, retainedWithBids, retainedForRecovery };
     });
 
     return { success: true, lotId, ...result };

@@ -11,6 +11,7 @@ import {
   resolveAuctionPrice,
   resolveAuctionMaxBid,
   resolveAuctionBidLimits,
+  isAuctionLotRecoveryLocked,
   canPruneUnbidSystemAuctionLot,
 } from '../src/app/lib/auction-settlement.ts';
 
@@ -154,6 +155,15 @@ test('daily system-lot rotation prunes only lots with no bidder and no escrow', 
   assert.equal(canPruneUnbidSystemAuctionLot({ escrowedAmount: 'corrupt' }), false);
   assert.equal(canPruneUnbidSystemAuctionLot({ escrowedAmount: false }), false);
   assert.equal(canPruneUnbidSystemAuctionLot({ escrowedAmount: true }), false);
+});
+
+test('recovery-required auction lots stay locked and cannot be pruned even without bidder or escrow fields', () => {
+  const quarantined = { status: 'recovery_required' };
+  assert.equal(isAuctionLotRecoveryLocked(quarantined), true);
+  assert.equal(isAuctionLotRecoveryLocked({ status: 'active' }), false);
+  assert.equal(canPruneUnbidSystemAuctionLot(quarantined), false);
+  assert.equal(canPruneUnbidSystemAuctionLot({ status: 'recovery_required', highestBidderId: null, escrowedAmount: 0 }), false);
+  assert.equal(canPruneUnbidSystemAuctionLot({ status: 'recovery_required', highestBidderId: null }), false);
 });
 
 test('standard and special auction transactions use the shared bid-ceiling resolver', () => {

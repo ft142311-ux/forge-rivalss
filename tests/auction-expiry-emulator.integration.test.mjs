@@ -2442,6 +2442,17 @@ test('Firestore Emulator quarantines escrow from a recreated bidder and unlocks 
   assert.equal((await bidderRef.get()).get('credits'), 0, 'the recreated bidder is never credited');
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
   assert.equal((await db.collection('transfer_history').get()).size, 0);
+
+  const retry = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(retry.success, true, 'a quarantined lot is not retried as a failed settlement');
+  assert.equal(retry.due, 0);
+  assert.equal(retry.settled, 0);
+  assert.equal(retry.recoveryRequired, 0);
+  assert.deepEqual(retry.errors, []);
+  assert.equal((await lotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await bidderRef.get()).get('credits'), 0, 'retry never credits the replacement club');
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
 });
 
 test('Firestore Emulator does not clear a newer seller reservation while refunding an expired old-generation lot', {
