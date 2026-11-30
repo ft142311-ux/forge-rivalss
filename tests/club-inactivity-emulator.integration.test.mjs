@@ -789,6 +789,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
   const slotRef = db.collection('league_slots_v1').doc(`defer_${uid}`);
   const tableRef = db.collection('league_tables_v2').doc(`table_v140_S${season}_LALPHA_V${division}_G${group}`);
   const configRef = db.collection('system_v1').doc('season_config');
+  const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
   const pendingRef = db.collection('inactive_club_retirements_v1').doc(uid);
   const matchRefs = [];
 
@@ -797,6 +798,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
     await slotRef.delete().catch(() => undefined);
     await tableRef.delete().catch(() => undefined);
     await configRef.delete().catch(() => undefined);
+    await cupRef.delete().catch(() => undefined);
     await pendingRef.delete().catch(() => undefined);
     for (const matchRef of matchRefs) await matchRef.delete().catch(() => undefined);
     await deleteApp(app);
@@ -818,6 +820,9 @@ test('retirement defers when one of the retiring club fixtures is processing and
     stats: {
       [uid]: { id: uid, name: 'Processing Fixture Club', rank, points: 6, isBot: false },
     },
+  });
+  await cupRef.set({
+    id: cupRef.id, season, status: 'active', participants: [{ id: uid, isBot: false }],
   });
 
   for (let i = 0; i < 56; i++) {
@@ -843,12 +848,22 @@ test('retirement defers when one of the retiring club fixtures is processing and
     updateUser: async (_uid, patch) => { disabled = patch.disabled; return { uid, disabled }; },
     revokeRefreshTokens: async () => undefined,
   };
+  const cupDeferred = await retireInactiveClub({
+    db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
+  });
+
+  assert.equal(cupDeferred.action, 'DEFERRED_CUP_ACTIVE');
+  assert.equal(disabled, false, 'Auth access must be restored while an active Cup protects the participant');
+  assert.equal((await playerRef.get()).exists, true);
+  assert.equal((await pendingRef.get()).exists, false);
+  await cupRef.update({ status: 'completed' });
+
   const result = await retireInactiveClub({
     db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
   });
 
   assert.equal(result.action, 'DEFERRED_MATCH_PROCESSING');
-  assert.equal(disabled, false, 'Auth access must be restored when retirement is deferred');
+  assert.equal(disabled, false, 'Auth access must be restored when an active league fixture defers retirement');
   assert.equal((await playerRef.get()).exists, true, 'the human club must remain intact');
   assert.equal((await pendingRef.get()).exists, false, 'the temporary retirement fence must be cleaned up');
   assert.equal((await slotRef.get()).get('occupantId'), uid, 'the active slot must remain owned by the user');

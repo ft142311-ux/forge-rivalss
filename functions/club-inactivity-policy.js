@@ -56,4 +56,16 @@ function resolveClubInactivity(lastSignInAt, nowMs = Date.now(), inactivityWindo
   };
 }
 
-module.exports = { INACTIVITY_WINDOW_MS, resolveClubInactivity, toTimestampMs };
+function resolveCupRetirementFence(cup, uid) {
+  const participantId = String(uid || '').trim();
+  if (!participantId || !cup || typeof cup !== 'object' || Array.isArray(cup)) return { defer: false };
+  const status = String(cup.status || '').trim().toLowerCase();
+  if (status === 'completed' || status === 'cancelled') return { defer: false };
+  if (status !== 'active') return { defer: true, reason: 'CUP_STATE_UNKNOWN' };
+  if (!Array.isArray(cup.participants)) return { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN' };
+  const participant = cup.participants.find((entry) => String(entry && entry.id || '').trim() === participantId);
+  if (!participant || participant.isBot === true) return { defer: false };
+  return { defer: true, reason: 'ACTIVE_CUP_PARTICIPANT', cupId: String(cup.id || '') };
+}
+
+module.exports = { INACTIVITY_WINDOW_MS, resolveClubInactivity, resolveCupRetirementFence, toTimestampMs };

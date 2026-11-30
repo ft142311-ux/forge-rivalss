@@ -25,6 +25,18 @@ test('cup fixture creation and round advancement share one fenced transaction', 
   assert.doesNotMatch(transition, /batch\.set\(/);
 });
 
+test('Cup publication revalidates every participant profile and frozen club generation in its transaction', () => {
+  const start = source.indexOf('export async function commitPyramidCupCreation');
+  const end = source.indexOf('export async function generatePyramidCup', start);
+  assert.ok(start >= 0 && end > start);
+  const creation = source.slice(start, end);
+  assert.match(creation, /participants\.length !== TOTAL_TEAMS/);
+  assert.match(creation, /tx\.get\(db\.collection\('players_v14'\)\.doc\(participantId\)\)/);
+  assert.match(creation, /CUP_PARTICIPANT_PROFILE_MISSING_DURING_COMMIT/);
+  assert.match(creation, /CUP_PARTICIPANT_PROFILE_GENERATION_CHANGED/);
+  assert.ok(creation.indexOf('participantProfiles') < creation.indexOf('tx.create(snapshot.ref'));
+});
+
 test('cup round state commits only when the persisted round still matches the worker snapshot', () => {
   const start = source.indexOf('async function commitCupRoundState');
   const end = source.indexOf('export async function generatePyramidCup', start);

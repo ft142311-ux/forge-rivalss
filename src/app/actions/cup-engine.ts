@@ -27,7 +27,7 @@ const CUP_FORMAT_VERSION = 4;
 const ROUND_DAYS = [2, 3, 4, 5, 6, 7, 8]; // preliminary round follows league Tour 1; every round is daily
 const CUP_START_HOUR_UTC = 4; // 07:00 Moscow time
 
-type Team = { id: string; name: string; level: number; group: number; rank: number; isBot: boolean; seed: number; matchSnapshot?: MatchTeamSnapshot };
+type Team = { id: string; name: string; level: number; group: number; rank: number; isBot: boolean; seed: number; clubCreatedAtMs?: number | null; matchSnapshot?: MatchTeamSnapshot };
 type Pairing = { id: string; index: number; home: Team; away: Team; status: 'scheduled' | 'finished'; matchId?: string | null; winnerId?: string | null; scoreA?: number | null; scoreB?: number | null; technicalDecision?: boolean };
 
 function resolveCupDate(value: any): Date {
@@ -109,6 +109,14 @@ async function readActiveCupSeasonContext(
   return { ready: true as const, season, phase, seasonStart, seasonDay, prepared: false as const, cupRequired };
 }
 
+function cupProfileCreatedAtMillis(value: any): number {
+  if (value && typeof value.toMillis === 'function') return Number(value.toMillis());
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim()) return Date.parse(value);
+  return Number.NaN;
+}
+
 function cupId(season: number) { return `cup_s${season}_l${LEAGUE_ID}`; }
 function matchId(season: number, round: number, index: number) { return `cup_S${season}_R${round}_M${String(index).padStart(2, '0')}`; }
 function roundKey(round: number) { return `r${round}`; }
@@ -173,6 +181,10 @@ async function loadAllLeagueTeams(db: any, season: number): Promise<Team[]> {
     const profile = profileSnapshots[index];
     if (!profile.exists) throw new Error(`CUP_PARTICIPANT_PROFILE_MISSING:${team.id}`);
     const data = profile.data() || {};
+    const clubCreatedAtMs = cupProfileCreatedAtMillis(data.createdAt);
+    if (!team.isBot && (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0)) {
+      throw new Error(`CUP_PARTICIPANT_PROFILE_GENERATION_MISSING:${team.id}`);
+    }
     const matchSnapshot = buildMatchTeamSnapshot({
       ...data,
       clubName: team.name,
@@ -185,11 +197,11 @@ async function loadAllLeagueTeams(db: any, season: number): Promise<Team[]> {
     if (!isValidCupParticipantMatchSnapshot(persistedMatchSnapshot, team.id)) {
       throw new Error(`CUP_PARTICIPANT_ROSTER_INVALID:${team.id}`);
     }
-    return { ...team, seed: index + 1, matchSnapshot: persistedMatchSnapshot };
+    return { ...team, seed: index + 1, clubCreatedAtMs: team.isBot ? null : clubCreatedAtMs, matchSnapshot: persistedMatchSnapshot };
   });
 }
 function publicTeam(team: Team | null) {
-  return team ? { id: team.id, name: team.name, level: team.level, group: team.group, rank: team.rank, seed: team.seed, isBot: team.isBot } : null;
+  return team ? { id: team.id, name: team.name, level: team.level, group: team.group, rank: team.rank, seed: team.seed, isBot: team.isBot, clubCreatedAtMs: team.clubCreatedAtMs ?? null } : null;
 }
 function publicPairing(pairing: Pairing) {
   return { ...pairing, home: publicTeam(pairing.home), away: publicTeam(pairing.away) };
@@ -225,12 +237,15 @@ function teamFromPublic(value: any): Team | null {
   const group = Number(value.group);
   const rank = Number(value.rank);
   const seed = Number(value.seed);
+  const hasClubGeneration = value.clubCreatedAtMs !== undefined && value.clubCreatedAtMs !== null;
+  const clubCreatedAtMs = hasClubGeneration ? Number(value.clubCreatedAtMs) : null;
   if (!id || !name || typeof value.isBot !== 'boolean' ||
       !Number.isInteger(level) || level < 1 || level > 4 ||
       !Number.isInteger(group) || group < 1 || group > Math.pow(2, level - 1) ||
       !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
-      !Number.isInteger(seed) || seed < 1 || seed > TOTAL_TEAMS) return null;
-  return { id, name, level, group, rank, isBot: value.isBot, seed, matchSnapshot: Array.isArray(value.matchSnapshot?.players) ? value.matchSnapshot : undefined };
+      !Number.isInteger(seed) || seed < 1 || seed > TOTAL_TEAMS ||
+      (hasClubGeneration && (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0))) return null;
+  return { id, name, level, group, rank, isBot: value.isBot, seed, clubCreatedAtMs, matchSnapshot: Array.isArray(value.matchSnapshot?.players) ? value.matchSnapshot : undefined };
 }
 function buildRoundPairings(round: number, input: Team[]): Pairing[] {
   const teams = [...input].sort(compareStrength);
@@ -542,9 +557,40 @@ export async function commitPyramidCupCreation(
     }
     if (cupSnap.exists) return { status: 'ALREADY_EXISTS' };
 
+    // Re-read every frozen participant profile inside the same transaction
+    // that publishes the Cup. This fences a concurrent inactivity retirement:
+    // if retirement wins, generation sees the missing profile; if Cup creation
+    // wins, retirement's read of the Cup root conflicts and is retried.
+    const participants = Array.isArray(cupData?.participants) ? cupData.participants : [];
+    const participantIds = participants.map((team: any) => String(team?.id || '').trim());
+    if (participants.length !== TOTAL_TEAMS ||
+        participantIds.some((id: string) => !id) ||
+        new Set(participantIds).size !== TOTAL_TEAMS) {
+      throw new Error('CUP_PARTICIPANT_FIELD_INVALID_DURING_COMMIT');
+    }
+    const participantProfiles = await Promise.all(participantIds.map((participantId: string) =>
+      tx.get(db.collection('players_v14').doc(participantId))
+    ));
+    for (let index = 0; index < participantIds.length; index++) {
+      const participant = participants[index] || {};
+      const profileSnap = participantProfiles[index];
+      if (!profileSnap.exists) {
+        throw new Error(`CUP_PARTICIPANT_PROFILE_MISSING_DURING_COMMIT:${participantIds[index]}`);
+      }
+      if (participant.isBot !== true) {
+        const expectedCreatedAtMs = Number(participant.clubCreatedAtMs);
+        const profile = profileSnap.data() || {};
+        const actualCreatedAtMs = cupProfileCreatedAtMillis(profile.createdAt);
+        if (!Number.isSafeInteger(expectedCreatedAtMs) || expectedCreatedAtMs <= 0 ||
+            actualCreatedAtMs !== expectedCreatedAtMs || profile.isBot === true) {
+          throw new Error(`CUP_PARTICIPANT_PROFILE_GENERATION_CHANGED:${participantIds[index]}`);
+        }
+      }
+    }
+
     // One transaction commits all 120 participant snapshots, 56 opening
-    // fixtures and the Cup root (177 writes total). Reading the reset config
-    // here makes this write set conflict with a concurrent reset-marker claim.
+    // fixtures and the Cup root (177 writes total). Reading every profile
+    // here also fences concurrent retirement and club-generation changes.
     for (const snapshot of snapshotWrites) tx.create(snapshot.ref, snapshot.data);
     for (const fixture of fixtureWrites) tx.create(fixture.ref, fixture.data);
     tx.create(cupRef, cupData);
@@ -574,6 +620,7 @@ export async function generatePyramidCup(
       cupId: id,
       season,
       teamId: team.id,
+      clubCreatedAtMs: team.clubCreatedAtMs ?? null,
       matchSnapshot: team.matchSnapshot,
       createdAt: FieldValue.serverTimestamp(),
     },
@@ -822,6 +869,10 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
     const [ledgerSnap, playerSnap] = await Promise.all([tx.get(ledgerRef), tx.get(playerRef)]);
     if (!playerSnap.exists) throw new Error('CUP_PRIZE_RECIPIENT_PROFILE_MISSING');
     const player = playerSnap.data() || {};
+    if (team.clubCreatedAtMs !== undefined && team.clubCreatedAtMs !== null &&
+        cupProfileCreatedAtMillis(player.createdAt) !== team.clubCreatedAtMs) {
+      throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_CHANGED');
+    }
     const trophyState = resolveCupPrizeTrophyState(player.trophies, season);
     if (!trophyState) throw new Error('CUP_PRIZE_TROPHY_COLLECTION_INVALID');
     const trophyId = `pyramid-cup-season-${season}`;

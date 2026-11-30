@@ -14,7 +14,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
 }, async t => {
   assert.match(emulatorHost, /^(127[.]0[.]0[.]1|localhost):[0-9]+$/);
 
-  const [{ getAdminDb }, { getTableId, MAX_LEVELS, TEAMS_PER_GROUP }, { MATCH_COLLECTIONS }, { generatePyramidCup, preparePyramidCupForSeason, runPyramidCupCycle }, { resolveUniversalMatchDocument }] = await Promise.all([
+  const [{ getAdminDb }, { getTableId, MAX_LEVELS, TEAMS_PER_GROUP }, { MATCH_COLLECTIONS }, { generatePyramidCup, preparePyramidCupForSeason, runPyramidCupCycle, commitPyramidCupCreation }, { resolveUniversalMatchDocument }] = await Promise.all([
     import('../src/lib/firebase-admin.ts'),
     import('../src/app/lib/leagues-data.ts'),
     import('../src/app/lib/match-storage.ts'),
@@ -29,6 +29,8 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   expectedFirstKickoff.setUTCHours(4, 0, 0, 0);
   const configRef = db.collection('system_v1').doc('season_config');
   const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
+  const generationProbeCupRef = db.collection('cup_pyramid_v1').doc('cup_s3_lALPHA');
+  const humanCreatedAt = '2026-11-01T00:00:00.000Z';
   const tableRefs = [];
   const fixtureRefs = [];
   const playerRefs = [];
@@ -46,7 +48,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
 
   t.after(async () => {
     const batch = db.batch();
-    [configRef, cupRef, ...tableRefs, ...fixtureRefs, ...playerRefs, ...participantSnapshotRefs, ...economyRefs].forEach(ref => batch.delete(ref));
+    [configRef, cupRef, generationProbeCupRef, ...tableRefs, ...fixtureRefs, ...playerRefs, ...participantSnapshotRefs, ...economyRefs].forEach(ref => batch.delete(ref));
     await batch.commit().catch(() => undefined);
     const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
     if (app) await deleteApp(app).catch(() => undefined);
@@ -95,6 +97,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
           id,
           isBot: id.startsWith('BOT_'),
           credits: 1_000_000,
+          ...(id === humanUid ? { createdAt: humanCreatedAt } : {}),
           clubName: name,
           displayName: name,
           strategy: 'Balanced Play',
@@ -190,6 +193,26 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   assert.equal(cup.byeCount, 0);
   assert.equal(cup.formatVersion, 4);
   assert.equal(cup.format, 'D1_REST_OPENING_ROUND');
+  const humanParticipant = cup.participants.find(team => team.id === humanUid);
+  assert.equal(humanParticipant.clubCreatedAtMs, Date.parse(humanCreatedAt));
+
+  // The publish transaction must reject a participant retired or recreated
+  // after the roster snapshots were loaded but before the Cup root is written.
+  const humanProfileRef = db.collection('players_v14').doc(humanUid);
+  const originalHumanProfile = (await humanProfileRef.get()).data();
+  const generationProbeData = { ...cup, id: generationProbeCupRef.id, season: 3 };
+  await humanProfileRef.delete();
+  await assert.rejects(
+    () => commitPyramidCupCreation(db, configRef, generationProbeCupRef, [], [], generationProbeData),
+    /CUP_PARTICIPANT_PROFILE_MISSING_DURING_COMMIT/,
+  );
+  await humanProfileRef.set(originalHumanProfile);
+  await humanProfileRef.update({ createdAt: '2026-11-02T00:00:00.000Z' });
+  await assert.rejects(
+    () => commitPyramidCupCreation(db, configRef, generationProbeCupRef, [], [], generationProbeData),
+    /CUP_PARTICIPANT_PROFILE_GENERATION_CHANGED/,
+  );
+  await humanProfileRef.set(originalHumanProfile);
   assert.equal(cup.totalMatches, 119);
   assert.equal(cup.openingRoundRestCount, 8);
   assert.equal(cup.rounds.r1.length, 56);

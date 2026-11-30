@@ -136,6 +136,7 @@ test('Cup prize settlement refuses malformed balances and trophy collections ins
 
   assert.match(settlement, /resolveCupPrizeBalance\(player\.credits, amount\)/);
   assert.match(settlement, /resolveCupPrizeTrophyState\(player\.trophies, season\)/);
+  assert.match(settlement, /CUP_PRIZE_RECIPIENT_GENERATION_CHANGED/);
   assert.match(settlement, /CUP_PRIZE_RECIPIENT_BALANCE_INVALID/);
   assert.match(settlement, /CUP_PRIZE_TROPHY_COLLECTION_INVALID/);
   assert.match(settlement, /credits: balance\.balanceAfter/);

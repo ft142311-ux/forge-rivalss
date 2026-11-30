@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveClubInactivity } = require('./club-inactivity-policy');
+const { resolveClubInactivity, resolveCupRetirementFence } = require('./club-inactivity-policy');
 const { timestampToMillis } = require('./registration-core');
 const { randomUUID } = require('node:crypto');
 const { FieldPath } = require('firebase-admin/firestore');
@@ -501,6 +501,7 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
     .doc(`${expectedSlotId}_G${targetGeneration}`);
   const botRef = db.collection('players_v14').doc(botId);
   const archiveRef = db.collection('inactive_clubs_v1').doc(uid);
+  const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_l${LEAGUE_ID}`);
   const matchesQuery = db.collection('matches_v2')
     .where('season', '==', season)
     .where('leagueId', '==', LEAGUE_ID)
@@ -516,13 +517,14 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
   const marketAsLegacyBidderQuery = db.collection('market_v7').where('highestBidderUid', '==', uid);
 
   const result = await db.runTransaction(async (transaction) => {
-    const [freshPlayer, slots, table, bot, archive, matches, pending, latestActivity, activeConfig, history, marketAsSeller, marketAsBidder, marketAsLegacyBidder] = await Promise.all([
+    const [freshPlayer, slots, table, bot, archive, matches, cup, pending, latestActivity, activeConfig, history, marketAsSeller, marketAsBidder, marketAsLegacyBidder] = await Promise.all([
       transaction.get(playerRef),
       transaction.get(slotQuery),
       transaction.get(tableRef),
       transaction.get(botRef),
       transaction.get(archiveRef),
       transaction.get(matchesQuery),
+      transaction.get(cupRef),
       transaction.get(pendingRef),
       transaction.get(activityRef),
       transaction.get(configRef),
@@ -609,6 +611,15 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
     }
     if (activeMarketLots.size > 0) {
       return { action: 'DEFERRED_MARKET_ACTIVITY', activeMarketLotCount: activeMarketLots.size };
+    }
+
+    const cupFence = resolveCupRetirementFence(cup.exists ? cup.data() || {} : null, uid);
+    if (cupFence.defer) {
+      return {
+        action: cupFence.reason === 'ACTIVE_CUP_PARTICIPANT' ? 'DEFERRED_CUP_ACTIVE' : 'DEFERRED_CUP_STATE_UNKNOWN',
+        cupId: cupFence.cupId || cupRef.id,
+        reason: cupFence.reason,
+      };
     }
 
     for (const matchDoc of matches.docs) {
