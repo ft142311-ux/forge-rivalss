@@ -2,18 +2,19 @@ import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getFirestore, initializeFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import { firebaseConfig } from "./config";
+import { resolveFirebaseEmulatorHost } from "./config-resolver";
 
 /**
  * Returns initialized Firebase services.
  * This function is isomorphic and can be called from both client and server (Server Actions).
- * 
+ *
  * Optimized for Firebase Studio / Cloud Workstations:
  * Forces Long Polling and disables Fetch Streams to ensure connectivity through proxies.
  */
 function getSdks(app: FirebaseApp) {
   let firestore;
   try {
-    // В облачных средах и проксированных окружениях принудительное включение 
+    // В облачных средах и проксированных окружениях принудительное включение
     // long polling и отключение fetch streams значительно повышает стабильность.
     firestore = initializeFirestore(app, {
       experimentalForceLongPolling: true,
@@ -30,14 +31,17 @@ function getSdks(app: FirebaseApp) {
   const isBrowser = typeof window !== 'undefined';
 
   if (useLocalEmulators && isBrowser) {
+    // If the app is opened from a phone, window.location.hostname is the
+    // computer's LAN IP. Loopback here would incorrectly target the phone.
+    const emulatorHost = resolveFirebaseEmulatorHost(window.location.hostname);
     try {
-      connectAuthEmulator(auth, 'http://localhost:9099');
+      connectAuthEmulator(auth, `http://${emulatorHost}:9099`);
     } catch {
       // Auth emulator may already be connected.
     }
 
     try {
-      connectFirestoreEmulator(firestore, '127.0.0.1', 8080);
+      connectFirestoreEmulator(firestore, emulatorHost, 8080);
     } catch {
       // Firestore emulator may already be connected.
     }
