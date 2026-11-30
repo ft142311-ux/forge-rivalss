@@ -84,6 +84,34 @@ test('legacy locally acknowledged bare IDs still suppress stale badge entries ac
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['local-viewed']), 1);
 });
 
+test('legacy bare viewed IDs do not suppress distinct reports with colliding document IDs', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'same-id', { type: 'league', homeId: uid }),
+    record(MATCH_COLLECTIONS.cup, 'same-id', { type: 'cup', awayId: uid }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['same-id']), 2);
+});
+
+test('legacy bare viewed IDs still suppress explicit mirrors of one logical report', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'same-id', {
+      type: 'league', homeId: uid, matchInstanceId: 'shared-match',
+    }),
+    record(MATCH_COLLECTIONS.cup, 'same-id', {
+      type: 'cup', awayId: uid, matchInstanceId: 'shared-match',
+    }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['same-id']), 0);
+});
+
+test('a foreign report with the same ID makes a legacy bare acknowledgement ambiguous', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'same-id', { type: 'league', homeId: uid }),
+    record(MATCH_COLLECTIONS.cup, 'same-id', { type: 'cup', awayId: 'another-manager' }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, ['same-id']), 1);
+});
+
 test('unread badge recognizes a manager UID even when legacy club identity fields differ', () => {
   const records = [
     record(MATCH_COLLECTIONS.cup, 'uid-fallback', {

@@ -35,14 +35,42 @@ export function countUnreadMatchReportRecords(
   const leagueRank = Number(league.rank);
   const locallyViewed = new Set(locallyViewedIds);
   const cutoff = Number.isSafeInteger(unreadCutoffMs) && unreadCutoffMs > 0 ? unreadCutoffMs : 0;
+  // Legacy clients stored bare document IDs before collection-scoped keys existed.
+  // A bare ID is safe only when every canonical record with that ID resolves to
+  // the same logical report; otherwise it could hide an unrelated Cup/league match.
+  const copyKeysById = new Map<string, Set<string>>();
+  const copyKeysByScopedId = new Map<string, string | null>();
+  for (const record of records) {
+    const match = record?.match || {};
+    const id = String(record?.id || match.id || '');
+    if (!id) continue;
+    const scopedId = getMatchReportScopedId(record.collectionName, id);
+    const copyKey = getMatchReportCopyKey(record.collectionName, id, match);
+    copyKeysByScopedId.set(scopedId, copyKey);
+    if (!copyKey) continue;
+    const keys = copyKeysById.get(id) || new Set<string>();
+    keys.add(copyKey);
+    copyKeysById.set(id, keys);
+  }
+
   const unreadIds = new Set<string>();
   for (const record of records) {
     const match = record?.match || {};
     const id = String(record?.id || match.id || '');
     if (!id) continue;
-    const finished = isMatchReportFinished(match);
     const scopedId = getMatchReportScopedId(record.collectionName, id);
-    if (!finished || match.seen === true || match.reportStatus === 'viewed' || locallyViewed.has(scopedId) || locallyViewed.has(id)) continue;
+    const copyKey = copyKeysByScopedId.get(scopedId);
+    if (!copyKey) continue;
+    const legacyBareIdIsUnambiguous =
+      locallyViewed.has(id) && copyKeysById.get(id)?.size === 1;
+    const finished = isMatchReportFinished(match);
+    if (
+      !finished ||
+      match.seen === true ||
+      match.reportStatus === 'viewed' ||
+      locallyViewed.has(scopedId) ||
+      legacyBareIdIsUnambiguous
+    ) continue;
     // Historical reports that predate the one-time per-manager baseline stay in Match Center history.
     if (cutoff > 0 && getReportTimestamp(match) <= cutoff) continue;
     if (!isMatchWithinClubLifetime(match, profileCreatedAt)) continue;
@@ -60,8 +88,7 @@ export function countUnreadMatchReportRecords(
     if (!participant && !rankBasedLeagueParticipant) continue;
     // Different collections may contain different matches with the same Firestore ID.
     // Collapse only explicit shared identities or copies whose mode points elsewhere.
-    const copyKey = getMatchReportCopyKey(record.collectionName, id, match);
-    if (copyKey) unreadIds.add(copyKey);
+    unreadIds.add(copyKey);
   }
   return unreadIds.size;
 }
