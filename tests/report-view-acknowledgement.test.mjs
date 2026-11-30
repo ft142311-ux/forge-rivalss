@@ -43,7 +43,7 @@ test('server refuses acknowledgements for missing or unfinished report documents
 
 test('finishing a report waits for the viewed acknowledgement before leaving', () => {
   assert.match(matchPage, /const handleNext = async/);
-  assert.match(matchPage, /await markMatchIdAsSeen\(viewedId\)/);
+  assert.match(matchPage, /await markMatchIdAsSeen\(viewedId, String\(matchData\?\.reportCollection \|\| matchCollectionFromUrl \|\| ''\) \|\| undefined\)/);
   assert.match(matchPage, /disabled=\{isFinalizingReview\}/);
 });
 
@@ -90,7 +90,7 @@ test('view acknowledgement rechecks the reset marker and only the selected logic
   assert.match(action, /copiesToAcknowledge/);
   assert.match(action, /matchSnaps\.some\(\(snap: any\) => snap\.exists\)/);
   assert.match(action, /tx\.update\(candidate\.ref/);
-  assert.match(action, /updatedCopies: acknowledged\.length/);
+  assert.match(action, /updatedCopies: copiesToAcknowledge\.length/);
   assert.ok(action.indexOf('Promise.all') < action.indexOf('tx.update(candidate.ref'));
   assert.ok(!action.includes('await ref.update('));
 });

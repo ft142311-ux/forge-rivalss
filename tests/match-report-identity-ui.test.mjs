@@ -10,6 +10,7 @@ test('match player carries the authoritative report collection into presentation
   assert.ok(matchPage.includes('reportCollection: response.collection'));
   assert.ok(matchPage.includes("searchParams.get('collection')"));
   assert.ok(matchPage.includes('getMatchReportAction(idToken, matchIdFromUrl, matchCollectionFromUrl)'));
+  assert.ok(matchPage.includes("['MATCH_ACCESS_DENIED', 'MATCH_COLLECTION_REQUIRED', 'INVALID_MATCH_COLLECTION'].includes(lookupError)"));
   assert.ok(matchPage.includes('isLeagueReportForCurrentGroup(matchData, reportLeagueContext, matchData.reportCollection)'));
   assert.ok(matchPage.includes('isMatchSideForManager(resolvedMatchData,'));
   assert.equal(matchPage.includes('Number(resolvedMatchData.homeRank) === Number(rank)'), false);

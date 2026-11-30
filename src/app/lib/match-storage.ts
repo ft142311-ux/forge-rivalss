@@ -75,7 +75,7 @@ export function getMatchReportScopedId(collectionName: string, id: string): stri
 /**
  * Resolve a report-copy identity without collapsing unrelated documents that
  * happen to share a Firestore document ID in different mode collections.
- * Intentional mirrors can share matchInstanceId/reportId; legacy copies with
+ * Intentional mirrors can share matchInstanceId; legacy copies with
  * explicit mode metadata are kept only in their canonical collection.
  */
 export function getMatchReportCopyKey(collectionName: string, id: string, match: any): string | null {
@@ -90,6 +90,6 @@ export function getMatchReportCopyKey(collectionName: string, id: string, match:
       ? declaredCollection
       : normalizedCollection;
   if (canonicalCollection && canonicalCollection !== normalizedCollection) return null;
-  const sharedIdentity = String(match?.matchInstanceId || match?.reportId || '').trim();
+  const sharedIdentity = String(match?.matchInstanceId || '').trim();
   return sharedIdentity ? `match:${sharedIdentity}` : getMatchReportScopedId(normalizedCollection, normalizedId);
 }

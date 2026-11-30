@@ -388,7 +388,7 @@ export async function getMyUnreadMatchReportsCountAction(
 
   const locallyViewedIds = Array.isArray(rawLocalViewedIds)
     ? rawLocalViewedIds
-        .filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 18000)
+        .filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1800)
         .slice(-2000)
     : [];
   const requestedCutoff = Number(rawUnreadCutoff);

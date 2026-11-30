@@ -124,7 +124,9 @@ function MatchContent() {
         const idToken = await user.getIdToken();
         const response = await getMatchReportAction(idToken, matchIdFromUrl, matchCollectionFromUrl);
         if (cancelled) return;
-        setMatchData(response.success ? { ...response.match, reportCollection: response.collection } : response.error === 'MATCH_ACCESS_DENIED' ? null : localMatch || null);
+        const lookupError = String(response.error || '');
+        const failClosed = ['MATCH_ACCESS_DENIED', 'MATCH_COLLECTION_REQUIRED', 'INVALID_MATCH_COLLECTION'].includes(lookupError);
+        setMatchData(response.success ? { ...response.match, reportCollection: response.collection } : failClosed ? null : localMatch || null);
       } catch (error) {
         console.error('[MATCH] Firestore lookup failed; trying local history:', error);
         if (!cancelled) setMatchData(localMatch || null);

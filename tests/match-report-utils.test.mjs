@@ -256,7 +256,8 @@ test('Universal Match Core and Pyramid Cup share the terminal match-report predi
 
 test('match report lookup prefers a completed canonical copy over an unfinished legacy mirror', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  assert.match(action, /Promise\.all\(MATCH_REPORT_COLLECTIONS\.map/);
+  assert.match(action, /const collections = requestedCollection \? \[requestedCollection\] : MATCH_REPORT_COLLECTIONS/);
+  assert.match(action, /Promise\.all\(collections\.map/);
   assert.match(action, /isCanonicalMatchReportCopy/);
   assert.match(action, /Number\(isMatchReportFinished\(right\.match\)\) - Number\(isMatchReportFinished\(left\.match\)\)/);
   assert.match(action, /Number\(isCanonicalMatchReportCopy\(right\.collectionName, right\.match\)\)/);

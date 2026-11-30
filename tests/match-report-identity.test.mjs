@@ -33,3 +33,10 @@ test('collection selectors reject unknown Firestore paths', () => {
   assert.equal(isMatchReportCollectionName(MATCH_COLLECTIONS.cup), true);
   assert.equal(isMatchReportCollectionName('players_v14'), false);
 });
+
+
+test('generic reportId values do not merge unrelated documents across collections', () => {
+  const leagueKey = getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'same-id', { reportId: 'same-id' });
+  const cupKey = getMatchReportCopyKey(MATCH_COLLECTIONS.cup, 'same-id', { reportId: 'same-id' });
+  assert.notEqual(leagueKey, cupKey);
+});
