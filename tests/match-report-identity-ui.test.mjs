@@ -8,6 +8,8 @@ const reportsPage = read('../src/app/reports/page.tsx');
 
 test('match player carries the authoritative report collection into presentation', () => {
   assert.ok(matchPage.includes('reportCollection: response.collection'));
+  assert.ok(matchPage.includes("searchParams.get('collection')"));
+  assert.ok(matchPage.includes('getMatchReportAction(idToken, matchIdFromUrl, matchCollectionFromUrl)'));
   assert.ok(matchPage.includes('isLeagueReportForCurrentGroup(matchData, reportLeagueContext, matchData.reportCollection)'));
   assert.ok(matchPage.includes('isMatchSideForManager(resolvedMatchData,'));
   assert.equal(matchPage.includes('Number(resolvedMatchData.homeRank) === Number(rank)'), false);
@@ -16,6 +18,8 @@ test('match player carries the authoritative report collection into presentation
 
 test('reports queue annotates collection origins and does not identify Cup teams by rank', () => {
   assert.ok(reportsPage.includes('reportCollection: MATCH_COLLECTIONS.cup'));
+  assert.ok(reportsPage.includes('getMatchReportCopyKey(collectionName, String(m.id), m)'));
+  assert.ok(reportsPage.includes('&collection=${encodeURIComponent(nextCollection)}'));
   assert.ok(reportsPage.includes('reportCollection: MATCH_COLLECTIONS.league'));
   assert.ok(reportsPage.includes("isMatchSideForManager(report, 'home'"));
   assert.ok(reportsPage.includes("isMatchSideForManager(report, 'away'"));

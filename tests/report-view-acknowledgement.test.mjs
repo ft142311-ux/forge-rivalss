@@ -13,7 +13,7 @@ test('view acknowledgement waits for server acceptance before local unread suppr
   assert.notEqual(start, -1);
   const end = store.indexOf('const recordMatch = useCallback', start);
   const block = store.slice(start, end);
-  assert.ok(block.indexOf('await markMatchViewedAction(idToken, matchId)') < block.indexOf('rememberViewedMatchId(matchId)'));
+  assert.ok(block.indexOf('await markMatchViewedAction(idToken, matchId, reportCollection)') < block.indexOf('rememberViewedMatchId(matchId, reportCollection)'));
   assert.match(block, /result\.persisted !== true/);
   assert.match(block, /return true/);
   assert.match(block, /return false/);
@@ -26,7 +26,7 @@ test('scheduled match previews can exit without acknowledging a report', () => {
   const end = matchPage.indexOf('if (isUserLoading', start);
   const handler = matchPage.slice(start, end);
   assert.match(handler, /if \(isMatchReportFinished\(matchData\)\)/);
-  assert.ok(handler.indexOf('await markMatchIdAsSeen(viewedId)') < handler.indexOf("router.replace('/')"));
+  assert.ok(handler.indexOf('await markMatchIdAsSeen(viewedId, String(matchData?.reportCollection || matchCollectionFromUrl || \'\') || undefined)') < handler.indexOf("router.replace('/')"));
   assert.match(handler, /if \(!acknowledged\)[\s\S]*?return;/);
   assert.match(handler, /Upcoming or scheduled matches may be inspected/);
 });
@@ -77,7 +77,7 @@ test('report lookup, league queue and acknowledgement share every participant id
   assert.doesNotMatch(leagueReports, /raw\.homeId \|\| raw\.homeUid/);
 });
 
-test('view acknowledgement rechecks the reset marker and every report copy in one transaction', () => {
+test('view acknowledgement rechecks the reset marker and only the selected logical report copies in one transaction', () => {
   const start = matchReportAction.indexOf('export async function markMatchViewedAction');
   const end = matchReportAction.indexOf('/** Authenticated, profile-scoped queue', start);
   const action = matchReportAction.slice(start, end);
@@ -86,6 +86,8 @@ test('view acknowledgement rechecks the reset marker and every report copy in on
   assert.ok(action.includes('stagingSeasonOneResetInProgress'));
   assert.match(action, /const candidates = MATCH_REPORT_COLLECTIONS\.map/);
   assert.match(action, /candidates\.map\(candidate => tx\.get\(candidate\.ref\)\)/);
+  assert.match(action, /requestedCollection/);
+  assert.match(action, /copiesToAcknowledge/);
   assert.match(action, /matchSnaps\.some\(\(snap: any\) => snap\.exists\)/);
   assert.match(action, /tx\.update\(candidate\.ref/);
   assert.match(action, /updatedCopies: acknowledged\.length/);

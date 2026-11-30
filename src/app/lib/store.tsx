@@ -14,6 +14,7 @@ import { useUser, initializeFirebase } from '@/firebase';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
+import { getCanonicalMatchReportCollection, getMatchReportScopedId } from './match-storage';
 import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
@@ -128,7 +129,7 @@ interface GameState {
   updateProfileName: (name: string) => void;
   updateProfileCountry: (country: string) => void;
   recordMatch: (winner: string, result: any, reward: number, opponentName: string, type: string, playedAt: string, matchId?: string, extraData?: any) => void;
-  markMatchIdAsSeen: (id: string) => Promise<boolean>;
+  markMatchIdAsSeen: (id: string, collectionName?: string) => Promise<boolean>;
   deleteMatchHistoryEntry: (id: string) => void;
   clearMatchHistory: () => void;
   upgradeManagerSkill: (skillKey: keyof GameState['managerSkills']) => void;
@@ -161,12 +162,13 @@ interface GameState {
 const STORAGE_KEY = 'lote_game_state_v245';
 const VIEWED_MATCH_IDS_KEY = `${STORAGE_KEY}:viewed-match-ids`;
 
-function rememberViewedMatchId(id: string) {
+function rememberViewedMatchId(id: string, collectionName?: string) {
   if (typeof window === 'undefined' || !id) return;
   try {
+    const scopedId = collectionName ? getMatchReportScopedId(collectionName, id) : id;
     const current = JSON.parse(localStorage.getItem(VIEWED_MATCH_IDS_KEY) || '[]');
     const ids = Array.isArray(current) ? current.map(String).filter(Boolean) : [];
-    if (!ids.includes(id)) ids.push(id);
+    if (!ids.includes(scopedId)) ids.push(scopedId);
     localStorage.setItem(VIEWED_MATCH_IDS_KEY, JSON.stringify(ids.slice(-2000)));
   } catch {
     // Counter must never depend on localStorage being available.
@@ -555,13 +557,14 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     updateLineup({ [role]: pId });
   }, [updateLineup]);
 
-  const markMatchIdAsSeen = useCallback(async (id: string): Promise<boolean> => {
+  const markMatchIdAsSeen = useCallback(async (id: string, collectionName?: string): Promise<boolean> => {
     const matchId = String(id || '').trim();
+    const reportCollection = String(collectionName || '').trim() || undefined;
     if (!matchId || !user?.uid) return false;
 
     try {
       const idToken = await user.getIdToken(true);
-      const result = await markMatchViewedAction(idToken, matchId);
+      const result = await markMatchViewedAction(idToken, matchId, reportCollection);
       if (!result?.success || !('persisted' in result) || result.persisted !== true) {
         console.warn('[MATCH REPORT] Server acknowledgement failed:', result?.error || 'ACKNOWLEDGEMENT_NOT_PERSISTED');
         return false;
@@ -570,12 +573,16 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       const viewedAt = new Date().toISOString();
       const markSeen = (m: any) => {
         if (!m || String(m.id || '') !== matchId) return m;
+        if (reportCollection) {
+          const candidateCollection = String(m.reportCollection || getCanonicalMatchReportCollection(m) || '');
+          if (candidateCollection !== reportCollection) return m;
+        }
         return { ...m, seen: true, reportStatus: 'viewed', viewedAt };
       };
 
       // Only suppress the unread badge after the server has verified that this
       // manager owns a completed report and persisted the acknowledgement.
-      rememberViewedMatchId(matchId);
+      rememberViewedMatchId(matchId, reportCollection);
       setState(prev => {
         const nextState = {
           ...prev,

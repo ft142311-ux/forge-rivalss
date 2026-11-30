@@ -3,7 +3,7 @@
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { FieldValue } from 'firebase-admin/firestore';
-import { getCanonicalMatchReportCollection, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
+import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
 import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 
@@ -18,6 +18,9 @@ function isMatchReportParticipant(match: any, uid: string): boolean {
 }
 
 function isCanonicalMatchReportCopy(collectionName: string, match: any): boolean {
+  const hasExplicitMode = Boolean(String(match?.matchType || match?.type || '').trim());
+  const hasDeclaredCollection = Boolean(String(match?.reportCollection || '').trim());
+  if (!hasExplicitMode && !hasDeclaredCollection) return true;
   return getCanonicalMatchReportCollection(match) === collectionName;
 }
 
@@ -62,15 +65,17 @@ function serializeMatchReport(value: any): any {
 }
 
 /** Securely loads a match report from its mode-specific collection. */
-export async function getMatchReportAction(idToken: string, matchId: string) {
+export async function getMatchReportAction(idToken: string, matchId: string, requestedCollectionName?: string | null) {
   const { uid } = await requireServerActor(idToken);
   const id = String(matchId || '').trim();
   if (!id) return { success: false, error: 'INVALID_MATCH_ID' };
+  const requestedCollection = requestedCollectionName == null || String(requestedCollectionName).trim() === '' ? null : String(requestedCollectionName).trim();
+  if (requestedCollection && !isMatchReportCollectionName(requestedCollection)) return { success: false, error: 'INVALID_MATCH_COLLECTION' };
+  const collections = requestedCollection ? [requestedCollection] : MATCH_REPORT_COLLECTIONS;
   const db = getAdminDb();
-
   const profileSnap = await db.collection('players_v14').doc(uid).get();
   const profile = profileSnap.exists ? profileSnap.data() || {} : null;
-  const copies = await Promise.all(MATCH_REPORT_COLLECTIONS.map(async (collectionName, index) => ({
+  const copies = await Promise.all(collections.map(async (collectionName, index) => ({
     collectionName,
     index,
     snap: await db.collection(collectionName).doc(id).get(),
@@ -82,6 +87,7 @@ export async function getMatchReportAction(idToken: string, matchId: string) {
     if (!copy.snap.exists) continue;
     found = true;
     const match: any = copy.snap.data() || {};
+    if (getMatchReportCopyKey(copy.collectionName, id, match) === null) continue;
     if (!profile || !isMatchWithinClubLifetime(match, profile.createdAt)) continue;
 
     const participant = isMatchReportParticipant(match, uid);
@@ -97,6 +103,10 @@ export async function getMatchReportAction(idToken: string, matchId: string) {
   }
 
   if (!authorized.length) return { success: false, error: found ? 'MATCH_ACCESS_DENIED' : 'MATCH_NOT_FOUND' };
+  if (!requestedCollection) {
+    const reportKeys = new Set(authorized.map(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match)).filter((key): key is string => Boolean(key)));
+    if (reportKeys.size > 1) return { success: false, error: 'MATCH_COLLECTION_REQUIRED' };
+  }
   authorized.sort((left, right) =>
     Number(isMatchReportFinished(right.match)) - Number(isMatchReportFinished(left.match)) ||
     Number(isCanonicalMatchReportCopy(right.collectionName, right.match)) -
@@ -116,12 +126,14 @@ export async function getMatchReportAction(idToken: string, matchId: string) {
  * Client writes to all match-mode collections are forbidden by firestore.rules,
  * so viewed state must be persisted through Admin SDK.
  */
-export async function markMatchViewedAction(idToken: string, matchId: string) {
+export async function markMatchViewedAction(idToken: string, matchId: string, requestedCollectionName?: string | null) {
   try {
     const { uid } = await requireServerActor(idToken);
     const id = String(matchId || '').trim();
     if (!id) return { success: false, error: 'INVALID_MATCH_ID' };
 
+    const requestedCollection = requestedCollectionName == null || String(requestedCollectionName).trim() === '' ? null : String(requestedCollectionName).trim();
+    if (requestedCollection && !isMatchReportCollectionName(requestedCollection)) return { success: false, error: 'INVALID_MATCH_COLLECTION' };
     const db = getAdminDb();
     const candidates = MATCH_REPORT_COLLECTIONS.map(collectionName => ({
       collectionName,
@@ -160,6 +172,7 @@ export async function markMatchViewedAction(idToken: string, matchId: string) {
         const snap = matchSnaps[index];
         if (!snap?.exists) continue;
         const match = snap.data() || {};
+        if (getMatchReportCopyKey(candidates[index].collectionName, id, match) === null) continue;
         if (!isMatchWithinClubLifetime(match, profile.createdAt)) continue;
 
         const participant = isMatchReportParticipant(match, uid);
@@ -171,7 +184,7 @@ export async function markMatchViewedAction(idToken: string, matchId: string) {
           unfinishedParticipantFound = true;
           continue;
         }
-        acknowledged.push(candidates[index]);
+        acknowledged.push({ ...candidates[index], match });
       }
 
       if (!acknowledged.length) {
@@ -181,10 +194,32 @@ export async function markMatchViewedAction(idToken: string, matchId: string) {
         };
       }
 
+      let copiesToAcknowledge = acknowledged;
+      if (requestedCollection) {
+        const selected = acknowledged.find(copy => copy.collectionName === requestedCollection);
+        if (!selected) {
+          const selectedExists = candidates.some((candidate, index) => candidate.collectionName === requestedCollection && matchSnaps[index]?.exists);
+          return { success: false, error: selectedExists && unfinishedParticipantFound ? 'MATCH_NOT_FINISHED' : selectedExists ? 'MATCH_ACCESS_DENIED' : 'MATCH_NOT_FOUND' };
+        }
+        const selectedKey = getMatchReportCopyKey(selected.collectionName, id, selected.match);
+        copiesToAcknowledge = selectedKey ? acknowledged.filter(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match) === selectedKey) : [selected];
+      } else if (acknowledged.length > 1) {
+        const reportKeys = new Set(acknowledged.map(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match)).filter((key): key is string => Boolean(key)));
+        if (reportKeys.size > 1) return { success: false, error: 'MATCH_COLLECTION_REQUIRED' };
+        const ordered = [...acknowledged].sort((left, right) =>
+          Number(isMatchReportFinished(right.match)) - Number(isMatchReportFinished(left.match)) ||
+          Number(isCanonicalMatchReportCopy(right.collectionName, right.match)) - Number(isCanonicalMatchReportCopy(left.collectionName, left.match)) ||
+          MATCH_REPORT_COLLECTIONS.indexOf(left.collectionName as any) - MATCH_REPORT_COLLECTIONS.indexOf(right.collectionName as any)
+        );
+        const primary = ordered[0];
+        const primaryKey = getMatchReportCopyKey(primary.collectionName, id, primary.match);
+        copiesToAcknowledge = primaryKey ? acknowledged.filter(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match) === primaryKey) : [primary];
+      }
+
       // update is non-creating: the transaction never recreates a report that
       // was deleted between the collection lookup and this acknowledgement.
       const viewedAt = FieldValue.serverTimestamp();
-      for (const candidate of acknowledged) {
+      for (const candidate of copiesToAcknowledge) {
         tx.update(candidate.ref, {
           seen: true,
           reportStatus: 'viewed',
@@ -194,8 +229,8 @@ export async function markMatchViewedAction(idToken: string, matchId: string) {
       return {
         success: true,
         persisted: true,
-        collections: acknowledged.map(candidate => candidate.collectionName),
-        updatedCopies: acknowledged.length,
+        collections: copiesToAcknowledge.map(candidate => candidate.collectionName),
+        updatedCopies: copiesToAcknowledge.length,
       };
     });
   } catch (error: any) {
@@ -353,7 +388,7 @@ export async function getMyUnreadMatchReportsCountAction(
 
   const locallyViewedIds = Array.isArray(rawLocalViewedIds)
     ? rawLocalViewedIds
-        .filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 180)
+        .filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 18000)
         .slice(-2000)
     : [];
   const requestedCutoff = Number(rawUnreadCutoff);

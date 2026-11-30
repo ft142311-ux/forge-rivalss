@@ -60,3 +60,36 @@ export const MATCH_REPORT_COLLECTIONS = [
   MATCH_COLLECTIONS.tournament,
   MATCH_COLLECTIONS.trial,
 ] as const;
+
+
+/** Validate a collection supplied by a report route before using it as a storage selector. */
+export function isMatchReportCollectionName(value: unknown): value is (typeof MATCH_REPORT_COLLECTIONS)[number] {
+  return typeof value === 'string' && (MATCH_REPORT_COLLECTIONS as readonly string[]).includes(value);
+}
+
+/** Stable browser/local-storage key for one report document in one collection. */
+export function getMatchReportScopedId(collectionName: string, id: string): string {
+  return `${collectionName}/${id}`;
+}
+
+/**
+ * Resolve a report-copy identity without collapsing unrelated documents that
+ * happen to share a Firestore document ID in different mode collections.
+ * Intentional mirrors can share matchInstanceId/reportId; legacy copies with
+ * explicit mode metadata are kept only in their canonical collection.
+ */
+export function getMatchReportCopyKey(collectionName: string, id: string, match: any): string | null {
+  const normalizedCollection = String(collectionName || '').trim();
+  const normalizedId = String(id || '').trim();
+  if (!normalizedId || !isMatchReportCollectionName(normalizedCollection)) return null;
+  const explicitMode = String(match?.matchType || match?.type || '').trim();
+  const declaredCollection = String(match?.reportCollection || '').trim();
+  const canonicalCollection = explicitMode
+    ? getCanonicalMatchReportCollection(match)
+    : isMatchReportCollectionName(declaredCollection)
+      ? declaredCollection
+      : normalizedCollection;
+  if (canonicalCollection && canonicalCollection !== normalizedCollection) return null;
+  const sharedIdentity = String(match?.matchInstanceId || match?.reportId || '').trim();
+  return sharedIdentity ? `match:${sharedIdentity}` : getMatchReportScopedId(normalizedCollection, normalizedId);
+}

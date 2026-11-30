@@ -214,6 +214,8 @@ test('view acknowledgement updates every existing authorized report copy without
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
   assert.match(action, /const candidates = MATCH_REPORT_COLLECTIONS\.map/);
   assert.match(action, /candidates\.map\(candidate => tx\.get\(candidate\.ref\)\)/);
+  assert.match(action, /requestedCollection/);
+  assert.match(action, /copiesToAcknowledge/);
   assert.match(action, /tx\.update\(candidate\.ref, \{\s*seen: true/);
   assert.match(action, /persisted: true/);
   assert.match(action, /MATCH_NOT_FINISHED/);
@@ -363,4 +365,15 @@ test('technical decision reasons are translated for known Pyramid Cup fallbacks'
     'The match result was decided administratively.',
   );
   assert.equal(getTechnicalDecisionReason({ technicalDecision: true }, 'de'), 'The match result was decided administratively.');
+});
+
+
+test('ambiguous cross-collection report IDs require an explicit collection before read or acknowledgement', () => {
+  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
+  const lookup = action.slice(action.indexOf('export async function getMatchReportAction'), action.indexOf('export async function markMatchViewedAction'));
+  const acknowledgement = action.slice(action.indexOf('export async function markMatchViewedAction'), action.indexOf('/** Authenticated, profile-scoped queue'));
+  assert.match(lookup, /if \(reportKeys\.size > 1\) return \{ success: false, error: 'MATCH_COLLECTION_REQUIRED' \}/);
+  assert.match(acknowledgement, /if \(reportKeys\.size > 1\) return \{ success: false, error: 'MATCH_COLLECTION_REQUIRED' \}/);
+  assert.match(lookup, /INVALID_MATCH_COLLECTION/);
+  assert.match(acknowledgement, /INVALID_MATCH_COLLECTION/);
 });

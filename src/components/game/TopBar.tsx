@@ -35,7 +35,7 @@ export function TopBar() {
         let viewedIds: string[] = [];
         try {
           const raw = JSON.parse(localStorage.getItem('lote_game_state_v245:viewed-match-ids') || '[]');
-          if (Array.isArray(raw)) viewedIds = raw.filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 180).slice(-2000);
+          if (Array.isArray(raw)) viewedIds = raw.filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1800).slice(-2000);
         } catch { /* Ignore malformed local view history. */ }
         const unreadCutoff = getReportUnreadCutoff(user.uid);
         const result = await getMyUnreadMatchReportsCountAction(await user.getIdToken(), viewedIds, unreadCutoff);

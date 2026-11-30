@@ -9,7 +9,7 @@ const league = { leagueId: 'ALPHA', level: 2, groupId: 'G1', rank: 3 };
 const finishedAt = new Date('2026-02-01T00:00:00.000Z');
 const record = (collectionName, id, match = {}) => ({
   collectionName, id,
-  match: { id, isFinished: true, startTime: finishedAt, ...match },
+  match: { id, reportCollection: collectionName, isFinished: true, startTime: finishedAt, ...match },
 });
 
 test('unread badge counts completed reports from every game mode exactly once', () => {
@@ -60,15 +60,23 @@ test('finished status variants are accepted without requiring isFinished boolean
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 3);
 });
 
-test('a report mirrored across mode collections is counted once by its route ID', () => {
+test('different matches with the same Firestore ID in different collections remain separate', () => {
   const records = [
-    record(MATCH_COLLECTIONS.league, 'shared-report', { homeId: uid }),
-    record(MATCH_COLLECTIONS.cup, 'shared-report', { awayId: uid }),
+    record(MATCH_COLLECTIONS.league, 'shared-report', { type: 'league', homeId: uid }),
+    record(MATCH_COLLECTIONS.cup, 'shared-report', { type: 'cup', awayId: uid }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 2);
+});
+
+test('intentional report mirrors with a shared matchInstanceId are counted once', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'mirror-a', { homeId: uid, matchInstanceId: 'global-match-1' }),
+    record(MATCH_COLLECTIONS.cup, 'mirror-b', { awayId: uid, matchInstanceId: 'global-match-1' }),
   ];
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
 });
 
-test('locally acknowledged report IDs suppress stale server badge entries across all collections', () => {
+test('legacy locally acknowledged bare IDs still suppress stale badge entries across collections', () => {
   const records = [
     record(MATCH_COLLECTIONS.league, 'local-viewed', { homeId: uid }),
     record(MATCH_COLLECTIONS.cup, 'still-unread', { awayId: uid }),
@@ -119,4 +127,13 @@ test('the one-time unread cutoff excludes historical reports across every mode b
 test('the unread cutoff does not change legacy callers that omit it', () => {
   const records = [record(MATCH_COLLECTIONS.cup, 'legacy-cup', { homeId: uid })];
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
+});
+
+
+test('collection-scoped local acknowledgement suppresses only the selected match when IDs collide', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'same-id', { type: 'league', homeId: uid }),
+    record(MATCH_COLLECTIONS.cup, 'same-id', { type: 'cup', awayId: uid }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [`${MATCH_COLLECTIONS.league}/same-id`]), 1);
 });

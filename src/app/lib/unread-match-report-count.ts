@@ -1,4 +1,4 @@
-import { MATCH_COLLECTIONS } from './match-storage';
+import { getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from './match-storage';
 import { getReportTimestamp } from './report-unread-cutoff';
 import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
 
@@ -41,7 +41,8 @@ export function countUnreadMatchReportRecords(
     const id = String(record?.id || match.id || '');
     if (!id) continue;
     const finished = isMatchReportFinished(match);
-    if (!finished || match.seen === true || match.reportStatus === 'viewed' || locallyViewed.has(id)) continue;
+    const scopedId = getMatchReportScopedId(record.collectionName, id);
+    if (!finished || match.seen === true || match.reportStatus === 'viewed' || locallyViewed.has(scopedId) || locallyViewed.has(id)) continue;
     // Historical reports that predate the one-time per-manager baseline stay in Match Center history.
     if (cutoff > 0 && getReportTimestamp(match) <= cutoff) continue;
     if (!isMatchWithinClubLifetime(match, profileCreatedAt)) continue;
@@ -57,9 +58,10 @@ export function countUnreadMatchReportRecords(
       String(match.groupId || '') === groupId &&
       [Number(match.homeRank), Number(match.awayRank)].includes(leagueRank);
     if (!participant && !rankBasedLeagueParticipant) continue;
-    // Match Center routes reports by document ID, so count the same global ID once
-    // even when a legacy copy is present in another mode-specific collection.
-    unreadIds.add(id);
+    // Different collections may contain different matches with the same Firestore ID.
+    // Collapse only explicit shared identities or copies whose mode points elsewhere.
+    const copyKey = getMatchReportCopyKey(record.collectionName, id, match);
+    if (copyKey) unreadIds.add(copyKey);
   }
   return unreadIds.size;
 }

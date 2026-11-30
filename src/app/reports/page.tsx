@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
 import { isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
-import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
+import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
 export default function ReportsPage() {
@@ -138,12 +138,17 @@ export default function ReportsPage() {
         if (Array.isArray(raw)) locallyViewed = new Set(raw.map(String));
       } catch {}
     }
-    const isLocallyViewed = (m: any) => m?.id ? locallyViewed.has(String(m.id)) : false;
+    const isLocallyViewed = (m: any) => {
+      const id = String(m?.id || '');
+      if (!id) return false;
+      const collectionName = String(m?.reportCollection || getCanonicalMatchReportCollection(m) || MATCH_COLLECTIONS.league);
+      return locallyViewed.has(getMatchReportScopedId(collectionName, id)) || locallyViewed.has(id);
+    };
     const isAfterUnreadCutoff = (m: any) => getReportTimestamp(m) > unreadCutoff;
 
     const history = (matchHistory || [])
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
-      .map((m: any) => ({ ...m, source: 'history', isUnread: true }));
+      .map((m: any) => ({ ...m, reportCollection: m.reportCollection || getCanonicalMatchReportCollection(m) || MATCH_COLLECTIONS.league, source: 'history', isUnread: true }));
 
     const personal = [
       ...officialLeagueReports.map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.league })),
@@ -167,11 +172,14 @@ export default function ReportsPage() {
       .filter((m: any) => m.seen !== true && m.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'cup', isUnread: true }));
 
-    const friendly = [...currentClubPersonal.filter((m: any) => m?.type === 'friendly' || m?.matchType === 'friendly'), ...(friendlyReports || [])]
+    const friendly = [
+      ...currentClubPersonal.filter((m: any) => m?.type === 'friendly' || m?.matchType === 'friendly'),
+      ...(friendlyReports || []).map((m: any) => ({ ...m, type: m.type || m.matchType || 'friendly', reportCollection: MATCH_COLLECTIONS.friendly })),
+    ]
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'friendly' || m?.matchType === 'friendly') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'friendly', isUnread: true }));
 
-    const association = [...(associationReports || [])]
+    const association = [...(associationReports || []).map((m: any) => ({ ...m, type: m.type || m.matchType || 'basket', reportCollection: MATCH_COLLECTIONS.association }))]
       .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'basket' || m?.matchType === 'basket' || m?.matchType === 'cw-basket') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'basket', isUnread: true }));
 
@@ -190,7 +198,12 @@ export default function ReportsPage() {
       .map((m: any) => ({ ...m, source: 'training', isUnread: true }));
 
     const unique = new Map<string, any>();
-    [...history, ...league, ...cup, ...friendly, ...association, ...tournament, ...trial, ...training].forEach(m => { if (m?.id && !unique.has(m.id)) unique.set(m.id, m); });
+    [...history, ...league, ...cup, ...friendly, ...association, ...tournament, ...trial, ...training].forEach(m => {
+      if (!m?.id) return;
+      const collectionName = String(m.reportCollection || getCanonicalMatchReportCollection(m) || MATCH_COLLECTIONS.league);
+      const copyKey = getMatchReportCopyKey(collectionName, String(m.id), m);
+      if (copyKey && !unique.has(copyKey)) unique.set(copyKey, { ...m, reportCollection: collectionName });
+    });
     return [...unique.values()].sort((a, b) => {
       const ta = new Date(a.playedAt || a.resolvedAt || a.startTime || 0).getTime();
       const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
@@ -205,8 +218,10 @@ export default function ReportsPage() {
   useEffect(() => {
     if (isUserLoading || !isLoaded || !isDataReady || !user || unreadCutoff === null) return;
     if (unreadReports.length > 0) {
-      const nextId = String(unreadReports[0].id);
-      router.replace(`/match?id=${encodeURIComponent(nextId)}`);
+      const nextReport = unreadReports[0];
+      const nextId = String(nextReport.id);
+      const nextCollection = String(nextReport.reportCollection || MATCH_COLLECTIONS.league);
+      router.replace(`/match?id=${encodeURIComponent(nextId)}&collection=${encodeURIComponent(nextCollection)}`);
     }
   }, [isUserLoading, isLoaded, isDataReady, user, unreadCutoff, unreadReports, router]);
 
@@ -253,7 +268,7 @@ export default function ReportsPage() {
           const awayLogo = isMeAway ? myClubLogo : report.awayLogo;
           const position = 1;
           return (
-            <Card key={report.id} className="glass-card border-primary/40 bg-primary/5 ring-1 ring-primary/10 shadow-[0_0_15px_rgba(var(--primary),0.1)] overflow-hidden">
+            <Card key={getMatchReportScopedId(String(report.reportCollection || MATCH_COLLECTIONS.league), String(report.id))} className="glass-card border-primary/40 bg-primary/5 ring-1 ring-primary/10 shadow-[0_0_15px_rgba(var(--primary),0.1)] overflow-hidden">
               <CardContent className="p-4">
                 <div className="flex justify-between items-center mb-3">
                   <div className="flex items-center gap-2"><Badge variant="outline" className="text-[7px] font-black h-4 px-2 border-white/10 uppercase">{typeLabel}</Badge><Badge className="bg-primary text-primary-foreground text-[7px] font-black h-4 px-2">{t.unread}</Badge></div>
@@ -265,7 +280,7 @@ export default function ReportsPage() {
                   <div className="text-center text-xl font-headline font-black italic">{score}</div>
                   <div className="flex flex-col items-center gap-2 text-center min-w-0"><div className="w-10 h-10 rounded-xl bg-secondary/50 border border-white/5 flex items-center justify-center overflow-hidden p-1.5">{awayLogo ? <img src={awayLogo} alt="" className="w-full h-full object-contain" /> : <Shield className="w-5 h-5 text-muted-foreground/40" />}</div><p className={cn('text-[10px] font-bold uppercase truncate w-full px-1', isMeAway ? 'text-primary font-black' : 'text-white')}>{report.awayName}</p></div>
                 </div>
-                <Link href={`/match?id=${encodeURIComponent(report.id)}`}><Button className="w-full h-10 text-[9px] font-black uppercase tracking-[0.2em] hero-gradient shadow-lg">{t.view} <ChevronRight className="w-3.5 h-3.5 ml-2" /></Button></Link>
+                <Link href={`/match?id=${encodeURIComponent(report.id)}&collection=${encodeURIComponent(String(report.reportCollection || MATCH_COLLECTIONS.league))}`}><Button className="w-full h-10 text-[9px] font-black uppercase tracking-[0.2em] hero-gradient shadow-lg">{t.view} <ChevronRight className="w-3.5 h-3.5 ml-2" /></Button></Link>
                 <p className="text-center text-[8px] uppercase tracking-widest text-muted-foreground/60 mt-3">После завершения просмотра этот матч исчезнет из очереди, а следующим откроется следующий по дате.</p>
               </CardContent>
             </Card>

@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc, collection, query, where } from 'firebase/firestore';
 import { getMatchReportAction } from '@/app/actions/match-report';
+import { getCanonicalMatchReportCollection } from '@/app/lib/match-storage';
 import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation } from '../lib/match-report-utils';
 
 type MatchStep = 'preview' | 'live' | 'stats';
@@ -48,6 +49,7 @@ function MatchContent() {
   const { data: profile } = useDoc(profileRef);
 
   const matchIdFromUrl = searchParams.get('id');
+  const matchCollectionFromUrl = searchParams.get('collection') || undefined;
   const [step, setStep] = useState<MatchStep>('preview');
   const [matchData, setMatchData] = useState<any | null>(null);
   const [isDataLoading, setIsDataLoading] = useState(true);
@@ -100,12 +102,15 @@ function MatchContent() {
     let cancelled = false;
     const fetchMatch = async () => {
       setIsDataLoading(true);
-      const localCandidate = (matchHistory || []).find(
-        (match: any) => String(match?.id || '') === matchIdFromUrl
-      );
+      const localCandidate = (matchHistory || []).find((match: any) => {
+        if (String(match?.id || '') !== matchIdFromUrl) return false;
+        if (!matchCollectionFromUrl) return true;
+        const collectionName = String(match.reportCollection || getCanonicalMatchReportCollection(match) || '');
+        return collectionName === matchCollectionFromUrl;
+      });
       const localMatch = localCandidate && profile &&
         isMatchWithinClubLifetime(localCandidate, profile.createdAt)
-        ? localCandidate
+        ? { ...localCandidate, reportCollection: localCandidate.reportCollection || matchCollectionFromUrl || getCanonicalMatchReportCollection(localCandidate) }
         : null;
 
       try {
@@ -117,7 +122,7 @@ function MatchContent() {
         }
 
         const idToken = await user.getIdToken();
-        const response = await getMatchReportAction(idToken, matchIdFromUrl);
+        const response = await getMatchReportAction(idToken, matchIdFromUrl, matchCollectionFromUrl);
         if (cancelled) return;
         setMatchData(response.success ? { ...response.match, reportCollection: response.collection } : response.error === 'MATCH_ACCESS_DENIED' ? null : localMatch || null);
       } catch (error) {
@@ -130,7 +135,7 @@ function MatchContent() {
 
     void fetchMatch();
     return () => { cancelled = true; };
-  }, [matchIdFromUrl, db, matchHistory, isLoaded, user, profile]);
+  }, [matchIdFromUrl, matchCollectionFromUrl, db, matchHistory, isLoaded, user, profile]);
 
   const currentSimulation = useMemo(() => resolveMatchSimulation(matchData), [matchData]);
 
@@ -228,7 +233,7 @@ function MatchContent() {
         }
         setIsFinalizingReview(true);
         setReviewError(null);
-        const acknowledged = await markMatchIdAsSeen(viewedId);
+        const acknowledged = await markMatchIdAsSeen(viewedId, String(matchData?.reportCollection || matchCollectionFromUrl || '') || undefined);
         setIsFinalizingReview(false);
         if (!acknowledged) {
           setReviewError(language === 'ru'
