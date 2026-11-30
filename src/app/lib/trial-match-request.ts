@@ -65,8 +65,9 @@ function timestampValueToMillis(value: unknown): number {
 /**
  * A retried request may return its prior report only if that report belongs to
  * the currently active club lifetime. Legacy reports without a generation
- * marker are accepted only when their match timestamp is not older than the
- * current profile's createdAt value.
+ * marker are accepted only when their persisted creation timestamp is not
+ * older than the current profile's createdAt value. Scheduled kickoff times
+ * are deliberately not ownership evidence.
  */
 export function isTrialMatchFromCurrentClub(match: unknown, profile: unknown): boolean {
   const currentGeneration = getTrialMatchClubGeneration(profile);
@@ -78,12 +79,6 @@ export function isTrialMatchFromCurrentClub(match: unknown, profile: unknown): b
   if (currentGeneration === null) return true;
 
   const report = match as any;
-  const matchTime = [
-    report?.startTime,
-    report?.playedAt,
-    report?.resolvedAt,
-    report?.createdAt,
-  ].map(timestampValueToMillis).find(Number.isFinite);
-
-  return typeof matchTime === 'number' && matchTime >= currentGeneration;
+  const matchCreatedAt = timestampValueToMillis(report?.createdAt);
+  return Number.isFinite(matchCreatedAt) && matchCreatedAt >= currentGeneration;
 }

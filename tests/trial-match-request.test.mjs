@@ -42,10 +42,10 @@ test('trial request replay is rejected after a club reset but legacy reports rem
     playedAt: '2026-11-09T15:05:00.000Z',
   }, newProfile), false);
   assert.equal(isTrialMatchFromCurrentClub({
-    playedAt: '2026-11-10T15:05:00.000Z',
+    createdAt: '2026-11-10T15:05:00.000Z',
   }, newProfile), true);
   assert.equal(isTrialMatchFromCurrentClub({
-    playedAt: '2026-11-09T15:59:00.000Z',
+    createdAt: '2026-11-09T15:59:00.000Z',
   }, newProfile), false);
   assert.equal(getTrialMatchClubGeneration({
     createdAt: { seconds: 1794322800, nanoseconds: 0 },
@@ -58,4 +58,20 @@ test('client retains the same request ID after transport failure and clears it a
   assert.match(store, /pendingTrialMatchRequestRef = useRef/);
   assert.match(store, /pendingTrialMatchRequestRef\.current = \{ uid: user\.uid, requestId \}/);
   assert.match(store, /localStorage\.removeItem\(pendingKey\)/);
+});
+
+
+test('legacy scheduled fixtures cannot cross a club reset using a future startTime', () => {
+  const currentProfile = { createdAt: '2026-11-10T15:00:00.000Z' };
+  assert.equal(isTrialMatchFromCurrentClub({
+    createdAt: '2026-11-09T14:00:00.000Z',
+    startTime: '2026-11-12T15:00:00.000Z',
+  }, currentProfile), false);
+  assert.equal(isTrialMatchFromCurrentClub({
+    startTime: '2026-11-12T15:00:00.000Z',
+  }, currentProfile), false);
+  assert.equal(isTrialMatchFromCurrentClub({
+    createdAt: '2026-11-10T15:01:00.000Z',
+    startTime: '2026-11-12T15:00:00.000Z',
+  }, currentProfile), true);
 });

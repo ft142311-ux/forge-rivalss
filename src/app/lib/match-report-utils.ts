@@ -80,8 +80,16 @@ export function getCompletedSeriesScore(games: any[], completedGameCount: number
 }
 
 
-/** Shared terminal-state predicate for every match-report surface. */
+/** Expired scheduled fixtures are terminal but are not player-facing results. */
+export function isMatchReportExpired(match: any): boolean {
+  const status = String(match?.status || '').trim().toLowerCase();
+  const reportStatus = String(match?.reportStatus || '').trim().toLowerCase();
+  return match?.isExpired === true || status === 'expired' || reportStatus === 'expired';
+}
+
+/** Shared finished-result predicate for every match-report surface. */
 export function isMatchReportFinished(match: any): boolean {
+  if (isMatchReportExpired(match)) return false;
   if (match?.isFinished === true) return true;
   return ['finished', 'completed', 'resolved'].includes(
     String(match?.status || '').trim().toLowerCase(),

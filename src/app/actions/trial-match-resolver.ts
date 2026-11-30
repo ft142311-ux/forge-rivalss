@@ -9,7 +9,7 @@ import { runMatchEngine } from '@/app/lib/match-engine';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { hash32 } from '@/app/lib/hash-utils';
 import { timestampToMillis } from '@/app/lib/timestamp-utils';
-import { isMatchReportFinished } from '@/app/lib/match-report-utils';
+import { isMatchReportExpired, isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
 import { isProcessingLeaseStale } from '@/app/lib/match-processing-lease';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
@@ -24,7 +24,21 @@ function startTimeMs(match: any): number {
 }
 
 function isTrialMatchTerminal(match: any): boolean {
-  return isMatchReportFinished(match);
+  return isMatchReportExpired(match) || isMatchReportFinished(match);
+}
+
+function expireTrialMatch(transaction: any, matchRef: any, reason: string) {
+  transaction.update(matchRef, {
+    status: 'expired',
+    isExpired: true,
+    isFinished: true,
+    reportStatus: 'expired',
+    expirationReason: reason,
+    expiredAt: FieldValue.serverTimestamp(),
+    isProcessing: false,
+    processingToken: FieldValue.delete(),
+    processingStartedAt: FieldValue.delete(),
+  });
 }
 
 const TRIAL_MATCH_PROCESSING_LEASE_MS = 5 * 60 * 1000;
@@ -176,11 +190,12 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
     // This action is called by the global background poller. A revoked
     // session must stop the poll without surfacing as an opaque HTTP 500.
     if (error?.message === 'AUTH_TOKEN_REVOKED' || error?.message === 'AUTH_TOKEN_INVALID') {
-      return { success: false, resolved: 0, skipped: 0, error: 'AUTH_SESSION_EXPIRED' };
+      return { success: false, resolved: 0, skipped: 0, expired: 0, error: 'AUTH_SESSION_EXPIRED' };
     }
     throw error;
   }
   const db = getAdminDb();
+  const profileRef = db.collection('players_v14').doc(uid);
   const snapshot = await db.collection(MATCH_COLLECTIONS.trial)
     .where('homeId', '==', uid)
     .where('isTrial', '==', true)
@@ -190,6 +205,7 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
 
   let resolved = 0;
   let skipped = 0;
+  let expired = 0;
 
   for (const matchDoc of snapshot.docs) {
     const matchId = matchDoc.id;
@@ -204,21 +220,31 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
     let claimed = false;
     const processingToken = randomUUID();
     try {
-      claimed = await db.runTransaction(async transaction => {
+      const claimOutcome = await db.runTransaction(async transaction => {
         await assertStagingSeasonOneResetNotInProgress(transaction, db);
-        const fresh = await transaction.get(matchRef);
+        const [fresh, profileSnap] = await Promise.all([
+          transaction.get(matchRef),
+          transaction.get(profileRef),
+        ]);
         const data = fresh.data() as any;
-        if (!fresh.exists || data?.homeId !== uid || data?.isTrial !== true || isTrialMatchTerminal(data) || (data?.isProcessing === true && !isTrialMatchProcessingLeaseStale(data, Date.now()))) return false;
+        if (!fresh.exists || data?.homeId !== uid || data?.isTrial !== true || isTrialMatchTerminal(data)) return 'skipped';
+        if (!profileSnap.exists || !isTrialMatchFromCurrentClub(data, profileSnap.data() || {})) {
+          expireTrialMatch(transaction, matchRef, profileSnap.exists ? 'CLUB_LIFETIME_CHANGED' : 'PROFILE_MISSING');
+          return 'expired';
+        }
+        if (data?.isProcessing === true && !isTrialMatchProcessingLeaseStale(data, Date.now())) return 'skipped';
         const freshDueAt = startTimeMs(data);
-        if (!Number.isFinite(freshDueAt) || freshDueAt > Date.now() || !data.teamA || !data.teamB) return false;
+        if (!Number.isFinite(freshDueAt) || freshDueAt > Date.now() || !data.teamA || !data.teamB) return 'skipped';
         transaction.update(matchRef, {
           isProcessing: true,
           status: 'processing',
           processingToken,
           processingStartedAt: FieldValue.serverTimestamp(),
         });
-        return true;
+        return 'claimed';
       });
+      if (claimOutcome === 'expired') { expired++; continue; }
+      claimed = claimOutcome === 'claimed';
       if (!claimed) { skipped++; continue; }
 
       const simulation = runMatchEngine({ mode: 'trial', matchId, teamA: match.teamA, teamB: match.teamB, bestOf: 2 });
@@ -233,9 +259,12 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
         if (!fresh.exists || data?.homeId !== uid || data?.isTrial !== true) throw new Error('TRIAL_MATCH_OWNERSHIP_CHANGED');
         if (isTrialMatchTerminal(data)) return false;
         if (data?.isProcessing !== true || data?.processingToken !== processingToken) throw new Error('TRIAL_MATCH_LOCK_LOST');
-        const profileRef = db.collection('players_v14').doc(uid);
         const profileSnap = await transaction.get(profileRef);
-        const profileData = profileSnap.exists ? profileSnap.data() || {} : null;
+        if (!profileSnap.exists || !isTrialMatchFromCurrentClub(data, profileSnap.data() || {})) {
+          expireTrialMatch(transaction, matchRef, profileSnap.exists ? 'CLUB_LIFETIME_CHANGED' : 'PROFILE_MISSING');
+          return 'expired';
+        }
+        const profileData = profileSnap.data() || {};
         const winnerId = getMatchWinnerId(simulation.winnerSide, data.homeId, data.awayId);
         const managerXpAttempt = profileData && isEligibleManagerProfile(uid, profileData)
           ? tryCreateManagerXpAward(profileData, Math.round(getManagerMatchXp('trial', winnerId === uid) * getInfrastructureEffects(profileData).managerXpMultiplier * resolveClubEntitlements(profileData).managerXpMultiplier), 'trial_match')
@@ -260,7 +289,9 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
         });
         return true;
       });
-      if (finalized) resolved++;
+      if (finalized === 'expired') expired++;
+      else if (finalized) resolved++;
+      else skipped++;
     } catch (error) {
       console.error('[TRIAL MATCH SERVER] Resolution failed:', matchId, error);
       if (claimed) {
@@ -276,5 +307,5 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
     }
   }
 
-  return { success: true, resolved, skipped };
+  return { success: true, resolved, skipped, expired };
 }
