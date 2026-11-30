@@ -193,6 +193,7 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
         clubName: name,
         displayName: name,
         isBot: id !== HUMAN_ID,
+        ...(id === HUMAN_ID ? { createdAt: '2026-11-01T00:00:00.000Z' } : {}),
         credits: id === HUMAN_ID ? 1_000_000 : 0,
         trophies: [],
         seasonAwards: {},
