@@ -16,7 +16,7 @@ import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-seas
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
-import { buildTrialMatchId } from '@/app/lib/trial-match-request';
+import { buildTrialMatchId, getTrialMatchClubGeneration, isTrialMatchFromCurrentClub } from '@/app/lib/trial-match-request';
 
 function startTimeMs(match: any): number {
   const raw = match?.startTime || match?.scheduledStartAt || match?.scheduledAt;
@@ -46,18 +46,12 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
     const matchId = buildTrialMatchId(uid, requestId);
     const db = getAdminDb();
     const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
-    const priorMatchSnap = await matchRef.get();
-    if (priorMatchSnap.exists) {
-      const priorReport: Record<string, any> = priorMatchSnap.data() || {};
-      if (priorReport.homeId !== uid || priorReport.isTrial !== true) throw new Error('TRIAL_MATCH_ID_COLLISION');
-      delete priorReport.createdAt;
-      return { success: true, matchId, report: priorReport };
-    }
     const profileRef = db.collection('players_v14').doc(uid);
     const profileSnap = await profileRef.get();
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
 
     const profile: any = profileSnap.data() || {};
+    const clubCreatedAtMs = getTrialMatchClubGeneration(profile);
     const ownedPlayers: any[] = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
     const lineup = profile.lineup || {};
     const starterSlots = ['carry', 'mid', 'offlane', 'support', 'full_support'];
@@ -85,6 +79,7 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
       type: 'trial',
       matchType: 'trial',
       isTrial: true,
+      clubCreatedAtMs,
       status: 'finished',
       isFinished: true,
       bestOf: 2,
@@ -125,17 +120,24 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
         tx.get(matchRef),
         tx.get(profileRef),
       ]);
+      if (!currentProfileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+      const currentProfile: any = currentProfileSnap.data() || {};
       if (existing.exists) {
         const existingReport = existing.data() || {};
         if (existingReport.homeId !== uid || existingReport.isTrial !== true) {
           throw new Error('TRIAL_MATCH_ID_COLLISION');
         }
-        // A retry after a lost response returns the original committed match.
+        if (!isTrialMatchFromCurrentClub(existingReport, currentProfile)) {
+          throw new Error('TRIAL_MATCH_REQUEST_EXPIRED');
+        }
+        // A retry after a lost response returns the original committed match,
+        // but only while the same club lifetime still owns that request.
         // XP and match creation are not applied a second time.
         return existingReport;
       }
-      if (!currentProfileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
-      const currentProfile: any = currentProfileSnap.data() || {};
+      if (getTrialMatchClubGeneration(currentProfile) !== clubCreatedAtMs) {
+        throw new Error('TRIAL_PROFILE_CHANGED_RETRY');
+      }
       if (JSON.stringify(currentProfile.lineup || {}) !== JSON.stringify(profile.lineup || {}) ||
           JSON.stringify(currentProfile.ownedPlayers || []) !== JSON.stringify(profile.ownedPlayers || [])) {
         throw new Error('TRIAL_PROFILE_CHANGED_RETRY');

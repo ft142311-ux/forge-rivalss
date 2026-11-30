@@ -72,12 +72,21 @@ test('CW basket uses isolated association collection and shared match resolver',
   assert.match(cron, /resolveDueAssociationMatches/);
 });
 
-test('client compatibility paths and AI adapter also use the shared engine', () => {
-  for (const file of ['src/app/lib/store.tsx', 'src/ai/flows/simulate-moba-match.ts', 'src/app/lib/cup-utils.ts']) {
+test('AI adapter and Cup compatibility utilities use the shared engine', () => {
+  for (const file of ['src/ai/flows/simulate-moba-match.ts', 'src/app/lib/cup-utils.ts']) {
     const source = read(file);
     assert.match(source, /runMatchEngine\(/, `${file} must use the shared engine`);
     assert.doesNotMatch(source, /simulateMatchCore\(/, `${file} must not bypass the shared engine`);
   }
+});
+
+test('client trial-match entry delegates simulation to the server-authoritative Match Engine', () => {
+  const store = read('src/app/lib/store.tsx');
+  const trial = read('src/app/actions/trial-match-resolver.ts');
+  assert.doesNotMatch(store, /runMatchEngine\(/);
+  assert.doesNotMatch(store, /simulateMatchCore\(/);
+  assert.match(store, /createTrialMatchAction\(idToken, requestId\)/);
+  assert.match(trial, /runMatchEngine\(\{\s*mode: 'trial'/);
 });
 
 
