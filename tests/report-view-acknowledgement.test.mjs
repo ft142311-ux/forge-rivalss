@@ -149,10 +149,9 @@ test('report queue and unread badge cover every supported manager identity in no
   assert.ok(reportsPage.includes('const { data: personalReports } = useCollection(personalReportsQuery)'));
   assert.ok(reportsPage.includes('...(personalReports || [])'));
   assert.equal((reportsPage.match(/useCollection\(personalReportsQuery\)/g) || []).length, 1);
-  for (const collection of ['cup', 'friendly', 'association', 'tournament', 'trial']) {
-    assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'homeUid'`));
-    assert.ok(matchReportAction.includes(`collectionName: MATCH_COLLECTIONS.${collection}, field: 'awayUid'`));
-  }
+  assert.match(matchReportAction, /MATCH_REPORT_PARTICIPANT_QUERY_GROUPS\.map/);
+  assert.match(matchReportAction, /createMatchReportParticipantFilter\(uid, fields\)/);
+  assert.doesNotMatch(matchReportAction, /querySpecs\.map|participantFields\.map/);
   for (const queryName of ['cupReportsQuery', 'friendlyReportsQuery', 'associationReportsQuery', 'tournamentReportsQuery', 'trainingReportsQuery']) {
     const queryStart = reportsPage.indexOf(`const ${queryName} =`);
     assert.ok(queryStart >= 0, `missing ${queryName}`);

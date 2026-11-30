@@ -6,6 +6,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
 import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
+import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
 
 /** A match may carry both legacy club IDs and explicit manager UID fields. */
 function isMatchReportParticipant(match: any, uid: string): boolean {
@@ -260,23 +261,20 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
   // Keep the queue aligned with the unread badge: legacy rank-addressed
   // fixtures are limited to the current season/group, while canonical
   // UID-addressed fixtures follow the manager across season boundaries.
-  const participantFields = ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId'];
-  const [groupSnapshot, ...participantSnapshots] = await Promise.all([
+  const [groupSnapshot, participantSnapshot] = await Promise.all([
     db.collection(MATCH_COLLECTIONS.league)
       .where('season', '==', season)
       .where('leagueId', '==', leagueId)
       .where('level', '==', level)
       .where('groupId', '==', groupId)
       .get(),
-    ...participantFields.map(field =>
-      db.collection(MATCH_COLLECTIONS.league).where(field, '==', uid).get()
-    ),
+    db.collection(MATCH_COLLECTIONS.league)
+      .where(createMatchReportParticipantFilter(uid, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS))
+      .get(),
   ]);
   const candidateDocs = new Map<string, any>();
   for (const doc of groupSnapshot.docs || []) candidateDocs.set(doc.id, doc);
-  participantSnapshots.forEach(snapshot => {
-    for (const doc of snapshot.docs || []) candidateDocs.set(doc.id, doc);
-  });
+  for (const doc of participantSnapshot.docs || []) candidateDocs.set(doc.id, doc);
 
   const matches = [...candidateDocs.values()].flatMap((doc: any) => {
     const raw = doc.data() || {};
@@ -325,49 +323,19 @@ export async function getMyUnreadMatchReportsCountAction(
   }
 
   const season = Math.max(1, Number(configSnap.data()?.activeSeasonNumber || 1));
-  const querySpecs: Array<{ collectionName: string; field: string }> = [
-    { collectionName: MATCH_COLLECTIONS.league, field: 'homeId' },
-    { collectionName: MATCH_COLLECTIONS.league, field: 'awayId' },
-    { collectionName: MATCH_COLLECTIONS.league, field: 'homeUid' },
-    { collectionName: MATCH_COLLECTIONS.league, field: 'awayUid' },
-    { collectionName: MATCH_COLLECTIONS.league, field: 'hostId' },
-    { collectionName: MATCH_COLLECTIONS.league, field: 'challengerId' },
-    { collectionName: MATCH_COLLECTIONS.cup, field: 'homeId' },
-    { collectionName: MATCH_COLLECTIONS.cup, field: 'awayId' },
-    { collectionName: MATCH_COLLECTIONS.cup, field: 'homeUid' },
-    { collectionName: MATCH_COLLECTIONS.cup, field: 'awayUid' },
-    { collectionName: MATCH_COLLECTIONS.friendly, field: 'hostId' },
-    { collectionName: MATCH_COLLECTIONS.friendly, field: 'challengerId' },
-    { collectionName: MATCH_COLLECTIONS.friendly, field: 'homeId' },
-    { collectionName: MATCH_COLLECTIONS.friendly, field: 'awayId' },
-    { collectionName: MATCH_COLLECTIONS.friendly, field: 'homeUid' },
-    { collectionName: MATCH_COLLECTIONS.friendly, field: 'awayUid' },
-    { collectionName: MATCH_COLLECTIONS.association, field: 'hostId' },
-    { collectionName: MATCH_COLLECTIONS.association, field: 'challengerId' },
-    { collectionName: MATCH_COLLECTIONS.association, field: 'homeId' },
-    { collectionName: MATCH_COLLECTIONS.association, field: 'awayId' },
-    { collectionName: MATCH_COLLECTIONS.association, field: 'homeUid' },
-    { collectionName: MATCH_COLLECTIONS.association, field: 'awayUid' },
-    { collectionName: MATCH_COLLECTIONS.tournament, field: 'homeId' },
-    { collectionName: MATCH_COLLECTIONS.tournament, field: 'awayId' },
-    { collectionName: MATCH_COLLECTIONS.tournament, field: 'homeUid' },
-    { collectionName: MATCH_COLLECTIONS.tournament, field: 'awayUid' },
-    { collectionName: MATCH_COLLECTIONS.trial, field: 'homeId' },
-    { collectionName: MATCH_COLLECTIONS.trial, field: 'awayId' },
-    { collectionName: MATCH_COLLECTIONS.trial, field: 'homeUid' },
-    { collectionName: MATCH_COLLECTIONS.trial, field: 'awayUid' },
-  ];
   const [activeLeagueMatches, ...participantSnapshots] = await Promise.all([
     // Rank-based legacy ownership is valid only for the active season.
-    // UID-addressed reports from prior seasons are loaded by participant queries.
+    // UID-addressed reports from prior seasons are loaded by one OR query per collection.
     db.collection(MATCH_COLLECTIONS.league)
       .where('season', '==', season)
       .where('leagueId', '==', league.leagueId)
       .where('level', '==', league.level)
       .where('groupId', '==', league.groupId)
       .get(),
-    ...querySpecs.map(spec =>
-      db.collection(spec.collectionName).where(spec.field, '==', uid).get()
+    ...MATCH_REPORT_PARTICIPANT_QUERY_GROUPS.map(({ collectionName, fields }) =>
+      db.collection(collectionName)
+        .where(createMatchReportParticipantFilter(uid, fields))
+        .get()
     ),
   ]);
 
@@ -383,7 +351,7 @@ export async function getMyUnreadMatchReportsCountAction(
   };
   addSnapshot(MATCH_COLLECTIONS.league, activeLeagueMatches);
   participantSnapshots.forEach((snapshot, index) =>
-    addSnapshot(querySpecs[index].collectionName, snapshot)
+    addSnapshot(MATCH_REPORT_PARTICIPANT_QUERY_GROUPS[index].collectionName, snapshot)
   );
 
   const locallyViewedIds = Array.isArray(rawLocalViewedIds)
