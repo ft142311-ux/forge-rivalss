@@ -16,7 +16,7 @@ test('view acknowledgement waits for server acceptance before local unread suppr
   const serverAcknowledgement = block.indexOf('await markMatchViewedAction(idToken, matchId, reportCollection)');
   const localAcknowledgement = block.indexOf('for (const collection of acknowledgedCollections)');
   assert.ok(serverAcknowledgement >= 0 && localAcknowledgement > serverAcknowledgement);
-  assert.match(block, /rememberViewedMatchId\\(matchId, collection\\)/);
+  assert.ok(block.includes('rememberViewedMatchId(matchId, collection)'));
   assert.match(block, /result\.persisted !== true/);
   assert.match(block, /return true/);
   assert.match(block, /return false/);
