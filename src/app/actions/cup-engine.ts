@@ -11,6 +11,7 @@ import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
 import { resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState } from '@/app/lib/cup-prize-ledger';
+import { mergeCupRoundPairings } from '@/app/lib/cup-round-state';
 
 const LEAGUE_ID = 'ALPHA';
 const CUP_COLLECTION = 'cup_pyramid_v1';
@@ -424,7 +425,14 @@ async function commitCupRoundState(
       return false;
     }
     const rounds: Record<string, any[]> = { ...(current.rounds || {}) };
-    rounds[roundKey(expectedRound)] = pairings.map(publicPairing);
+    // Multiple cycle workers may have read the same round before either commits.
+    // Merge against the transaction's latest persisted round so a stale worker
+    // cannot move a finished pairing back to scheduled or replace its winner.
+    const mergedPairings = mergeCupRoundPairings(rounds[roundKey(expectedRound)], pairings);
+    if (options.completion && mergedPairings.some(pairing => pairing.status !== 'finished')) {
+      throw new Error('CUP_COMPLETION_ROUND_INCOMPLETE');
+    }
+    rounds[roundKey(expectedRound)] = mergedPairings.map(publicPairing);
     if (options.nextRound && options.nextPairings) {
       rounds[roundKey(options.nextRound)] = options.nextPairings.map(publicPairing);
     }

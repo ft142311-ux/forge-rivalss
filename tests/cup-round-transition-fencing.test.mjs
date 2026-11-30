@@ -28,7 +28,9 @@ test('cup round state commits only when the persisted round still matches the wo
   assert.match(commit, /db\.runTransaction\(async \(tx: any\) =>/);
   assert.match(commit, /Number\(current\.currentRound \|\| 1\) !== expectedRound/);
   assert.match(commit, /return false/);
-  assert.match(commit, /rounds\[roundKey\(expectedRound\)\] = pairings/);
+  assert.match(commit, /mergeCupRoundPairings\(rounds\[roundKey\(expectedRound\)\], pairings\)/);
+  assert.match(commit, /mergedPairings\.some\(pairing => pairing\.status !== 'finished'\)/);
+  assert.match(commit, /rounds\[roundKey\(expectedRound\)\] = mergedPairings\.map\(publicPairing\)/);
   assert.match(commit, /if \(options\.nextRound\) patch\.currentRound = options\.nextRound/);
 });
 
