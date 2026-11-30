@@ -56,16 +56,39 @@ function resolveClubInactivity(lastSignInAt, nowMs = Date.now(), inactivityWindo
   };
 }
 
-function resolveCupRetirementFence(cup, uid) {
+function resolveCupRetirementFence(cupOrCups, uid) {
   const participantId = String(uid || '').trim();
-  if (!participantId || !cup || typeof cup !== 'object' || Array.isArray(cup)) return { defer: false };
-  const status = String(cup.status || '').trim().toLowerCase();
-  if (status === 'completed' || status === 'cancelled') return { defer: false };
-  if (status !== 'active') return { defer: true, reason: 'CUP_STATE_UNKNOWN' };
-  if (!Array.isArray(cup.participants)) return { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN' };
-  const participant = cup.participants.find((entry) => String(entry && entry.id || '').trim() === participantId);
-  if (!participant || participant.isBot === true) return { defer: false };
-  return { defer: true, reason: 'ACTIVE_CUP_PARTICIPANT', cupId: String(cup.id || '') };
+  if (!participantId) return { defer: false };
+  const cups = Array.isArray(cupOrCups) ? cupOrCups : [cupOrCups];
+
+  for (const cup of cups) {
+    if (cup === null || cup === undefined) continue;
+    if (typeof cup !== 'object' || Array.isArray(cup)) {
+      return { defer: true, reason: 'CUP_STATE_UNKNOWN' };
+    }
+    const status = String(cup.status || '').trim().toLowerCase();
+    if (status === 'completed' || status === 'cancelled') continue;
+    if (status !== 'active') return { defer: true, reason: 'CUP_STATE_UNKNOWN', cupId: String(cup.id || '') };
+    if (!Array.isArray(cup.participants) || cup.participants.length === 0) {
+      return { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN', cupId: String(cup.id || '') };
+    }
+
+    const participantIds = new Set();
+    let matchingParticipant = null;
+    for (const entry of cup.participants) {
+      const id = String(entry && entry.id || '').trim();
+      if (!id || !entry || typeof entry !== 'object' || typeof entry.isBot !== 'boolean' || participantIds.has(id)) {
+        return { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN', cupId: String(cup.id || '') };
+      }
+      participantIds.add(id);
+      if (id === participantId) matchingParticipant = entry;
+    }
+
+    if (!matchingParticipant || matchingParticipant.isBot === true) continue;
+    return { defer: true, reason: 'ACTIVE_CUP_PARTICIPANT', cupId: String(cup.id || '') };
+  }
+
+  return { defer: false };
 }
 
 module.exports = { INACTIVITY_WINDOW_MS, resolveClubInactivity, resolveCupRetirementFence, toTimestampMs };

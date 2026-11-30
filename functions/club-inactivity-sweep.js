@@ -560,6 +560,28 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
       return { action: 'BLOCKED_SEASON_CHANGED' };
     }
 
+    // A prepared next-season Cup is already a frozen competition even though
+    // its league has not been published. Read it in this transaction as well:
+    // retiring a manager after the snapshot is published would orphan the
+    // prepared Cup participant and make its eventual prize unpayable.
+    let preparedCup = null;
+    let preparedCupId = null;
+    let preparedCupStateUnknown = false;
+    const preparedSeason = Number(currentConfig.preparedSeasonNumber);
+    if (Number.isSafeInteger(preparedSeason) && preparedSeason === season + 1) {
+      preparedCupId = `cup_s${preparedSeason}_l${LEAGUE_ID}`;
+      const preparedCupSnap = await transaction.get(db.collection('cup_pyramid_v1').doc(preparedCupId));
+      preparedCup = preparedCupSnap.exists ? preparedCupSnap.data() || null : null;
+      const preparedCupMarkedReady = currentConfig.pyramidCupRequired === true &&
+        currentConfig.pyramidCupReady === true &&
+        Number(currentConfig.pyramidCupReadySeasonNumber) === preparedSeason;
+      if (preparedCupMarkedReady && !preparedCupSnap.exists) preparedCupStateUnknown = true;
+    } else if (currentConfig.preparedWorldReady === true) {
+      // A prepared world without a valid next-season identity cannot be
+      // reconciled safely with the inactivity operation.
+      preparedCupStateUnknown = true;
+    }
+
     // Re-check activity inside the same transaction that changes the slot.
     // A concurrent verified session write conflicts with this read and forces
     // Firestore to retry the transaction with the newer activity timestamp.
@@ -613,11 +635,13 @@ async function retireInactiveClub({ db, auth, userRecord, now = new Date(), cloc
       return { action: 'DEFERRED_MARKET_ACTIVITY', activeMarketLotCount: activeMarketLots.size };
     }
 
-    const cupFence = resolveCupRetirementFence(cup.exists ? cup.data() || {} : null, uid);
+    const cupFence = preparedCupStateUnknown
+      ? { defer: true, reason: 'PREPARED_CUP_STATE_UNKNOWN', cupId: preparedCupId }
+      : resolveCupRetirementFence([cup.exists ? cup.data() || null : null, preparedCup], uid);
     if (cupFence.defer) {
       return {
         action: cupFence.reason === 'ACTIVE_CUP_PARTICIPANT' ? 'DEFERRED_CUP_ACTIVE' : 'DEFERRED_CUP_STATE_UNKNOWN',
-        cupId: cupFence.cupId || cupRef.id,
+        cupId: cupFence.cupId || preparedCupId || cupRef.id,
         reason: cupFence.reason,
       };
     }

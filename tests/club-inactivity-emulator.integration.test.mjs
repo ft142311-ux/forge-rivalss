@@ -790,6 +790,7 @@ test('retirement defers when one of the retiring club fixtures is processing and
   const tableRef = db.collection('league_tables_v2').doc(`table_v140_S${season}_LALPHA_V${division}_G${group}`);
   const configRef = db.collection('system_v1').doc('season_config');
   const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
+  const preparedCupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season + 1}_lALPHA`);
   const pendingRef = db.collection('inactive_club_retirements_v1').doc(uid);
   const matchRefs = [];
 
@@ -799,13 +800,21 @@ test('retirement defers when one of the retiring club fixtures is processing and
     await tableRef.delete().catch(() => undefined);
     await configRef.delete().catch(() => undefined);
     await cupRef.delete().catch(() => undefined);
+    await preparedCupRef.delete().catch(() => undefined);
     await pendingRef.delete().catch(() => undefined);
     for (const matchRef of matchRefs) await matchRef.delete().catch(() => undefined);
     await deleteApp(app);
   });
 
   await db.collection('system_v1').doc('season_config').set({
-    activeSeasonNumber: season, phase: 'REGULAR_SEASON', worldReady: true,
+    activeSeasonNumber: season,
+    phase: 'REGULAR_SEASON',
+    worldReady: true,
+    preparedSeasonNumber: season + 1,
+    preparedWorldReady: true,
+    pyramidCupRequired: true,
+    pyramidCupReady: true,
+    pyramidCupReadySeasonNumber: season + 1,
   });
   await playerRef.set({
     id: uid, clubName: 'Processing Fixture Club', selectedLeagueId: 'ALPHA',
@@ -858,6 +867,29 @@ test('retirement defers when one of the retiring club fixtures is processing and
   assert.equal((await pendingRef.get()).exists, false);
   await cupRef.update({ status: 'completed' });
 
+  await preparedCupRef.set({
+    id: preparedCupRef.id,
+    season: season + 1,
+    status: 'active',
+    participants: [{ id: uid, isBot: false }],
+  });
+  const preparedCupDeferred = await retireInactiveClub({
+    db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
+  });
+  assert.equal(preparedCupDeferred.action, 'DEFERRED_CUP_ACTIVE');
+  assert.equal(disabled, false, 'Auth access must be restored while the prepared next-season Cup protects the participant');
+  assert.equal((await playerRef.get()).exists, true);
+  assert.equal((await slotRef.get()).get('occupantId'), uid);
+
+  await preparedCupRef.delete();
+  const missingPreparedCup = await retireInactiveClub({
+    db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
+  });
+  assert.equal(missingPreparedCup.action, 'DEFERRED_CUP_STATE_UNKNOWN');
+  assert.equal(missingPreparedCup.reason, 'PREPARED_CUP_STATE_UNKNOWN');
+  assert.equal(disabled, false);
+
+  await configRef.set({ pyramidCupReady: false }, { merge: true });
   const result = await retireInactiveClub({
     db, auth, userRecord: { uid, disabled: false, metadata: { lastSignInTime } }, now,
   });
