@@ -11,7 +11,7 @@ import { Player, StaffMember, StaffRole, generateScoutedPlayer, getRandomStartin
 import { getMoscowTime, getGlobalSeasonInfo, getMoscowDateString, getLevelThreshold } from './time-utils';
 import { normalizeManagerProgress } from '@/app/lib/manager-progression';
 import { useUser, initializeFirebase } from '@/firebase';
-import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, isMatchReportCollectionName, MATCH_COLLECTIONS, upsertMatchReportHistoryEntry } from './match-storage';
@@ -22,9 +22,6 @@ import { updateLineupAction, startDailyTrainingAction, listPlayerOnMarketAction 
 import { setFoundationTrainingFocusAction } from '@/app/actions/foundation-management';
 import { scoutYouthCandidatesAction, recruitYouthCandidateAction, clearYouthScoutingReportAction, promoteYouthPlayerAction, completeDailyYouthTrainingAction } from '@/app/actions/youth-academy';
 import { useToast } from '@/hooks/use-toast';
-import { createDeterministicBotSquad, buildMatchTeamSnapshot } from './match-simulation';
-import { runMatchEngine } from './match-engine';
-import { hash32 } from './hash-utils';
 import { ARENA_BASE_CAPACITY } from './arena-expansion';
 
 
@@ -128,7 +125,6 @@ interface GameState {
   promoteYouthPlayer: (playerId: string) => Promise<boolean>;
   updateProfileName: (name: string) => void;
   updateProfileCountry: (country: string) => void;
-  recordMatch: (winner: string, result: any, reward: number, opponentName: string, type: string, playedAt: string, matchId?: string, extraData?: any) => void;
   markMatchIdAsSeen: (id: string, collectionName?: string) => Promise<boolean>;
   deleteMatchHistoryEntry: (id: string) => void;
   clearMatchHistory: () => void;
@@ -203,7 +199,7 @@ const DEFAULT_STATE: GameState = {
   setTrainingFocus: () => {}, startDailyPlayerTraining: async () => false, claimDailyPlayerTraining: async () => false,
   recoverAllFatigue: () => false, hireStaffMember: () => {}, trainStaffSkill: () => false, trainHeroSkill: async () => false,
   addPlayerDirectly: () => {}, addYouthPlayerDirectly: () => {}, promoteYouthPlayer: async () => false,
-  updateProfileName: () => {}, updateProfileCountry: () => {}, recordMatch: () => {},
+  updateProfileName: () => {}, updateProfileCountry: () => {},
   markMatchIdAsSeen: async () => false, deleteMatchHistoryEntry: () => {}, clearMatchHistory: () => {},
   upgradeManagerSkill: () => {},
   startArenaConstruction: async () => false, startHQConstruction: async () => false, startBootcampConstruction: async () => false,
@@ -699,83 +695,6 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     }
   }, [user, state.activeLicenseTier, state.language]);
 
-  const recordMatch = useCallback(async (
-    _winner: string,
-    _result: any,
-    _reward: number,
-    opponentName: string,
-    type: string,
-    playedAt: string,
-    matchId?: string,
-    extraData?: any
-  ) => {
-    if (!user?.uid || !state.ownedPlayers?.length) return;
-
-    const starterSlots: LineupSlot[] = ['carry', 'mid', 'offlane', 'support', 'full_support'];
-    const starters = starterSlots
-      .map(slot => state.lineup?.[slot])
-      .filter((id): id is string => Boolean(id))
-      .map(id => state.ownedPlayers.find(player => player.id === id))
-      .filter(Boolean) as Player[];
-    if (starters.length !== 5) return;
-
-    const id = matchId || `${type}_${user.uid}_${Date.now()}`;
-    const botOverall = 23 + (hash32(`${id}:bot-ovr`) % 5);
-    const botPlayers = createDeterministicBotSquad(`${id}:${opponentName}`, botOverall);
-    const homeName = state.clubName || state.displayName || 'РњРѕР№ РєР»СѓР±';
-    const simulation = _result?.engineVersion === 'forge-match-core-v1'
-      ? _result
-      : runMatchEngine({
-          mode: type,
-          matchId: id,
-          home: buildMatchTeamSnapshot({ ...state, ownedPlayers: starters }, homeName, user.uid),
-          away: buildMatchTeamSnapshot({ clubName: opponentName || 'Bot', ownedPlayers: botPlayers, strategy: 'Balanced Play' }, opponentName || 'Bot', `bot_${id}`),
-          bestOf: 2,
-        });
-
-    const [scoreA, scoreB] = simulation.seriesScore.split('-').map(Number);
-    const report = {
-      id,
-      type,
-      matchType: type,
-      status: 'finished',
-      isFinished: true,
-      bestOf: simulation.bestOf || 2,
-      matchFormat: `BO${simulation.bestOf || 2}`,
-      homeId: user.uid,
-      awayId: `bot_${id}`,
-      homeName,
-      awayName: opponentName || 'Bot',
-      homeLogo: state.clubLogo || null,
-      awayLogo: null,
-      scoreA, scoreB,
-      homeScore: scoreA,
-      awayScore: scoreB,
-      seriesScore: `${scoreA}-${scoreB}`,
-      score: `${scoreA}-${scoreB}`,
-      winner: simulation.winner,
-      winnerId: simulation.winnerSide === 'home' ? user.uid : simulation.winnerSide === 'away' ? `bot_${id}` : null,
-      playedAt,
-      resolvedAt: playedAt,
-      homeStrength: simulation.homeStrength,
-      awayStrength: simulation.awayStrength,
-      homeOverall: simulation.homeOverall,
-      awayOverall: simulation.awayOverall,
-      simulation,
-      games: simulation.games,
-      opponentOverall: botOverall,
-      reportStatus: 'new',
-      seen: false,
-      engineVersion: simulation.engineVersion,
-      source: 'history',
-      ...(extraData || {}),
-    };
-
-    const db = initializeFirebase().firestore;
-    await setDoc(doc(db, 'matches_v2', id), { ...report, createdAt: serverTimestamp() }, { merge: true });
-    saveToLocal({ matchHistory: [report, ...(state.matchHistory || []).filter((m: any) => m?.id !== id)] });
-  }, [user?.uid, state, saveToLocal]);
-
   const runTrialMatch = useCallback(async (): Promise<string | null> => {
     if (!user?.uid) return null;
     try {
@@ -839,7 +758,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     ...state, 
-    recordMatch, runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, sendGift, claimGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
+    runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, sendGift, claimGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
     startMedicalConstruction, accelerateConstruction, checkConstructions,
     addCrystals: () => console.warn("Client-side state write blocked by security policy."),
@@ -851,7 +770,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     resetProfile: async () => { if (typeof window !== 'undefined') localStorage.removeItem(STORAGE_KEY); window.location.reload(); }
   }), [state, claimReward, purchasePremium, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
-    startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, recordMatch, runTrialMatch, markMatchIdAsSeen, sendGift, claimGift, generateDailyGifts]);
+    startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, runTrialMatch, markMatchIdAsSeen, sendGift, claimGift, generateDailyGifts]);
 
   return <GameStateContext.Provider value={value}>{children}</GameStateContext.Provider>;
 }
