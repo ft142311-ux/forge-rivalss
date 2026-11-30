@@ -87,9 +87,22 @@ export function mergeCupRoundPairings<T>(persisted: unknown, incoming: T[]): T[]
       if (next.status === 'finished' && current.winnerId !== next.winnerId) {
         throw new Error('CUP_ROUND_RESULT_CONFLICT');
       }
-      return { ...next, ...current } as T;
+      // A legacy persisted pairing may have no matchId. Keep the immutable
+      // result authoritative while recovering the deterministic fixture ID
+      // from a newer worker snapshot.
+      return {
+        ...next,
+        ...current,
+        matchId: current.matchId || next.matchId || null,
+      } as T;
     }
-    return { ...current, ...next } as T;
+    // A stale incoming snapshot may omit a fixture ID that is already
+    // persisted. Preserve whichever non-empty ID is available after merge.
+    return {
+      ...current,
+      ...next,
+      matchId: next.matchId || current.matchId || null,
+    } as T;
   });
 }
 

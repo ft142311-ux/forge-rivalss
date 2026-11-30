@@ -114,3 +114,22 @@ test('round transition rejects stale or duplicate next-round participants', () =
     /CUP_ROUND_ADVANCEMENT_CONFLICT/,
   );
 });
+
+
+test('legacy finished pairings recover a missing fixture ID without regressing the result', () => {
+  const legacyFinished = { ...finished, matchId: null };
+  const merged = mergeCupRoundPairings([legacyFinished], [scheduled]);
+  assert.equal(merged[0].status, 'finished');
+  assert.equal(merged[0].winnerId, 'club-home');
+  assert.equal(merged[0].scoreA, 2);
+  assert.equal(merged[0].matchId, 'cup_S1_R7_M01');
+});
+
+test('newer finished results retain a fixture ID from the persisted scheduled pairing', () => {
+  const legacyIncomingFinished = { ...finished, matchId: null };
+  const merged = mergeCupRoundPairings([scheduled], [legacyIncomingFinished]);
+  assert.equal(merged[0].status, 'finished');
+  assert.equal(merged[0].winnerId, 'club-home');
+  assert.equal(merged[0].scoreB, 1);
+  assert.equal(merged[0].matchId, 'cup_S1_R7_M01');
+});
