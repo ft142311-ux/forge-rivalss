@@ -158,3 +158,66 @@ export function resolveCupPrizeTrophyState(
     needsRepair,
   };
 }
+
+
+export type CupFinalSettlementExpectation = {
+  round: number;
+  matchId: string;
+  winnerId: string;
+  finalistId: string;
+};
+
+/**
+ * Authorize a Cup prize only against the final pairing already persisted in
+ * the Cup root. This prevents a stale orchestrator from crediting a winner
+ * before its own round snapshot has passed the monotonic merge fence.
+ */
+export function isCupFinalSettlementAuthorized(
+  cup: unknown,
+  expected: CupFinalSettlementExpectation,
+): boolean {
+  if (!cup || typeof cup !== 'object' || Array.isArray(cup) ||
+      !expected || typeof expected !== 'object') return false;
+
+  const round = Number(expected.round);
+  const matchId = typeof expected.matchId === 'string' ? expected.matchId.trim() : '';
+  const winnerId = typeof expected.winnerId === 'string' ? expected.winnerId.trim() : '';
+  const finalistId = typeof expected.finalistId === 'string' ? expected.finalistId.trim() : '';
+  if (!Number.isSafeInteger(round) || round < 1 || !matchId || !winnerId ||
+      !finalistId || winnerId === finalistId) return false;
+
+  const value = cup as Record<string, unknown>;
+  if (Number(value.currentRound) !== round) return false;
+  const rounds = value.rounds;
+  if (!rounds || typeof rounds !== 'object' || Array.isArray(rounds)) return false;
+  const pairings = (rounds as Record<string, unknown>)[`r${round}`];
+  if (!Array.isArray(pairings) || pairings.length !== 1) return false;
+
+  const pairing = pairings[0];
+  if (!pairing || typeof pairing !== 'object' || Array.isArray(pairing)) return false;
+  const record = pairing as Record<string, unknown>;
+  const home = record.home && typeof record.home === 'object' && !Array.isArray(record.home)
+    ? record.home as Record<string, unknown>
+    : null;
+  const away = record.away && typeof record.away === 'object' && !Array.isArray(record.away)
+    ? record.away as Record<string, unknown>
+    : null;
+  const homeId = String(home?.id || '').trim();
+  const awayId = String(away?.id || '').trim();
+  const persistedWinnerId = String(record.winnerId || '').trim();
+  const persistedMatchId = String(record.matchId || '').trim();
+  if (String(record.status || '').trim().toLowerCase() !== 'finished' ||
+      persistedMatchId !== matchId || persistedWinnerId !== winnerId ||
+      !homeId || !awayId || homeId === awayId ||
+      !((homeId === winnerId && awayId === finalistId) ||
+        (awayId === winnerId && homeId === finalistId))) {
+    return false;
+  }
+
+  if (String(value.status || '').trim().toLowerCase() === 'completed' &&
+      (String(value.winnerId || '').trim() !== winnerId ||
+       String(value.finalistId || '').trim() !== finalistId)) {
+    return false;
+  }
+  return true;
+}

@@ -2124,3 +2124,27 @@ test('Firestore Emulator reports active lots with invalid expiry without refundi
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
   assert.equal((await db.collection('transfer_history').get()).size, 0);
 });
+
+
+test('Firestore Emulator preserves an expired lot and recorded escrow when its winning bidder profile is missing', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const lotRef = db.collection('market_v7').doc('missing-bidder-escrow');
+  await lotRef.set(expiredLot({
+    sellerId: '',
+    highestBidderId: 'missing-buyer',
+    escrowedAmount: 1000,
+    currentBid: 1000,
+  }));
+
+  const result = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(result.success, false);
+  assert.equal(result.complete, true);
+  assert.ok(result.errors.some(entry =>
+    entry.id === 'missing-bidder-escrow' && entry.error === 'AUCTION_ESCROW_BIDDER_UNAVAILABLE'
+  ));
+  assert.equal((await lotRef.get()).exists, true, 'the lot remains available for recovery');
+  assert.equal((await db.collection('economy_transactions').get()).size, 0, 'no refund is invented without a recipient account');
+  assert.equal((await db.collection('transfer_history').get()).size, 0, 'no player transfer is recorded');
+});

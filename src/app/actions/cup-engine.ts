@@ -10,7 +10,7 @@ import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
-import { resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState } from '@/app/lib/cup-prize-ledger';
+import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState, type CupFinalSettlementExpectation } from '@/app/lib/cup-prize-ledger';
 import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
 
 const LEAGUE_ID = 'ALPHA';
@@ -844,7 +844,7 @@ function isMatchDue(value: any, now: number) {
 }
 // Cup prize money is tied to the participant's division and the existing season-economy scale.
 const DIVISION_CHAMPION_PRIZES: Record<number, number> = { 1: 4_000_000, 2: 1_800_000, 3: 900_000, 4: 350_000 };
-async function payCupPrize(db: any, season: number, team: Team | null, place: 'champion' | 'finalist') {
+async function payCupPrize(db: any, season: number, team: Team | null, place: 'champion' | 'finalist', expectedFinal: CupFinalSettlementExpectation) {
   if (!team || !String(team.id || '').trim() || typeof team.isBot !== 'boolean') {
     throw new Error('CUP_PRIZE_PARTICIPANT_INVALID');
   }
@@ -859,14 +859,25 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
   if (amount <= 0) return 0;
   if (!Number.isSafeInteger(amount)) throw new Error('CUP_PRIZE_AMOUNT_INVALID');
   const playerRef = db.collection('players_v14').doc(team.id);
+  const cupRef = db.collection(CUP_COLLECTION).doc(cupId(season));
   const ledgerRef = db.collection('economy_transactions').doc(`pyramid_cup_S${season}_${place}_${team.id}`);
+  if (String(team.id).trim() !== (place === 'champion' ? expectedFinal.winnerId : expectedFinal.finalistId)) {
+    throw new Error('CUP_PRIZE_RECIPIENT_FINAL_RESULT_MISMATCH');
+  }
   return db.runTransaction(async (tx: any) => {
-    const resetConfigSnap = await tx.get(db.collection('system_v1').doc('season_config'));
+    const [resetConfigSnap, cupSnap, ledgerSnap, playerSnap] = await Promise.all([
+      tx.get(db.collection('system_v1').doc('season_config')),
+      tx.get(cupRef),
+      tx.get(ledgerRef),
+      tx.get(playerRef),
+    ]);
     const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
     if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
       throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
     }
-    const [ledgerSnap, playerSnap] = await Promise.all([tx.get(ledgerRef), tx.get(playerRef)]);
+    if (!cupSnap.exists || !isCupFinalSettlementAuthorized(cupSnap.data(), expectedFinal)) {
+      throw new Error('CUP_PRIZE_FINAL_RESULT_NOT_COMMITTED');
+    }
     if (!playerSnap.exists) throw new Error('CUP_PRIZE_RECIPIENT_PROFILE_MISSING');
     const player = playerSnap.data() || {};
     if (team.clubCreatedAtMs !== undefined && team.clubCreatedAtMs !== null &&
@@ -1343,9 +1354,22 @@ export async function runPyramidCupCycle() {
     const winnerTeam = teamFromPublic(winner);
     const finalistTeam = teamFromPublic(finalist);
     if (!winnerTeam || !finalistTeam) throw new Error('CUP_FINAL_PARTICIPANT_INVALID');
+    // Persist the final result through the monotonic round merge before any
+    // prize transaction is allowed to credit a recipient. The payout transactions
+    // then independently verify this exact persisted final pairing.
+    const finalRoundCommitted = await commitCupRoundState(db, cup.ref, round, pairings);
+    if (!finalRoundCommitted) {
+      return { generated: false, resolved, advanced: 0, completed: false, stale: true, winnerId };
+    }
+    const expectedFinal: CupFinalSettlementExpectation = {
+      round,
+      matchId: String(finalPair.matchId || '').trim(),
+      winnerId,
+      finalistId: String(finalist.id || '').trim(),
+    };
     const [championPrize, finalistPrize] = await Promise.all([
-      payCupPrize(db, season, winnerTeam, 'champion'),
-      payCupPrize(db, season, finalistTeam, 'finalist'),
+      payCupPrize(db, season, winnerTeam, 'champion', expectedFinal),
+      payCupPrize(db, season, finalistTeam, 'finalist', expectedFinal),
     ]);
     const committed = await commitCupRoundState(db, cup.ref, round, pairings, {
       completion: {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState } from '../src/app/lib/cup-prize-ledger.ts';
+import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState } from '../src/app/lib/cup-prize-ledger.ts';
 
 const expected = {
   userId: 'human-club-1',
@@ -141,4 +141,52 @@ test('Cup prize settlement refuses malformed balances and trophy collections ins
   assert.match(settlement, /CUP_PRIZE_TROPHY_COLLECTION_INVALID/);
   assert.match(settlement, /credits: balance\.balanceAfter/);
   assert.match(settlement, /balanceBefore: balance\.balanceBefore, balanceAfter: balance\.balanceAfter/);
+});
+
+
+const expectedFinal = {
+  round: 7,
+  matchId: 'cup_S1_R7_M01',
+  winnerId: 'human-champion',
+  finalistId: 'human-finalist',
+};
+const persistedFinalCup = {
+  status: 'active',
+  currentRound: 7,
+  rounds: {
+    r7: [{
+      id: 'r7_m1',
+      index: 1,
+      matchId: 'cup_S1_R7_M01',
+      status: 'finished',
+      winnerId: 'human-champion',
+      home: { id: 'human-finalist' },
+      away: { id: 'human-champion' },
+    }],
+  },
+};
+
+test('Cup prize authorization requires the exact final pairing to be persisted first', () => {
+  assert.equal(isCupFinalSettlementAuthorized(persistedFinalCup, expectedFinal), true);
+  assert.equal(isCupFinalSettlementAuthorized({
+    ...persistedFinalCup,
+    status: 'completed',
+    winnerId: 'human-champion',
+    finalistId: 'human-finalist',
+  }, expectedFinal), true);
+});
+
+test('Cup prize authorization rejects stale, incomplete, or conflicting final results', () => {
+  const variants = [
+    { ...persistedFinalCup, currentRound: 6 },
+    { ...persistedFinalCup, rounds: { r7: [{ ...persistedFinalCup.rounds.r7[0], matchId: 'another-match' }] } },
+    { ...persistedFinalCup, rounds: { r7: [{ ...persistedFinalCup.rounds.r7[0], winnerId: 'human-finalist' }] } },
+    { ...persistedFinalCup, rounds: { r7: [{ ...persistedFinalCup.rounds.r7[0], status: 'scheduled' }] } },
+    { ...persistedFinalCup, rounds: { r7: [] } },
+    { ...persistedFinalCup, rounds: { r7: [persistedFinalCup.rounds.r7[0], persistedFinalCup.rounds.r7[0]] } },
+    { ...persistedFinalCup, status: 'completed', winnerId: 'another-club', finalistId: 'human-finalist' },
+  ];
+  for (const cup of variants) assert.equal(isCupFinalSettlementAuthorized(cup, expectedFinal), false);
+  assert.equal(isCupFinalSettlementAuthorized(persistedFinalCup, { ...expectedFinal, finalistId: 'another-club' }), false);
+  assert.equal(isCupFinalSettlementAuthorized(null, expectedFinal), false);
 });

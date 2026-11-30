@@ -100,3 +100,28 @@ test('Pyramid Cup requires the recipient profile before replay and repairs missi
   assert.match(replay, /tx\.update\(playerRef, \{[\s\S]*trophies:/);
   assert.doesNotMatch(replay, /credits:/);
 });
+
+
+test('Pyramid Cup persists the monotonic final pairing before either prize can be credited', () => {
+  const finalStart = source.indexOf('if (round >= ROUND_COUNT)');
+  const finalEnd = source.indexOf('const winners: Team[]', finalStart);
+  const finalization = source.slice(finalStart, finalEnd);
+  const persistFinal = finalization.indexOf('const finalRoundCommitted = await commitCupRoundState');
+  const payouts = finalization.indexOf('const [championPrize, finalistPrize] = await Promise.all');
+  assert.ok(persistFinal >= 0 && payouts > persistFinal);
+  assert.match(finalization, /if \(!finalRoundCommitted\)\s*\{\s*return/);
+  assert.match(finalization, /payCupPrize\(db, season, winnerTeam, 'champion', expectedFinal\)/);
+  assert.match(finalization, /payCupPrize\(db, season, finalistTeam, 'finalist', expectedFinal\)/);
+});
+
+test('each Cup prize transaction verifies the persisted final pairing before receipt replay or credit', () => {
+  const start = source.indexOf('async function payCupPrize');
+  const end = source.indexOf('async function finishTechnically', start);
+  const payout = source.slice(start, end);
+  const cupRead = payout.indexOf('tx.get(cupRef)');
+  const cupGuard = payout.indexOf('isCupFinalSettlementAuthorized(cupSnap.data(), expectedFinal)');
+  const receiptReplay = payout.indexOf('if (ledgerSnap.exists)');
+  assert.ok(cupRead >= 0 && cupGuard > cupRead && receiptReplay > cupGuard);
+  assert.match(payout, /CUP_PRIZE_FINAL_RESULT_NOT_COMMITTED/);
+  assert.match(payout, /CUP_PRIZE_RECIPIENT_FINAL_RESULT_MISMATCH/);
+});
