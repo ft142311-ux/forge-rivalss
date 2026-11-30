@@ -3,6 +3,7 @@ import { calculatePlayerMarketValue } from './moba-data';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { readFoundationRoster } from '@/game/foundation/guards';
+import { resolveClubGeneration } from './club-generation';
 
 export function resolveMarketListingPrice(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
@@ -70,6 +71,8 @@ export async function createStandardMarketListingWithDb(
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
 
     const profile = profileSnap.data() || {};
+    const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
+    if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
     if (profile.ownedPlayers !== undefined && profile.ownedPlayers !== null &&
         !Array.isArray(profile.ownedPlayers)) {
       throw new Error('PLAYER_ROSTER_INVALID');
@@ -96,6 +99,7 @@ export async function createStandardMarketListingWithDb(
       highestBidderId: null,
       highestBidderName: null,
       sellerId: uid,
+      sellerClubCreatedAtMs,
       sellerName: String(profile.displayName || 'Manager').slice(0, 80),
       marketType: 'player',
       currency: 'credits',
@@ -131,6 +135,8 @@ export async function createYouthMarketListingWithDb(
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
 
     const profile = profileSnap.data() || {};
+    const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
+    if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
     if (profile.youthAcademyPlayers !== undefined && profile.youthAcademyPlayers !== null && !Array.isArray(profile.youthAcademyPlayers)) {
       throw new Error('YOUTH_ROSTER_INVALID');
     }
@@ -163,6 +169,7 @@ export async function createYouthMarketListingWithDb(
       highestBidderName: null,
       bidders: [],
       sellerId: uid,
+      sellerClubCreatedAtMs,
       sellerName: String(profile.displayName || profile.clubName || 'Manager').slice(0, 80),
       expiresAt,
       dropDate: new Date(now).toISOString().slice(0, 10),

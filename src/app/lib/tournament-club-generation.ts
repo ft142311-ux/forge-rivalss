@@ -1,38 +1,8 @@
-function timestampMillis(value: unknown): number | null {
-  let candidate: unknown = value;
+import { resolveClubGeneration, isClubGenerationCurrent } from './club-generation';
 
-  if (candidate instanceof Date) {
-    candidate = candidate.getTime();
-  } else if (candidate !== null && typeof candidate === 'object') {
-    const timestamp = candidate as { toMillis?: () => number; toDate?: () => Date };
-    try {
-      if (typeof timestamp.toMillis === 'function') {
-        candidate = timestamp.toMillis();
-      } else if (typeof timestamp.toDate === 'function') {
-        candidate = timestamp.toDate().getTime();
-      } else {
-        return null;
-      }
-    } catch {
-      return null;
-    }
-  }
-
-  if (typeof candidate === 'string') {
-    const trimmed = candidate.trim();
-    if (!trimmed) return null;
-    const numeric = Number(trimmed);
-    candidate = Number.isSafeInteger(numeric) ? numeric : Date.parse(trimmed);
-  }
-
-  return typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0
-    ? candidate
-    : null;
-}
-
-/** Resolve the immutable creation timestamp used to identify a club lifetime. */
+/** Backwards-compatible tournament name for the shared club-generation resolver. */
 export function getTournamentClubGeneration(value: unknown): number | null {
-  return timestampMillis(value);
+  return resolveClubGeneration(value);
 }
 
 /** Normalize the per-UID generation snapshot persisted by tournament registration. */
@@ -41,7 +11,7 @@ export function normalizeTournamentClubGenerations(value: unknown): Record<strin
   const result: Record<string, number> = {};
   for (const [rawId, rawGeneration] of Object.entries(value as Record<string, unknown>)) {
     const id = rawId.trim();
-    const generation = timestampMillis(rawGeneration);
+    const generation = resolveClubGeneration(rawGeneration);
     if (!id || id === '__proto__' || generation === null) continue;
     result[id] = generation;
   }
@@ -50,7 +20,5 @@ export function normalizeTournamentClubGenerations(value: unknown): Record<strin
 
 /** Require both snapshots to identify the same non-empty club lifetime. */
 export function isTournamentClubGenerationCurrent(expected: unknown, actual: unknown): boolean {
-  const expectedMs = timestampMillis(expected);
-  const actualMs = timestampMillis(actual);
-  return expectedMs !== null && actualMs !== null && expectedMs === actualMs;
+  return isClubGenerationCurrent(expected, actual);
 }

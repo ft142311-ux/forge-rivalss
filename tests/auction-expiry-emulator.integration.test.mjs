@@ -1334,6 +1334,7 @@ test('Firestore Emulator creates distinct standard listing IDs for same-millisec
   const { db } = await withIsolatedFirestore(t);
   const now = 1_800_000_000_000;
   await db.collection('players_v14').doc('listing-seller').set({
+    createdAt: '2026-01-01T00:00:00.000Z',
     displayName: 'Listing Seller',
     ownedPlayers: [
       { id: 'standard-player-a', name: 'Standard A', overallRating: 60, proStats: {} },
@@ -1355,6 +1356,8 @@ test('Firestore Emulator creates distinct standard listing IDs for same-millisec
   assert.equal(secondLot.exists, true);
   assert.equal(firstLot.get('sellerId'), 'listing-seller');
   assert.equal(secondLot.get('sellerId'), 'listing-seller');
+  assert.equal(firstLot.get('sellerClubCreatedAtMs'), Date.parse('2026-01-01T00:00:00.000Z'));
+  assert.equal(secondLot.get('sellerClubCreatedAtMs'), Date.parse('2026-01-01T00:00:00.000Z'));
   assert.equal(firstLot.get('currency'), 'credits');
   assert.equal(secondLot.get('currency'), 'credits');
   assert.ok(Number.isSafeInteger(firstLot.get('currentBid')) && firstLot.get('currentBid') > 0);
@@ -1375,6 +1378,7 @@ test('Firestore Emulator rejects duplicate standard ownership and malformed mark
   const { db } = await withIsolatedFirestore(t);
   const now = 1_800_000_000_000;
   await db.collection('players_v14').doc('ambiguous-seller').set({
+    createdAt: '2026-01-01T00:00:00.000Z',
     ownedPlayers: [
       { id: 'duplicate-player', overallRating: 50, proStats: {} },
       { id: 'duplicate-player', overallRating: 60, proStats: {} },
@@ -1401,6 +1405,7 @@ test('Firestore Emulator creates distinct Youth listing IDs for same-millisecond
   const { db } = await withIsolatedFirestore(t);
   const now = 1_800_000_000_000;
   await db.collection('players_v14').doc('youth-listing-seller').set({
+    createdAt: '2026-01-01T00:00:00.000Z',
     displayName: 'Youth Seller',
     youthAcademyPlayers: [
       { id: 'youth-player-a', name: 'Youth A', overallRating: 55 },
@@ -1423,6 +1428,8 @@ test('Firestore Emulator creates distinct Youth listing IDs for same-millisecond
   assert.equal(secondLot.exists, true);
   assert.equal(firstLot.get('currentBid'), 300000);
   assert.equal(secondLot.get('currentBid'), 350000);
+  assert.equal(firstLot.get('sellerClubCreatedAtMs'), Date.parse('2026-01-01T00:00:00.000Z'));
+  assert.equal(secondLot.get('sellerClubCreatedAtMs'), Date.parse('2026-01-01T00:00:00.000Z'));
   const players = seller.get('youthAcademyPlayers');
   assert.equal(players.find(player => player.id === 'youth-player-a').transferMarketId, first.marketId);
   assert.equal(players.find(player => player.id === 'youth-player-b').transferMarketId, second.marketId);
@@ -1880,6 +1887,7 @@ test('Firestore Emulator refuses a second standard listing when a market ID rese
   const now = Date.now();
   const existingMarketId = 'existing-standard-reservation';
   await db.collection('players_v14').doc('partial-lock-seller').set({
+    createdAt: '2026-01-01T00:00:00.000Z',
     displayName: 'Partial Lock Seller',
     ownedPlayers: [{
       id: 'partial-lock-player',
@@ -2147,4 +2155,196 @@ test('Firestore Emulator preserves an expired lot and recorded escrow when its w
   assert.equal((await lotRef.get()).exists, true, 'the lot remains available for recovery');
   assert.equal((await db.collection('economy_transactions').get()).size, 0, 'no refund is invented without a recipient account');
   assert.equal((await db.collection('transfer_history').get()).size, 0, 'no player transfer is recorded');
+});
+
+
+test('Firestore Emulator rejects an outbid refund when the previous bidder UID now belongs to another club generation', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const previousGeneration = '2026-01-02T00:00:00.000Z';
+  const recreatedPreviousGeneration = '2026-02-02T00:00:00.000Z';
+  const newBidderGeneration = '2026-01-03T00:00:00.000Z';
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const lotRef = db.collection('market_v7').doc('generation-outbid-lot');
+  const sellerRef = db.collection('players_v14').doc('generation-outbid-seller');
+  const previousRef = db.collection('players_v14').doc('generation-outbid-previous');
+  const nextRef = db.collection('players_v14').doc('generation-outbid-next');
+
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [{
+      id: 'generation-outbid-player',
+      transferMarketId: lotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await previousRef.set({ createdAt: recreatedPreviousGeneration, credits: 0, ownedPlayers: [] });
+  await nextRef.set({ createdAt: newBidderGeneration, credits: 1000, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: previousRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(previousGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'generation-outbid-player', name: 'Generation Player' },
+    bidders: [previousRef.id],
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, nextRef.id, lotRef.id, 400),
+    /MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED/,
+  );
+  assert.equal((await previousRef.get()).get('credits'), 0);
+  assert.equal((await nextRef.get()).get('credits'), 1000);
+  assert.equal((await lotRef.get()).get('highestBidderId'), previousRef.id);
+  assert.equal((await lotRef.get()).get('escrowedAmount'), 300);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator snapshots the new bidder club generation when placing a standard-market bid', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const bidderGeneration = '2026-01-02T00:00:00.000Z';
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('generation-snapshot-seller');
+  const bidderRef = db.collection('players_v14').doc('generation-snapshot-bidder');
+  const lotRef = db.collection('market_v7').doc('generation-snapshot-lot');
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    ownedPlayers: [{
+      id: 'generation-snapshot-player',
+      transferMarketId: lotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await bidderRef.set({ createdAt: bidderGeneration, credits: 1000, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    currentBid: 200,
+    startingPrice: 200,
+    currency: 'credits',
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'generation-snapshot-player', name: 'Generation Snapshot Player' },
+  });
+
+  await placeStandardMarketBidWithDb(db, bidderRef.id, lotRef.id, 300);
+  const lot = await lotRef.get();
+  assert.equal(lot.get('highestBidderId'), bidderRef.id);
+  assert.equal(lot.get('highestBidderClubCreatedAtMs'), Date.parse(bidderGeneration));
+  assert.equal((await bidderRef.get()).get('credits'), 700);
+});
+
+test('Firestore Emulator refunds an expired lot to its original bidder but never unlocks a recreated seller club player', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const recreatedSellerGeneration = '2026-02-01T00:00:00.000Z';
+  const bidderGeneration = '2026-01-02T00:00:00.000Z';
+  const now = Date.now();
+  const lotId = 'recreated-seller-generation-lot';
+  const expiresAt = new Date(now - 60_000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('recreated-seller-generation');
+  const bidderRef = db.collection('players_v14').doc('original-bidder-generation');
+
+  const recreatedPlayer = {
+    id: 'same-player-id-after-reset',
+    name: 'Recreated Club Player',
+    transferMarketId: lotId,
+    onTransferUntil: expiresAt,
+  };
+  await sellerRef.set({
+    createdAt: recreatedSellerGeneration,
+    credits: 10,
+    ownedPlayers: [recreatedPlayer],
+  });
+  await bidderRef.set({ createdAt: bidderGeneration, credits: 0, ownedPlayers: [] });
+  const lotRef = db.collection('market_v7').doc(lotId);
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: bidderRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(bidderGeneration),
+    currentBid: 1000,
+    startingPrice: 500,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 1000,
+    expiresAt,
+    heroData: { id: recreatedPlayer.id, name: recreatedPlayer.name },
+    isYouth: false,
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(result.success, true);
+  assert.equal(result.expiredWithoutSale, 1);
+  assert.equal((await lotRef.get()).exists, false);
+  assert.equal((await bidderRef.get()).get('credits'), 1000);
+  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), [recreatedPlayer]);
+  assert.equal((await sellerRef.get()).get('credits'), 10);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+});
+
+test('Firestore Emulator preserves bidder escrow when the bidder UID has been recreated as a different club generation', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const bidderGeneration = '2026-01-02T00:00:00.000Z';
+  const recreatedBidderGeneration = '2026-02-02T00:00:00.000Z';
+  const now = Date.now();
+  const lotId = 'recreated-bidder-generation-lot';
+  const expiresAt = new Date(now - 60_000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('original-seller-generation');
+  const bidderRef = db.collection('players_v14').doc('recreated-bidder-generation');
+  const originalPlayer = {
+    id: 'original-generation-player',
+    transferMarketId: lotId,
+    onTransferUntil: expiresAt,
+  };
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [originalPlayer],
+  });
+  await bidderRef.set({ createdAt: recreatedBidderGeneration, credits: 0, ownedPlayers: [] });
+  const lotRef = db.collection('market_v7').doc(lotId);
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: bidderRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(bidderGeneration),
+    currentBid: 1000,
+    startingPrice: 500,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 1000,
+    expiresAt,
+    heroData: { id: originalPlayer.id, name: 'Original Generation Player' },
+    isYouth: false,
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(result.success, false);
+  assert.ok(result.errors.some(entry =>
+    entry.id === lotId && entry.error === 'AUCTION_BIDDER_GENERATION_CHANGED'
+  ));
+  assert.equal((await lotRef.get()).exists, true);
+  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), [originalPlayer]);
+  assert.equal((await bidderRef.get()).get('credits'), 0);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
 });

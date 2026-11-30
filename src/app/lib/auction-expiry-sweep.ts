@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { isSystemAuctionSeller, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionEscrow, resolveAuctionPrice, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
-import { isStandardMarketReservationOwnedByLot, resolveMarketBidExpiryMs } from './market-bid-guards';
+import { isMarketClubGenerationCurrent, isStandardMarketReservationOwnedByLot, resolveMarketBidExpiryMs } from './market-bid-guards';
 import { readFoundationRoster } from '@/game/foundation/guards';
 import {
   canAcceptYouthAuctionPurchase,
@@ -49,6 +49,8 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const buyerSnap = buyerRef ? await tx.get(buyerRef) : null;
         const seller: any = sellerSnap?.exists ? sellerSnap.data() || {} : {};
         const buyer: any = buyerSnap?.exists ? buyerSnap.data() || {} : {};
+        const sellerGenerationMatches = isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller);
+        const buyerGenerationMatches = isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', buyer);
         const playerArrayKey = lot.isYouth === true ? 'youthAcademyPlayers' : 'ownedPlayers';
         const rawSellerPlayers = seller[playerArrayKey];
         const rawBuyerPlayers = buyer[playerArrayKey];
@@ -112,9 +114,11 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const escrowedAmount = escrow.amount;
         const hasRecordedEscrow = escrow.hasRecordedEscrow;
         const hasValidEscrow = escrow.hasValidEscrow;
-        const sellerExists = isSystemSeller ? Boolean(systemPlayer) : Boolean(sellerSnap?.exists && sellerMatches === 1 && sellerPlayerLockMatchesLot && !sellerHasCrossRosterDuplicate);
+        const sellerExists = isSystemSeller
+          ? Boolean(systemPlayer && sellerGenerationMatches)
+          : Boolean(sellerSnap?.exists && sellerGenerationMatches && sellerMatches === 1 && sellerPlayerLockMatchesLot && !sellerHasCrossRosterDuplicate);
         const validSale = Boolean(
-          sellerExists && buyerSnap?.exists && buyerRef && bidderId !== sellerId && price > 0 &&
+          sellerExists && buyerSnap?.exists && buyerRef && buyerGenerationMatches && bidderId !== sellerId && price > 0 &&
           (hasValidEscrow || buyerBalance >= price) && buyerYouthCapacityAvailable && buyerDoesNotAlreadyOwnYouth &&
           !buyerPlayers.some((player: any) => String(player?.id) === playerId)
         );
@@ -175,8 +179,9 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         // A malformed/legacy lot can name the seller as its own bidder. In that
         // case the buyer and seller references are the same document, so combine
         // the refund and unlock into one update rather than leaving the escrow stuck.
-        const shouldUnlockSellerPlayer = Boolean(sellerRef && sellerSnap?.exists && sellerIndex >= 0 && sellerPlayerLockIdMatchesLot);
+        const shouldUnlockSellerPlayer = Boolean(sellerRef && sellerSnap?.exists && sellerGenerationMatches && sellerIndex >= 0 && sellerPlayerLockIdMatchesLot);
         if (hasRecordedEscrow && buyerRef && buyerSnap?.exists) {
+          if (!buyerGenerationMatches) throw new Error('AUCTION_BIDDER_GENERATION_CHANGED');
           const refundedBalance = buyerBalance + escrowedAmount;
           if (!Number.isSafeInteger(refundedBalance)) throw new Error('AUCTION_BALANCE_INVALID');
           const buyerPatch: any = {

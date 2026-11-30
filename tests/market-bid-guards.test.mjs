@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const expirySweepSource = readFileSync(new URL('../src/app/lib/auction-expiry-sweep.ts', import.meta.url), 'utf8');
 import {
+  isMarketClubGenerationCurrent,
   isStandardMarketReservationOwnedByLot,
   isStandardMarketReservationValidForBid,
   resolveMarketBidExpiryMs,
@@ -177,4 +178,23 @@ test('transfer-market card uses the same live-bid ceiling resolver as server tra
   assert.ok(card.includes('configuredMaxBid: agent.maxBid'));
   assert.ok(card.includes("marketKind: agent.isYouth === true ? 'youth' : agent.isPro === true ? 'pro' : 'standard'"));
   assert.ok(!card.includes('Number(agent.startingPrice || agent.currentBid || 0)'));
+});
+
+
+test('market lot generation markers preserve legacy compatibility but fence recreated seller and bidder clubs', () => {
+  const original = '2026-01-01T00:00:00.000Z';
+  const recreated = '2026-02-01T00:00:00.000Z';
+  assert.equal(isMarketClubGenerationCurrent({}, 'sellerClubCreatedAtMs', { createdAt: recreated }), true);
+  assert.equal(isMarketClubGenerationCurrent({
+    sellerClubCreatedAtMs: Date.parse(original),
+  }, 'sellerClubCreatedAtMs', { createdAt: original }), true);
+  assert.equal(isMarketClubGenerationCurrent({
+    sellerClubCreatedAtMs: Date.parse(original),
+  }, 'sellerClubCreatedAtMs', { createdAt: recreated }), false);
+  assert.equal(isMarketClubGenerationCurrent({
+    highestBidderClubCreatedAtMs: Date.parse(original),
+  }, 'highestBidderClubCreatedAtMs', { createdAt: undefined }), false);
+  assert.equal(isMarketClubGenerationCurrent({
+    highestBidderClubCreatedAtMs: 'corrupt',
+  }, 'highestBidderClubCreatedAtMs', { createdAt: original }), false);
 });

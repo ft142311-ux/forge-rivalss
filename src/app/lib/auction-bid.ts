@@ -1,7 +1,8 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionBidLimits, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
-import { isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
+import { isMarketClubGenerationCurrent, isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
 import { resolveClubEntitlements } from './club-entitlements';
+import { resolveClubGeneration } from './club-generation';
 
 function money(value: unknown) {
   return normalizeAuctionBalance(value);
@@ -17,6 +18,9 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
+  if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
+    throw new Error('MARKET_SELLER_GENERATION_CHANGED');
+  }
   if (seller.ownedPlayers !== undefined && seller.ownedPlayers !== null && !Array.isArray(seller.ownedPlayers)) {
     throw new Error('MARKET_SELLER_ROSTER_INVALID');
   }
@@ -44,6 +48,9 @@ async function assertYouthMarketSellerListing(tx: any, db: any, lot: any, market
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
+  if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
+    throw new Error('MARKET_SELLER_GENERATION_CHANGED');
+  }
   if (seller.youthAcademyPlayers !== undefined && seller.youthAcademyPlayers !== null &&
       !Array.isArray(seller.youthAcademyPlayers)) {
     throw new Error('MARKET_SELLER_ROSTER_INVALID');
@@ -97,6 +104,7 @@ export async function placeSpecialMarketBidWithDb(
     const lot: any = lotSnap.data() || {};
     if (lot.status === 'settled' || lot.status === 'expired') throw new Error('MARKET_LOT_NOT_ACTIVE');
     const bidder: any = bidderSnap.data() || {};
+    const bidderClubCreatedAtMs = resolveClubGeneration(bidder.createdAt);
     const isExpectedLot = marketKind === 'pro'
       ? lot.isPro === true && lot.currency === 'crystals'
       : lot.isYouth === true && (lot.currency === undefined || lot.currency === null || lot.currency === '' || lot.currency === 'credits');
@@ -115,6 +123,9 @@ export async function placeSpecialMarketBidWithDb(
     const minimumBid = Math.ceil(currentBid * 1.03);
     const currency = marketKind === 'pro' ? 'crystals' : 'credits';
     const previousBidderId = resolveAuctionBidderId(lot);
+    if (previousBidderId === bidderId && !isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', bidder)) {
+      throw new Error('MARKET_BIDDER_GENERATION_CHANGED');
+    }
     if (previousBidderId && previousBidderId === sellerId) {
       throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
     }
@@ -149,6 +160,9 @@ export async function placeSpecialMarketBidWithDb(
       const previousBidderSnap = await tx.get(previousBidderRef);
       if (!previousBidderSnap.exists) throw new Error('PREVIOUS_BIDDER_NOT_FOUND');
       previousBidder = previousBidderSnap.data() || {};
+      if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
+        throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
+      }
     }
 
     const bidderName = String(bidder.displayName || bidder.clubName || 'Manager').slice(0, 80);
@@ -212,6 +226,7 @@ export async function placeSpecialMarketBidWithDb(
     tx.update(lotRef, {
       currentBid: bid,
       highestBidderId: bidderId,
+      highestBidderClubCreatedAtMs: bidderClubCreatedAtMs ?? FieldValue.delete(),
       highestBidderName: bidderName,
       bidders,
       escrowedAmount: bid,
@@ -294,10 +309,14 @@ export async function placeStandardMarketBidWithDb(
     const bidderSnap = await tx.get(bidderRef);
     if (!bidderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
     const bidderData: any = bidderSnap.data() || {};
+    const bidderClubCreatedAtMs = resolveClubGeneration(bidderData.createdAt);
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
     const minimumBid = Math.ceil(currentBid * 1.03);
     const previousBidderId = resolveAuctionBidderId(lot);
+    if (previousBidderId === bidderId && !isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', bidderData)) {
+      throw new Error('MARKET_BIDDER_GENERATION_CHANGED');
+    }
     // A legacy or corrupt lot must not refund a seller-funded self-bid to the seller
     // while allowing a third party to buy the player at the inflated price.
     if (previousBidderId && previousBidderId === sellerId) {
@@ -335,6 +354,9 @@ export async function placeStandardMarketBidWithDb(
       const previousBidderSnap = await tx.get(previousBidderRef);
       if (!previousBidderSnap.exists) throw new Error('PREVIOUS_BIDDER_NOT_FOUND');
       previousBidder = previousBidderSnap.data() || {};
+      if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
+        throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
+      }
     }
 
     const displayName = String(bidderData.displayName || bidderData.name || 'Manager').slice(0, 80);
@@ -399,6 +421,7 @@ export async function placeStandardMarketBidWithDb(
     tx.update(marketRef, {
       currentBid: amount,
       highestBidderId: bidderId,
+      highestBidderClubCreatedAtMs: bidderClubCreatedAtMs ?? FieldValue.delete(),
       highestBidderName: displayName,
       bidders,
       escrowedAmount: amount,
