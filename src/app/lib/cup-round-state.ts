@@ -1,4 +1,4 @@
-export type CupRoundPairing = {
+type CupRoundPairingRecord = {
   id: string;
   matchId?: string | null;
   status: 'scheduled' | 'finished';
@@ -8,7 +8,7 @@ export type CupRoundPairing = {
   [key: string]: unknown;
 };
 
-function readPairing(value: unknown): CupRoundPairing {
+function readPairing(value: unknown): CupRoundPairingRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('CUP_ROUND_STATE_INVALID');
   }
@@ -40,10 +40,10 @@ function readPairing(value: unknown): CupRoundPairing {
     winnerId: winnerId || null,
     home: { ...home, id: homeId },
     away: { ...away, id: awayId },
-  } as unknown as CupRoundPairing;
+  } as unknown as CupRoundPairingRecord;
 }
 
-function assertSamePairingIdentity(stored: CupRoundPairing, incoming: CupRoundPairing): void {
+function assertSamePairingIdentity(stored: CupRoundPairingRecord, incoming: CupRoundPairingRecord): void {
   if (stored.id !== incoming.id ||
       stored.home.id !== incoming.home.id ||
       stored.away.id !== incoming.away.id) {
@@ -61,13 +61,13 @@ function assertSamePairingIdentity(stored: CupRoundPairing, incoming: CupRoundPa
  * Pairing identity is immutable; scheduled -> finished is allowed, finished ->
  * scheduled is not, and two different winners for one pairing fail closed.
  */
-export function mergeCupRoundPairings(persisted: unknown, incoming: unknown): CupRoundPairing[] {
+export function mergeCupRoundPairings<T>(persisted: unknown, incoming: T[]): T[] {
   if (!Array.isArray(persisted) || !Array.isArray(incoming) || persisted.length === 0 ||
       persisted.length !== incoming.length) {
     throw new Error('CUP_ROUND_STATE_INVALID');
   }
 
-  const persistedById = new Map<string, CupRoundPairing>();
+  const persistedById = new Map<string, CupRoundPairingRecord>();
   for (const value of persisted) {
     const pairing = readPairing(value);
     if (persistedById.has(pairing.id)) throw new Error('CUP_ROUND_STATE_INVALID');
@@ -87,8 +87,8 @@ export function mergeCupRoundPairings(persisted: unknown, incoming: unknown): Cu
       if (next.status === 'finished' && current.winnerId !== next.winnerId) {
         throw new Error('CUP_ROUND_RESULT_CONFLICT');
       }
-      return { ...next, ...current };
+      return { ...next, ...current } as T;
     }
-    return { ...current, ...next };
+    return { ...current, ...next } as T;
   });
 }
