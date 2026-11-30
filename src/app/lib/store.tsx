@@ -14,7 +14,7 @@ import { useUser, initializeFirebase } from '@/firebase';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
-import { getCanonicalMatchReportCollection, getMatchReportScopedId } from './match-storage';
+import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, isMatchReportCollectionName, MATCH_COLLECTIONS, upsertMatchReportHistoryEntry } from './match-storage';
 import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
@@ -231,7 +231,12 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     setState(prev => {
       const newState = { ...prev, ...updates };
       if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newState));
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(newState));
+        } catch (error) {
+          // Browser storage is a cache, not a prerequisite for committed game actions.
+          console.warn('[STORE] Local persistence unavailable; keeping in-memory state:', error);
+        }
       }
       return newState;
     });
@@ -239,7 +244,12 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (isUserLoading) return;
-    const saved = localStorage.getItem(STORAGE_KEY);
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(STORAGE_KEY);
+    } catch (error) {
+      console.warn('[STORE] Could not read local cache; continuing with server hydration:', error);
+    }
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -570,19 +580,33 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
+      const acknowledgedCollections = Array.isArray(result.collections)
+        ? Array.from(new Set(result.collections.filter(isMatchReportCollectionName)))
+        : reportCollection
+          ? [reportCollection]
+          : [];
+      if (
+        acknowledgedCollections.length === 0 ||
+        (reportCollection && !acknowledgedCollections.includes(reportCollection))
+      ) {
+        console.warn('[MATCH REPORT] Server acknowledgement omitted its collection identity.');
+        return false;
+      }
+      const acknowledgedCollectionSet = new Set(acknowledgedCollections);
       const viewedAt = new Date().toISOString();
       const markSeen = (m: any) => {
         if (!m || String(m.id || '') !== matchId) return m;
-        if (reportCollection) {
-          const candidateCollection = String(m.reportCollection || getCanonicalMatchReportCollection(m) || '');
-          if (candidateCollection !== reportCollection) return m;
-        }
+        const candidateCollection = String(m.reportCollection || getCanonicalMatchReportCollection(m) || '');
+        if (!acknowledgedCollectionSet.has(candidateCollection)) return m;
+        if (!getMatchReportCopyKey(candidateCollection, matchId, m)) return m;
         return { ...m, seen: true, reportStatus: 'viewed', viewedAt };
       };
 
-      // Only suppress the unread badge after the server has verified that this
-      // manager owns a completed report and persisted the acknowledgement.
-      rememberViewedMatchId(matchId, reportCollection);
+      // Only the exact collection copies acknowledged by the server may leave
+      // the local unread queue. Never write an unscoped bare ID on ambiguity.
+      for (const collection of acknowledgedCollections) {
+        rememberViewedMatchId(matchId, collection);
+      }
       setState(prev => {
         const nextState = {
           ...prev,
@@ -783,11 +807,16 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       pendingTrialMatchRequestRef.current = null;
       try { localStorage.removeItem(pendingKey); } catch { /* Ignore unavailable browser storage. */ }
 
+      const trialReport = {
+        ...result.report,
+        reportCollection: MATCH_COLLECTIONS.trial,
+      };
       saveToLocal({
-        matchHistory: [
-          result.report,
-          ...(state.matchHistory || []).filter((match: any) => match?.id !== result.matchId),
-        ],
+        matchHistory: upsertMatchReportHistoryEntry(
+          state.matchHistory,
+          trialReport,
+          MATCH_COLLECTIONS.trial,
+        ),
       });
       return result.matchId;
     } catch (error) {

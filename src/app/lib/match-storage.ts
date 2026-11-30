@@ -93,3 +93,36 @@ export function getMatchReportCopyKey(collectionName: string, id: string, match:
   const sharedIdentity = String(match?.matchInstanceId || '').trim();
   return sharedIdentity ? `match:${sharedIdentity}` : getMatchReportScopedId(normalizedCollection, normalizedId);
 }
+
+
+/**
+ * Insert or replace one browser-history report by its canonical storage identity.
+ * Unrelated documents with the same Firestore ID in another mode are preserved.
+ * Explicit mirrors are replaced together only when they share matchInstanceId.
+ */
+export function upsertMatchReportHistoryEntry(
+  history: any[] | null | undefined,
+  report: any,
+  collectionName: string,
+): any[] {
+  const entries = Array.isArray(history) ? history : [];
+  const id = String(report?.id || '').trim();
+  if (!id || !isMatchReportCollectionName(collectionName)) return entries;
+
+  const normalizedReport = { ...report, reportCollection: collectionName };
+  const incomingKey = getMatchReportCopyKey(collectionName, id, normalizedReport);
+  if (!incomingKey) return [normalizedReport, ...entries];
+
+  return [
+    normalizedReport,
+    ...entries.filter((existing: any) => {
+      const existingId = String(existing?.id || '').trim();
+      if (!existingId) return true;
+      const existingCollection = String(
+        existing?.reportCollection || getCanonicalMatchReportCollection(existing) || '',
+      ).trim();
+      if (!existingCollection) return true;
+      return getMatchReportCopyKey(existingCollection, existingId, existing) !== incomingKey;
+    }),
+  ];
+}

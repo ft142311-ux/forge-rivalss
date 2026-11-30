@@ -176,3 +176,31 @@ test('legacy league report identities share one finished-match listener', () => 
   assert.match(queryBlock, /and\(\s*or\(/);
   assert.equal((reportsPage.match(/useCollection\(personalReportsQuery\)/g) || []).length, 1);
 });
+
+
+test('local viewed state follows only the collections acknowledged by the server', () => {
+  const start = store.indexOf('const markMatchIdAsSeen = useCallback');
+  const end = store.indexOf('const sendGift = useCallback', start);
+  const block = store.slice(start, end);
+  assert.match(block, /Array\.isArray\(result\.collections\)/);
+  assert.match(block, /acknowledgedCollectionSet\.has\(candidateCollection\)/);
+  assert.match(block, /getMatchReportCopyKey\(candidateCollection, matchId, m\)/);
+  assert.match(block, /rememberViewedMatchId\(matchId, collection\)/);
+  assert.doesNotMatch(block, /rememberViewedMatchId\(matchId, reportCollection\)/);
+});
+
+test('trial match history stores its collection and uses canonical copy identity', () => {
+  const start = store.indexOf('const runTrialMatch = useCallback');
+  const end = store.indexOf('// Keep world-sync callbacks', start);
+  const block = store.slice(start, end);
+  assert.match(block, /reportCollection: MATCH_COLLECTIONS\.trial/);
+  assert.match(block, /upsertMatchReportHistoryEntry\(/);
+  assert.doesNotMatch(block, /filter\(\(match: any\) => match\?\.id !== result\.matchId\)/);
+});
+
+test('unavailable browser storage never prevents in-memory state updates', () => {
+  assert.match(store, /try \{\s*localStorage\.setItem\(STORAGE_KEY, JSON\.stringify\(newState\)\)/);
+  assert.match(store, /\[STORE\] Local persistence unavailable; keeping in-memory state/);
+  assert.match(store, /let saved: string \| null = null/);
+  assert.match(store, /\[STORE\] Could not read local cache; continuing with server hydration/);
+});
