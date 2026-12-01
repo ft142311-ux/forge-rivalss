@@ -32,8 +32,8 @@ test('match result, player progression and home revenue share one Firestore tran
   assert.ok(resolver.includes('economy_transactions'));
   assert.ok(resolver.includes('balanceBefore: before'));
   assert.ok(resolver.includes('balanceAfter: after'));
-  assert.ok(resolver.includes('tx.set(homeEffectRef!'));
-  assert.ok(resolver.includes('tx.set(awayEffectRef!'));
+  assert.ok(resolver.includes('tx.create(homeEffectRef!'));
+  assert.ok(resolver.includes('tx.create(awayEffectRef!'));
   assert.ok(resolver.includes('tx.create(economyTxRef!'));
   assert.ok(resolver.includes('tx.update(matchDoc.ref, {'));
 });
@@ -84,7 +84,7 @@ test('universal match resolution fences generation-bound live profiles before si
 
 test('daily league settlement fences recycled club generations before simulation, player progression, XP and revenue', () => {
   const autonomous = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
-  const profileRead = autonomous.indexOf('const [homeSnap, awaySnap, homeEffectSnap');
+  const profileRead = autonomous.indexOf('const [homeSnap, awaySnap]');
   const generationGuard = autonomous.indexOf("throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED')", profileRead);
   const teamSnapshot = autonomous.indexOf('const teamA = buildMatchTeamSnapshot', generationGuard);
   const simulation = autonomous.indexOf('const simulation = runMatchEngine', generationGuard);
@@ -130,4 +130,22 @@ test('daily settlement quarantines generation mismatches and retries only after 
   assert.match(resolver, /settlementBlockedAt: FieldValue\.delete\(\)/);
   assert.match(resolver, /generationMismatch \? \{/);
   assert.match(resolver, /settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED'/);
+});
+
+
+test('match progression and revenue receipts are bound to the exact club generation', () => {
+  assert.match(resolver, /timestampToMillis\(homePlayerData\.createdAt\)/);
+  assert.match(resolver, /timestampToMillis\(awayPlayerData\.createdAt\)/);
+  assert.match(resolver, /isValidMatchPlayerEffectReceipt\(homeEffectSnap\.data\(\),[\s\S]*?clubCreatedAtMs: homeClubCreatedAtMs/);
+  assert.match(resolver, /isValidMatchPlayerEffectReceipt\(awayEffectSnap\.data\(\),[\s\S]*?clubCreatedAtMs: awayClubCreatedAtMs/);
+  assert.match(resolver, /tx\.create\(homeEffectRef!,[\s\S]*?clubCreatedAtMs: homeClubCreatedAtMs/);
+  assert.match(resolver, /tx\.create\(awayEffectRef!,[\s\S]*?clubCreatedAtMs: awayClubCreatedAtMs/);
+  assert.match(resolver, /isValidMatchEconomyReceipt\(economyTxSnap\.data\(\),[\s\S]*?clubCreatedAtMs: homeClubCreatedAtMs/);
+  assert.match(resolver, /clubCreatedAtMs: homeClubCreatedAtMs,[\s\S]*?timestamp: FieldValue\.serverTimestamp\(\)/);
+});
+
+test('generation-conflicted progression or economy receipts quarantine the match instead of retrying it forever', () => {
+  assert.match(resolver, /const receiptConflict = settlementErrorCode === 'MATCH_PLAYER_EFFECT_RECEIPT_CONFLICT'[\s\S]*?settlementErrorCode === 'MATCH_ECONOMY_RECEIPT_CONFLICT'/);
+  assert.match(resolver, /receiptConflict \? \{[\s\S]*?settlementBlockedReason: settlementErrorCode/);
+  assert.match(resolver, /m\.settlementBlocked === true && m\.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED'/);
 });

@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { assertMatchDocumentId } from '@/app/lib/match-id';
 import { isValidMatchEconomyReceipt } from '@/app/lib/match-economy-ledger';
+import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import { calculateMatchEconomyFromProfile, type MatchEconomy } from '@/app/lib/match-economy-rules';
 export type { MatchEconomy } from '@/app/lib/match-economy-rules';
 
@@ -39,14 +40,18 @@ export async function recordMatchEconomy(
       throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
     }
     if (!playerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+    const player = playerSnap.data() || {};
+    const clubCreatedAtMs = timestampToMillis(player.createdAt);
+    if (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0) {
+      throw new Error('MATCH_ECONOMY_CLUB_GENERATION_INVALID');
+    }
     if (txSnap.exists) {
-      if (!isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount })) {
+      if (!isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount, clubCreatedAtMs })) {
         throw new Error('IDEMPOTENCY_KEY_REUSED');
       }
       return;
     }
 
-    const player = playerSnap.data() || {};
     const rawBalance = player.credits;
     if (rawBalance !== undefined && rawBalance !== null &&
         ((typeof rawBalance !== 'number' && typeof rawBalance !== 'string') ||
@@ -80,6 +85,7 @@ export async function recordMatchEconomy(
       matchEconomy: economy,
       balanceBefore: before,
       balanceAfter: after,
+      clubCreatedAtMs,
       timestamp: FieldValue.serverTimestamp(),
     });
   });
