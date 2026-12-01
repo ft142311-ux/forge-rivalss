@@ -2,6 +2,13 @@
 
 import { AlertTriangle } from 'lucide-react';
 
+function formatGenerationTimestamp(value: unknown, locale: string): string | null {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  return date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 type MarketRecoveryNoticeProps = {
   agent: any;
   audience: 'buyer' | 'seller';
@@ -65,9 +72,25 @@ export function MarketRecoveryNotice({ agent, audience, language }: MarketRecove
       ru: 'Сумма эскроу не совпадает с зафиксированной ставкой.',
       en: 'The escrow amount does not match the recorded bid.',
     },
+    AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS: {
+      ru: 'История передачи для этого лота уже существует. Автоматическая передача остановлена до сверки.',
+      en: 'Transfer history already exists for this lot. Automatic settlement is paused for reconciliation.',
+    },
+    AUCTION_REFUND_LEDGER_ALREADY_EXISTS: {
+      ru: 'Возврат по этому лоту уже записан в финансовом журнале. Повторное начисление заблокировано.',
+      en: 'A refund for this lot already exists in the economy ledger. A duplicate credit is blocked.',
+    },
+    AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS: {
+      ru: 'Расчёт по этому лоту уже записан в финансовом журнале. Повторное списание или зачисление заблокировано.',
+      en: 'A settlement receipt for this lot already exists in the economy ledger. Duplicate debits or credits are blocked.',
+    },
+  };
+  const unknownRecoveryCause = {
+    ru: 'Причина остановки аукциона не распознана. Лот и финансовые записи сохранены для безопасной сверки.',
+    en: 'The auction recovery reason is not recognized. The lot and financial records are preserved for safe reconciliation.',
   };
   const recoveryCause = (recoveryCauses[String(agent?.recoveryReason || '')] ||
-    recoveryCauses.BIDDER_CLUB_GENERATION_CHANGED)[isRussian ? 'ru' : 'en'];
+    unknownRecoveryCause)[isRussian ? 'ru' : 'en'];
   const description = audience === 'buyer'
     ? (isRussian
       ? `${recoveryCause} Автоматический возврат не выполняется; запись эскроу сохранена для безопасной сверки.`
@@ -75,12 +98,33 @@ export function MarketRecoveryNotice({ agent, audience, language }: MarketRecove
     : (isRussian
       ? `${recoveryCause} Игрок не будет передан автоматически; лот ожидает безопасной сверки.`
       : `${recoveryCause} The player will not transfer automatically while the lot awaits safe reconciliation.`);
+  const locale = isRussian ? 'ru-RU' : 'en-US';
+  const bidderExpectedGeneration = formatGenerationTimestamp(agent?.recoveryExpectedBidderGenerationMs, locale);
+  const bidderObservedGeneration = formatGenerationTimestamp(agent?.recoveryObservedBidderGenerationMs, locale);
+  const sellerGeneration = formatGenerationTimestamp(agent?.recoverySellerGenerationMs, locale);
+  const generationDiagnostics: string[] = [];
+  if (bidderExpectedGeneration || bidderObservedGeneration) {
+    const missing = isRussian ? 'не указано' : 'not recorded';
+    generationDiagnostics.push(isRussian
+      ? `Поколение покупателя — в лоте: ${bidderExpectedGeneration || missing}; в профиле: ${bidderObservedGeneration || missing}.`
+      : `Buyer generation — lot: ${bidderExpectedGeneration || missing}; profile: ${bidderObservedGeneration || missing}.`);
+  }
+  if (sellerGeneration) {
+    generationDiagnostics.push(isRussian
+      ? `Поколение продавца в лоте: ${sellerGeneration}.`
+      : `Seller generation recorded in the lot: ${sellerGeneration}.`);
+  }
   return (
     <div role="status" className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
       <div className="min-w-0 space-y-1">
         <p className="text-xs font-black uppercase tracking-wide text-amber-200">{title}</p>
         <p className="text-xs leading-relaxed text-white/75">{description}</p>
+        {generationDiagnostics.length > 0 ? (
+          <div className="space-y-0.5 text-[10px] leading-relaxed text-white/55">
+            {generationDiagnostics.map((line, index) => <p key={index}>{line}</p>)}
+          </div>
+        ) : null}
         {amountLabel ? <p className="text-xs font-bold text-white/90">{amountLabel}</p> : null}
         <p className="text-[9px] font-bold uppercase tracking-widest text-white/45">
           {isRussian ? `Лот: ${String(agent?.id || '—')}` : `Lot: ${String(agent?.id || '—')}`}

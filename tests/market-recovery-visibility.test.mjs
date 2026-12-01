@@ -21,3 +21,35 @@ test('market recovery notice explains an unverifiable legacy bidder generation i
   assert.match(recoveryNotice, /нет подтверждённого поколения клуба покупателя/);
   assert.match(recoveryNotice, /no verifiable bidder club generation/);
 });
+
+
+test('market recovery notice explains existing transfer history, refund and settlement receipts in Russian and English', () => {
+  const causes = [
+    ['AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS', 'История передачи для этого лота уже существует', 'Transfer history already exists for this lot'],
+    ['AUCTION_REFUND_LEDGER_ALREADY_EXISTS', 'Возврат по этому лоту уже записан в финансовом журнале', 'A refund for this lot already exists in the economy ledger'],
+    ['AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS', 'Расчёт по этому лоту уже записан в финансовом журнале', 'A settlement receipt for this lot already exists in the economy ledger'],
+  ];
+  for (const [code, russian, english] of causes) {
+    assert.ok(recoveryNotice.includes(code), `missing recovery cause ${code}`);
+    assert.ok(recoveryNotice.includes(russian), `missing Russian explanation for ${code}`);
+    assert.ok(recoveryNotice.includes(english), `missing English explanation for ${code}`);
+  }
+});
+
+test('unknown market recovery reasons use neutral reconciliation copy instead of blaming the bidder', () => {
+  assert.match(recoveryNotice, /unknownRecoveryCause/);
+  assert.match(recoveryNotice, /Причина остановки аукциона не распознана/);
+  assert.match(recoveryNotice, /The auction recovery reason is not recognized/);
+  assert.doesNotMatch(recoveryNotice, /recoveryCauses\.BIDDER_CLUB_GENERATION_CHANGED\)\[/);
+});
+
+test('market recovery notice surfaces verified buyer and seller generation diagnostics', () => {
+  assert.match(recoveryNotice, /recoveryExpectedBidderGenerationMs/);
+  assert.match(recoveryNotice, /recoveryObservedBidderGenerationMs/);
+  assert.match(recoveryNotice, /recoverySellerGenerationMs/);
+  assert.match(recoveryNotice, /Поколение покупателя/);
+  assert.match(recoveryNotice, /Поколение продавца/);
+  assert.match(recoveryNotice, /Buyer generation/);
+  assert.match(recoveryNotice, /Seller generation recorded in the lot/);
+  assert.match(recoveryNotice, /Number\.isSafeInteger\(value\)/);
+});

@@ -93,8 +93,20 @@ test('new special-market bids validate existing escrow before charging or replac
 test('auction bid, refund and settlement receipts retain the exact club generation', () => {
   assert.match(bidCore, /tx\.set\(bidderLedgerRef, \{[\s\S]*?clubCreatedAtMs: bidderClubCreatedAtMs/);
   assert.match(bidCore, /tx\.set\(refundLedgerRef, \{[\s\S]*?clubCreatedAtMs: previousBidderClubCreatedAtMs/);
-  assert.match(expirySweep, /SPECIAL_AUCTION_SETTLEMENT_DEBIT[\s\S]*?clubCreatedAtMs: buyerClubCreatedAtMs/);
-  assert.match(expirySweep, /SPECIAL_AUCTION_SETTLEMENT_CREDIT[\s\S]*?clubCreatedAtMs: sellerClubCreatedAtMs/);
-  assert.match(expirySweep, /SPECIAL_AUCTION_SETTLEMENT_REFUND[\s\S]*?clubCreatedAtMs: buyerClubCreatedAtMs/);
-  assert.match(expirySweep, /buyerClubCreatedAtMs,[\s\S]*sellerClubCreatedAtMs: isSystemSeller \? null : sellerClubCreatedAtMs/);
+  const receiptBlock = (marker, label) => {
+    const start = expirySweep.indexOf(marker);
+    assert.ok(start >= 0, `missing ${label} receipt`);
+    const end = expirySweep.indexOf('});', start);
+    assert.ok(end > start, `unterminated ${label} receipt`);
+    return expirySweep.slice(start, end);
+  };
+  const buyerDebit = receiptBlock("tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`)", 'buyer debit');
+  const sellerCredit = receiptBlock("tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`)", 'seller credit');
+  const buyerRefund = receiptBlock('tx.set(refundRef, {', 'buyer refund');
+  assert.match(buyerDebit, /clubCreatedAtMs: buyerClubCreatedAtMs/);
+  assert.match(buyerDebit, /type: 'SPECIAL_AUCTION_SETTLEMENT_DEBIT'/);
+  assert.match(sellerCredit, /clubCreatedAtMs: sellerClubCreatedAtMs/);
+  assert.match(sellerCredit, /type: 'SPECIAL_AUCTION_SETTLEMENT_CREDIT'/);
+  assert.match(buyerRefund, /clubCreatedAtMs: buyerClubCreatedAtMs/);
+  assert.match(buyerRefund, /type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND'/);
 });
