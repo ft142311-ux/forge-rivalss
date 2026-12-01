@@ -676,7 +676,7 @@ test('Firestore Emulator quarantines malformed auction price, currency and escro
 
   const result = await runTransferMarketExpirySweepWithDb(db);
   assert.equal(result.success, false);
-  assert.equal(result.recoveryRequired, 7);
+  assert.equal(result.recoveryRequired, 3);
   assert.equal(result.errors.length, 3);
   assert.ok(result.errors.every(error => error.error === 'MARKET_ESCROW_RECOVERY_REQUIRED'));
 
@@ -2949,9 +2949,6 @@ test('Firestore Emulator quarantines replayed auction lots when settlement ledge
     expiresAt,
     heroData: { id: 'replay-system-player', name: 'Replay System Player' },
   });
-  const transferHistoryRef = db.collection('transfer_history').doc(
-    `auction_settlement_${systemLotRef.id}_transfer`,
-  );
   // Legacy transfer rows used random IDs and are found by marketId.
   await db.collection('transfer_history').doc('legacy-random-transfer-history').set({
     marketId: systemLotRef.id,
@@ -3074,7 +3071,7 @@ test('Firestore Emulator quarantines replayed auction lots when settlement ledge
   const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now });
 
   assert.equal(result.success, false);
-  assert.equal(result.recoveryRequired, 3);
+  assert.equal(result.recoveryRequired, 7);
   assert.equal((await sellerLedgerLotRef.get()).get('status'), 'recovery_required');
   assert.equal((await sellerLedgerLotRef.get()).get('recoveryReason'), 'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS');
   assert.equal((await refundLotRef.get()).get('status'), 'recovery_required');
