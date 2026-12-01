@@ -10,6 +10,7 @@ const expected = {
   type: 'PYRAMID_CUP_CHAMPION_REWARD',
   referenceId: 'cup_s1_lALPHA',
   division: 1,
+  clubCreatedAtMs: Date.parse('2026-11-01T00:00:00.000Z'),
 };
 const receipt = { ...expected, balanceBefore: 100_000, balanceAfter: 500_000 };
 
@@ -21,6 +22,10 @@ test('Cup reward receipt replay validates its recorded balance delta and accepts
   assert.equal(resolveCupPrizeReplayAmount(receipt, expected), 400_000);
   const { balanceBefore, balanceAfter, ...legacyReceipt } = receipt;
   assert.equal(resolveCupPrizeReplayAmount(legacyReceipt, expected), 400_000);
+  const unfencedReceipt = { ...legacyReceipt };
+  delete unfencedReceipt.clubCreatedAtMs;
+  assert.equal(resolveCupPrizeReplayAmount(unfencedReceipt, expected), null,
+    'legacy receipts without a participant generation cannot be replayed as a current club award');
   assert.equal(resolveCupPrizeReplayAmount({ ...legacyReceipt, balanceBefore }, expected), null);
 
   for (const corrupted of [
@@ -41,6 +46,7 @@ test('Cup reward receipt replay rejects mismatched identity, amount, currency, t
     { type: 'PYRAMID_CUP_FINALIST_REWARD' },
     { referenceId: 'cup_s2_lALPHA' },
     { division: 2 },
+    { clubCreatedAtMs: expected.clubCreatedAtMs + 1 },
   ]) {
     assert.equal(resolveCupPrizeReplayAmount({ ...receipt, ...patch }, expected), null);
   }
@@ -54,6 +60,9 @@ test('Cup prize settlement uses the replay amount instead of recording a false z
   const end = source.indexOf('async function finishTechnically', start);
   const settlement = source.slice(start, end);
   assert.match(settlement, /resolveCupPrizeReplayAmount\(receipt/);
+  assert.match(settlement, /participantSnapshotRef\(db, season, team\.id\)/);
+  assert.match(settlement, /resolveCupParticipantGenerationMarker\(/);
+  assert.match(settlement, /clubCreatedAtMs: participantGenerationMs/);
   assert.match(settlement, /return replayAmount/);
 });
 
@@ -137,6 +146,7 @@ test('Cup prize settlement refuses malformed balances and trophy collections ins
   assert.match(settlement, /resolveCupPrizeBalance\(player\.credits, amount\)/);
   assert.match(settlement, /resolveCupPrizeTrophyState\(player\.trophies, season\)/);
   assert.match(settlement, /CUP_PRIZE_RECIPIENT_GENERATION_CHANGED/);
+  assert.match(settlement, /CUP_PRIZE_RECIPIENT_GENERATION_UNVERIFIABLE/);
   assert.match(settlement, /CUP_PRIZE_RECIPIENT_BALANCE_INVALID/);
   assert.match(settlement, /CUP_PRIZE_TROPHY_COLLECTION_INVALID/);
   assert.match(settlement, /credits: balance\.balanceAfter/);

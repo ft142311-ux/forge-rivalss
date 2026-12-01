@@ -923,17 +923,19 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
   if (amount <= 0) return 0;
   if (!Number.isSafeInteger(amount)) throw new Error('CUP_PRIZE_AMOUNT_INVALID');
   const playerRef = db.collection('players_v14').doc(team.id);
+  const participantRef = participantSnapshotRef(db, season, team.id);
   const cupRef = db.collection(CUP_COLLECTION).doc(cupId(season));
   const ledgerRef = db.collection('economy_transactions').doc(`pyramid_cup_S${season}_${place}_${team.id}`);
   if (String(team.id).trim() !== (place === 'champion' ? expectedFinal.winnerId : expectedFinal.finalistId)) {
     throw new Error('CUP_PRIZE_RECIPIENT_FINAL_RESULT_MISMATCH');
   }
   return db.runTransaction(async (tx: any) => {
-    const [resetConfigSnap, cupSnap, ledgerSnap, playerSnap] = await Promise.all([
+    const [resetConfigSnap, cupSnap, ledgerSnap, playerSnap, participantSnap] = await Promise.all([
       tx.get(db.collection('system_v1').doc('season_config')),
       tx.get(cupRef),
       tx.get(ledgerRef),
       tx.get(playerRef),
+      tx.get(participantRef),
     ]);
     const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
     if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
@@ -943,9 +945,13 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
       throw new Error('CUP_PRIZE_FINAL_RESULT_NOT_COMMITTED');
     }
     if (!playerSnap.exists) throw new Error('CUP_PRIZE_RECIPIENT_PROFILE_MISSING');
+    if (!participantSnap.exists) throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_UNVERIFIABLE');
+    const participantGenerationMs = resolveCupParticipantGenerationMarker(
+      participantSnap.data() || {}, team, season,
+    );
+    if (participantGenerationMs === null) throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_UNVERIFIABLE');
     const player = playerSnap.data() || {};
-    if (team.clubCreatedAtMs !== undefined && team.clubCreatedAtMs !== null &&
-        cupProfileCreatedAtMillis(player.createdAt) !== team.clubCreatedAtMs) {
+    if (player.isBot === true || cupProfileCreatedAtMillis(player.createdAt) !== participantGenerationMs) {
       throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_CHANGED');
     }
     const trophyState = resolveCupPrizeTrophyState(player.trophies, season);
@@ -969,6 +975,7 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
         type: rewardType,
         referenceId,
         division: Number(team.level),
+        clubCreatedAtMs: participantGenerationMs,
       });
       if (replayAmount === null) throw new Error('CUP_PRIZE_RECEIPT_CONFLICT');
       // The balance and receipt were committed atomically. Repair only the
@@ -999,7 +1006,8 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
     tx.create(ledgerRef, {
       userId: team.id, amount, currency: 'credits', type: rewardType,
       referenceId, description: `Pyramid Cup season ${season}: ${place}`,
-      division: team.level, balanceBefore: balance.balanceBefore, balanceAfter: balance.balanceAfter, timestamp: FieldValue.serverTimestamp(),
+      division: team.level, clubCreatedAtMs: participantGenerationMs,
+      balanceBefore: balance.balanceBefore, balanceAfter: balance.balanceAfter, timestamp: FieldValue.serverTimestamp(),
     });
     return amount;
   });

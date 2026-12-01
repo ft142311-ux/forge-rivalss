@@ -523,13 +523,27 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const championLedger = (await economyRefs[0].get()).data();
   assert.equal(championLedger.amount, 35_000);
   assert.equal(championLedger.type, 'PYRAMID_CUP_CHAMPION_REWARD');
+  assert.equal(championLedger.clubCreatedAtMs, Date.parse(humanCreatedAt),
+    'Cup prize receipts must be bound to the immutable participant generation');
 
   const championAfterFirstPayout = (await db.collection('players_v14').doc(humanUid).get()).data();
   assert.equal(championAfterFirstPayout.credits, 1_035_000);
 
-  // Simulate an interrupted root completion. A replay receipt must not bypass
-  // the recipient-profile guard, even though the credits were already posted.
+  // A recycled UID must not inherit a previously paid Cup receipt or trophy.
   await cupRef.update({ status: 'active' });
+  const recycledChampionProfile = {
+    ...championAfterFirstPayout,
+    createdAt: '2026-11-02T00:00:00.000Z',
+  };
+  await db.collection('players_v14').doc(humanUid).set(recycledChampionProfile);
+  await assert.rejects(
+    () => runPyramidCupCycle(),
+    /CUP_PRIZE_RECIPIENT_GENERATION_CHANGED/,
+  );
+  assert.equal((await db.collection('players_v14').doc(humanUid).get()).data().credits, 1_035_000);
+  assert.deepEqual((await economyRefs[0].get()).data(), championLedger);
+  assert.equal((await cupRef.get()).data().status, 'active');
+  await db.collection('players_v14').doc(humanUid).set(championAfterFirstPayout);
   await db.collection('players_v14').doc(humanUid).delete();
   await assert.rejects(
     () => runPyramidCupCycle(),
