@@ -2185,7 +2185,7 @@ test('Firestore Emulator preserves exact-expiry lockless legacy standard listing
 });
 
 
-test('Firestore Emulator reports active lots with invalid expiry without refunding escrow or unlocking the seller', {
+test('Firestore Emulator quarantines active lots with invalid expiry without refunding escrow or unlocking the seller', {
   skip: !emulatorHost,
 }, async t => {
   const { db } = await withIsolatedFirestore(t);
@@ -2215,18 +2215,30 @@ test('Firestore Emulator reports active lots with invalid expiry without refundi
   });
 
   const result = await runTransferMarketExpirySweepWithDb(db);
-  assert.equal(result.success, false);
+  assert.equal(result.success, false, 'quarantined records remain visible as an operator-recovery requirement');
   assert.equal(result.complete, true);
   assert.ok(result.errors.some(error =>
-    error.id === 'invalid-expiry-lot' && error.error === 'MARKET_EXPIRY_INVALID'
+    error.id === 'invalid-expiry-lot' && error.error === 'MARKET_ESCROW_RECOVERY_REQUIRED'
   ));
   assert.equal(result.settled, 0);
-  assert.equal(result.due, 0);
-  assert.equal((await lotRef.get()).exists, true);
-  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), [originalPlayer]);
-  assert.equal((await buyerRef.get()).get('credits'), 0, 'escrow remains untouched until expiry is repaired');
+  assert.equal(result.due, 1);
+  assert.equal(result.recoveryRequired, 1);
+
+  const quarantinedLot = await lotRef.get();
+  assert.equal(quarantinedLot.get('status'), 'recovery_required');
+  assert.equal(quarantinedLot.get('recoveryReason'), 'AUCTION_EXPIRY_INVALID');
+  assert.equal(quarantinedLot.get('recoveryEscrowAmount'), 1000);
+  assert.equal(quarantinedLot.get('recoveryCurrency'), 'credits');
+  assert.equal(quarantinedLot.get('recoveryBidderId'), buyerRef.id);
+  assert.deepEqual((await sellerRef.get()).get('ownedPlayers'), [originalPlayer], 'seller reservation is preserved without a trustworthy expiry');
+  assert.equal((await buyerRef.get()).get('credits'), 0, 'escrow remains untouched until recovery is reconciled');
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
   assert.equal((await db.collection('transfer_history').get()).size, 0);
+
+  const retry = await runTransferMarketExpirySweepWithDb(db);
+  assert.equal(retry.success, true);
+  assert.equal(retry.recoveryRequired, 0);
+  assert.equal((await lotRef.get()).get('status'), 'recovery_required', 'a repeated sweep cannot reprocess the quarantined lot');
 });
 
 

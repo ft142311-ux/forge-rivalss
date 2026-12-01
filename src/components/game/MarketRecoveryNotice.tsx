@@ -25,6 +25,10 @@ export function MarketRecoveryNotice({ agent, audience, language }: MarketRecove
     ? (isRussian ? 'Возврат эскроу ожидает восстановления' : 'Escrow recovery is pending')
     : (isRussian ? 'Аукцион остановлен для сверки' : 'Auction paused for reconciliation');
   const recoveryCauses: Record<string, { ru: string; en: string }> = {
+    AUCTION_EXPIRY_INVALID: {
+      ru: 'Срок аукциона повреждён или не распознан.',
+      en: 'The auction expiry is malformed or could not be read.',
+    },
     BIDDER_PROFILE_MISSING: {
       ru: 'Профиль прежнего покупателя недоступен.',
       en: 'The original bidder profile is unavailable.',

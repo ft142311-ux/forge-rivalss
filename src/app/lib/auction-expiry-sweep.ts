@@ -75,7 +75,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const lot: any = lotSnap.data() || {};
         if (lot.status === 'settled' || lot.status === 'expired' || isAuctionLotRecoveryLocked(lot)) return 'SKIPPED';
         const expiryMs = resolveMarketBidExpiryMs(lot.expiresAt);
-        if (expiryMs === null || expiryMs > nowMs) return 'SKIPPED';
+        if (expiryMs !== null && expiryMs > nowMs) return 'SKIPPED';
 
         const sellerId = normalizeAuctionUserId(lot.sellerId);
         const bidderId = resolveAuctionBidderId(lot);
@@ -88,6 +88,22 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const buyerSnap = buyerRef ? await tx.get(buyerRef) : null;
         const seller: any = sellerSnap?.exists ? sellerSnap.data() || {} : {};
         const buyer: any = buyerSnap?.exists ? buyerSnap.data() || {} : {};
+        if (expiryMs === null) {
+          let recoveryCurrency: string | null = null;
+          try {
+            recoveryCurrency = resolveAuctionCurrency(lot.currency);
+          } catch {
+            // Preserve the original currency fields; an unsupported value is part of the recovery evidence.
+          }
+          tx.update(lotRef, buildAuctionRecoveryPatch(
+            lot,
+            'AUCTION_EXPIRY_INVALID',
+            safeRecoveryEscrowAmount(lot.escrowedAmount),
+            recoveryCurrency,
+            buyerSnap?.exists ? buyer : null,
+          ));
+          return 'RECOVERY_REQUIRED';
+        }
         const sellerGenerationMatches = isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller);
         const buyerGenerationMatches = isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', buyer);
         const playerArrayKey = lot.isYouth === true ? 'youthAcademyPlayers' : 'ownedPlayers';
@@ -459,14 +475,9 @@ export async function runTransferMarketExpirySweepWithDb(
         const lot = doc.data() || {};
         if (lot.status === 'settled' || lot.status === 'expired' || isAuctionLotRecoveryLocked(lot)) continue;
         const expiresAt = resolveMarketBidExpiryMs(lot.expiresAt);
-        if (expiresAt === null) {
-          // Never silently strand an active lot with escrow or a seller lock.
-          // The lot is deliberately left untouched for operator repair, while
-          // the failed sweep response makes the data-integrity issue visible.
-          if (errors.length < 50) errors.push({ id: doc.id, error: 'MARKET_EXPIRY_INVALID' });
-          continue;
-        }
-        if (expiresAt <= now()) pageDue.push(doc);
+        // Invalid expiry is handled transactionally by settleCandidate and moved
+        // to recovery_required; it must not remain an invisible active lot.
+        if (expiresAt === null || expiresAt <= now()) pageDue.push(doc);
       }
 
       dueCount += pageDue.length;

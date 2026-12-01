@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { ChevronLeft, Loader2, Package, Search, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
-import { collection, query, where, doc } from 'firebase/firestore';
+import { collection, or, query, where, doc } from 'firebase/firestore';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { placePlayerBidAction } from '@/app/actions/gameplay';
 import { TransferPlayerCard } from '@/components/game/TransferPlayerCard';
@@ -29,7 +29,14 @@ export default function MyBidsPage() {
 
   const marketQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
-    return query(collection(db, 'market_v7'), where('bidders', 'array-contains', user.uid));
+    return query(
+      collection(db, 'market_v7'),
+      or(
+        where('bidders', 'array-contains', user.uid),
+        where('highestBidderId', '==', user.uid),
+        where('highestBidderUid', '==', user.uid),
+      ),
+    );
   }, [db, user?.uid]);
 
   const { data: agents, isLoading: isMarketLoading } = useCollection(marketQuery);
