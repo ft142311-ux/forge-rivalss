@@ -23,8 +23,12 @@ export function getMatchCollectionName(mode: MatchStorageMode): string {
  * Unknown explicit modes are deliberately not treated as league reports.
  * Only mode-less legacy records retain the historical league fallback.
  */
+function getExplicitMatchReportMode(match: any): string {
+  return String(match?.matchType ?? '').trim() || String(match?.type ?? '').trim();
+}
+
 export function getCanonicalMatchReportCollection(match: any): string | null {
-  const explicitMode = String(match?.matchType || match?.type || '').trim().toLowerCase();
+  const explicitMode = getExplicitMatchReportMode(match).toLowerCase();
   if (explicitMode) {
     const normalizedMode = explicitMode.replaceAll('_', '-').split(' ').filter(Boolean).join('-');
     const modeToCollection: Record<string, string> = {
@@ -44,9 +48,11 @@ export function getCanonicalMatchReportCollection(match: any): string | null {
     return modeToCollection[normalizedMode] || null;
   }
 
-  const declaredCollection = String(match?.reportCollection || '').trim();
-  if ((MATCH_REPORT_COLLECTIONS as readonly string[]).includes(declaredCollection)) {
-    return declaredCollection;
+  const declaredCollection = String(match?.reportCollection ?? '').trim();
+  if (declaredCollection) {
+    return (MATCH_REPORT_COLLECTIONS as readonly string[]).includes(declaredCollection)
+      ? declaredCollection
+      : null;
   }
   return MATCH_COLLECTIONS.league;
 }
@@ -82,13 +88,14 @@ export function getMatchReportCopyKey(collectionName: string, id: string, match:
   const normalizedCollection = String(collectionName || '').trim();
   const normalizedId = String(id || '').trim();
   if (!normalizedId || !isMatchReportCollectionName(normalizedCollection)) return null;
-  const explicitMode = String(match?.matchType || match?.type || '').trim();
-  const declaredCollection = String(match?.reportCollection || '').trim();
+  const explicitMode = getExplicitMatchReportMode(match);
+  const declaredCollection = String(match?.reportCollection ?? '').trim();
+  if (declaredCollection && !isMatchReportCollectionName(declaredCollection)) return null;
   const canonicalCollection = explicitMode
     ? getCanonicalMatchReportCollection(match)
-    : isMatchReportCollectionName(declaredCollection)
-      ? declaredCollection
-      : normalizedCollection;
+    : declaredCollection || normalizedCollection;
+  if (explicitMode && !canonicalCollection) return null;
+  if (declaredCollection && canonicalCollection !== declaredCollection) return null;
   if (canonicalCollection && canonicalCollection !== normalizedCollection) return null;
   const sharedIdentity = String(match?.matchInstanceId || '').trim();
   return sharedIdentity ? `match:${sharedIdentity}` : getMatchReportScopedId(normalizedCollection, normalizedId);

@@ -5,7 +5,7 @@ import {
   MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS,
   MATCH_REPORT_PARTICIPANT_QUERY_GROUPS,
 } from '../src/app/lib/match-report-query.ts';
-import { MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '../src/app/lib/match-storage.ts';
+import { getMatchReportCopyKey, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '../src/app/lib/match-storage.ts';
 
 test('report participant lookups are grouped into one identity query per mode collection', () => {
   const expected = [
@@ -40,4 +40,45 @@ test('report participant filter rejects blank identities and empty field lists',
     /MATCH_REPORT_PARTICIPANT_QUERY_INVALID/,
   );
   assert.doesNotThrow(() => createMatchReportParticipantFilter('manager-1', ['homeId', 'awayId']));
+});
+
+
+test('unknown, whitespace-shadowed and conflicting explicit match modes are rejected', () => {
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'unknown-mode', {
+    type: 'unrecognized-mode',
+    homeId: 'manager-1',
+  }), null);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'cup-stored-in-league', {
+    type: 'cup',
+    homeId: 'manager-1',
+  }), null);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.cup, 'league-stored-in-cup', {
+    matchType: 'league',
+    awayId: 'manager-1',
+  }), null);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'blank-primary-mode', {
+    matchType: '   ',
+    type: 'cup',
+    homeId: 'manager-1',
+  }), null);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.cup, 'blank-primary-mode-canonical', {
+    matchType: '   ',
+    type: 'cup',
+    reportCollection: MATCH_COLLECTIONS.cup,
+    awayId: 'manager-1',
+  }), `${MATCH_COLLECTIONS.cup}/blank-primary-mode-canonical`);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'conflicting-declaration', {
+    type: 'league',
+    reportCollection: MATCH_COLLECTIONS.cup,
+    homeId: 'manager-1',
+  }), null);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'invalid-declaration', {
+    reportCollection: 'unknown_collection',
+    homeId: 'manager-1',
+  }), null);
+  assert.equal(getMatchReportCopyKey(MATCH_COLLECTIONS.league, 'canonical-league', {
+    type: 'league',
+    reportCollection: MATCH_COLLECTIONS.league,
+    homeId: 'manager-1',
+  }), `${MATCH_COLLECTIONS.league}/canonical-league`);
 });

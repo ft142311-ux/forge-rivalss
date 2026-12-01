@@ -236,3 +236,13 @@ test('temporary unread-count failures preserve the last confirmed badge value', 
   assert.doesNotMatch(catchBlock, /setUnreadReportsCount\(0\)/);
   assert.match(topBar, /result\?\.error === 'PLAYER_NOT_FOUND' \|\| result\?\.error === 'INVALID_MANAGER_LEAGUE_PROFILE'/);
 });
+
+
+test('league report queue rejects unknown or cross-mode documents stored in matches_v2', () => {
+  const queueStart = matchReportAction.indexOf('export async function getMyLeagueMatchReportsAction');
+  const queueEnd = matchReportAction.indexOf('export async function getMyUnreadMatchReportsCountAction', queueStart);
+  const queue = matchReportAction.slice(queueStart, queueEnd);
+  const canonicalGate = queue.indexOf('getMatchReportCopyKey(MATCH_COLLECTIONS.league, doc.id, raw)');
+  const queueReturn = queue.indexOf('return [serializeMatchReport');
+  assert.ok(canonicalGate >= 0 && queueReturn > canonicalGate);
+});

@@ -165,3 +165,32 @@ test('collection-scoped local acknowledgement suppresses only the selected match
   ];
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [`${MATCH_COLLECTIONS.league}/same-id`]), 1);
 });
+
+
+test('unread count excludes unknown, whitespace-shadowed and mismatched explicit match modes', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.league, 'unknown-league-copy', {
+      type: 'unrecognized-mode',
+      homeId: uid,
+    }),
+    record(MATCH_COLLECTIONS.league, 'cup-stored-in-league', {
+      type: 'cup',
+      awayId: uid,
+    }),
+    record(MATCH_COLLECTIONS.cup, 'league-stored-in-cup', {
+      matchType: 'league',
+      homeId: uid,
+    }),
+    record(MATCH_COLLECTIONS.league, 'blank-primary-mode-cup', {
+      matchType: '   ',
+      type: 'cup',
+      homeId: uid,
+    }),
+    record(MATCH_COLLECTIONS.cup, 'valid-cup', {
+      type: 'cup',
+      reportCollection: MATCH_COLLECTIONS.cup,
+      awayId: uid,
+    }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
+});

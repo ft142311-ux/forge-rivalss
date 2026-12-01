@@ -19,8 +19,9 @@ function isMatchReportParticipant(match: any, uid: string): boolean {
 }
 
 function isCanonicalMatchReportCopy(collectionName: string, match: any): boolean {
-  const hasExplicitMode = Boolean(String(match?.matchType || match?.type || '').trim());
-  const hasDeclaredCollection = Boolean(String(match?.reportCollection || '').trim());
+  const explicitMode = String(match?.matchType ?? '').trim() || String(match?.type ?? '').trim();
+  const hasExplicitMode = Boolean(explicitMode);
+  const hasDeclaredCollection = Boolean(String(match?.reportCollection ?? '').trim());
   if (!hasExplicitMode && !hasDeclaredCollection) return true;
   return getCanonicalMatchReportCollection(match) === collectionName;
 }
@@ -280,6 +281,9 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
     const raw = doc.data() || {};
     const inGroup = String(raw.leagueId || '') === leagueId &&
       Number(raw.level) === level && String(raw.groupId || '') === groupId;
+    // Do not relabel an explicitly unknown or mismatched match mode as a
+    // league report merely because it was stored in matches_v2.
+    if (!getMatchReportCopyKey(MATCH_COLLECTIONS.league, doc.id, raw)) return [];
     const participant = isMatchReportParticipant(raw, uid);
     const rankParticipant = !participant && hasValidClubCreatedAt(profile.createdAt) &&
       inGroup && [Number(raw.homeRank), Number(raw.awayRank)].includes(rank);
