@@ -231,7 +231,7 @@ export function buildSeasonRecoveryDocuments(plan: any, sourceSeason: number, ta
       const rank = index + 1;
       const id = String(team.id);
       const isHuman = isHumanRecoveryParticipant(id);
-      const clubCreatedAtMs = isHuman ? Number(team.clubCreatedAtMs) : null;
+      const clubCreatedAtMs = Number(team.clubCreatedAtMs);
       if (isHuman && (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0)) {
         throw new Error(`SEASON_RECOVERY_PARTICIPANT_GENERATION_UNVERIFIABLE:${id}`);
       }
