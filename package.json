@@ -83,6 +83,8 @@
     "patch-package": "^8.0.0"
   },
   "overrides": {
-    "cross-spawn": "7.1.0"
+    "cross-spawn": "7.1.0",
+    "websocket-driver": "0.8.2",
+    "websocket-extensions": "0.3.0"
   }
 }
