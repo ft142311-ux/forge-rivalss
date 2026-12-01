@@ -622,7 +622,10 @@ test('fresh Season 1 executor is project-scoped, journaled, idempotent and verif
   const orchestrator = read('src/app/actions/season-cycle.ts');
   assert.match(orchestrator, /STAGING_SEASON_ONE_RESET_IN_PROGRESS/);
   const leagueWorker = read('src/app/actions/autonomous-cycle.ts');
-  assert.ok(leagueWorker.includes('config.stagingSeasonOneResetInProgress === true || config.stagingFreshSeasonOneReset === true'));
+  const recoveryPolicy = read('src/app/lib/season-one-recovery-policy.ts');
+  assert.ok(recoveryPolicy.includes('config?.stagingSeasonOneResetInProgress === true || config?.stagingFreshSeasonOneReset === true'));
+  assert.ok(leagueWorker.includes('getSeasonOneRecoveryConfigGateError(config)'));
+  assert.ok(leagueWorker.includes('getSeasonOneRecoveryConfigGateError(latestConfig)'));
   assert.ok(leagueWorker.includes('freshConfig.stagingSeasonOneResetInProgress === true || freshConfig.stagingFreshSeasonOneReset === true'));
   assert.ok(leagueWorker.includes('settlementConfig.stagingSeasonOneResetInProgress === true || settlementConfig.stagingFreshSeasonOneReset === true'));
   const cupWorker = read('src/app/actions/cup-engine.ts');
