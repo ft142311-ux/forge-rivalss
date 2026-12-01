@@ -294,7 +294,68 @@ test('daily league settlement recovers a generation-quarantined fixture and atom
     assert.equal((await homeProfileRef.get()).get('credits'), 100_000);
     assert.equal((await awayProfileRef.get()).get('credits'), 100_000);
 
-    // Restoring the original profile generation allows one safe settlement.
+    // Restore the original generation, then change it after the settlement transaction
+    // has read the away profile. Firestore must abort/retry that transaction and quarantine
+    // the match rather than committing a result against the stale profile snapshot.
+    await awayProfileRef.update({ createdAt: Timestamp.fromMillis(awayCreatedAtMs) });
+    const originalRunTransaction = db.runTransaction;
+    let transactionCall = 0;
+    let profileChangedDuringSettlement = false;
+    db.runTransaction = function (updateFunction, options) {
+      transactionCall += 1;
+      if (transactionCall !== 2) {
+        return originalRunTransaction.call(db, updateFunction, options);
+      }
+      return originalRunTransaction.call(db, async tx => {
+        const guardedTx = new Proxy(tx, {
+          get(target, property) {
+            if (property === 'get') {
+              return async ref => {
+                const snapshot = await target.get(ref);
+                if (!profileChangedDuringSettlement && ref.path === awayProfileRef.path) {
+                  profileChangedDuringSettlement = true;
+                  await awayProfileRef.update({ createdAt: Timestamp.fromMillis(awayCreatedAtMs + 2000) });
+                }
+                return snapshot;
+              };
+            }
+            const value = Reflect.get(target, property, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return updateFunction(guardedTx);
+      }, options);
+    };
+    let racedSettlement;
+    try {
+      racedSettlement = await resolveDailyMatches();
+    } finally {
+      db.runTransaction = originalRunTransaction;
+    }
+    assert.equal(profileChangedDuringSettlement, true);
+    assert.equal(racedSettlement.success, true, JSON.stringify(racedSettlement));
+    assert.equal(racedSettlement.count, 0);
+    const [raceBlockedMatch, raceHomeProfile, raceAwayProfile, raceHomeEffect, raceAwayEffect, raceEconomy] = await Promise.all([
+      matchRef.get(),
+      homeProfileRef.get(),
+      awayProfileRef.get(),
+      homeEffectRef.get(),
+      awayEffectRef.get(),
+      economyReceiptRef.get(),
+    ]);
+    assert.equal(raceBlockedMatch.get('settlementBlocked'), true);
+    assert.equal(raceBlockedMatch.get('settlementBlockedReason'), 'MATCH_PARTICIPANT_GENERATION_CHANGED');
+    assert.equal(raceBlockedMatch.get('isProcessing'), false);
+    assert.equal(raceBlockedMatch.get('processingToken'), undefined);
+    assert.equal(raceHomeProfile.get('credits'), 100_000);
+    assert.equal(raceAwayProfile.get('credits'), 100_000);
+    assert.equal(raceHomeProfile.get('experiencePoints'), 0);
+    assert.equal(raceAwayProfile.get('experiencePoints'), 0);
+    assert.equal(raceHomeEffect.exists, false);
+    assert.equal(raceAwayEffect.exists, false);
+    assert.equal(raceEconomy.exists, false);
+
+    // Once the original generation is restored, the quarantined fixture can settle exactly once.
     await awayProfileRef.update({ createdAt: Timestamp.fromMillis(awayCreatedAtMs) });
     const recovered = await resolveDailyMatches();
     assert.equal(recovered.success, true, JSON.stringify(recovered));

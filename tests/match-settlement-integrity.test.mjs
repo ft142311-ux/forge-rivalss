@@ -149,3 +149,15 @@ test('generation-conflicted progression or economy receipts quarantine the match
   assert.match(resolver, /receiptConflict \? \{[\s\S]*?settlementBlockedReason: settlementErrorCode/);
   assert.match(resolver, /m\.settlementBlocked === true && m\.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED'/);
 });
+
+
+test('targeted Season 1 recovery uses a shared fail-closed config and match eligibility policy', () => {
+  const recoveryStart = source.indexOf('export async function recoverStuckSeason1MatchAction');
+  const resolverStart = source.indexOf('export async function resolveDailyMatches()', recoveryStart);
+  const recovery = source.slice(recoveryStart, resolverStart);
+  assert.match(source, /getSeasonOneRecoveryConfigGateError/);
+  assert.match(source, /getSeasonOneRecoveryMatchGateError/);
+  assert.match(recovery, /getSeasonOneRecoveryConfigGateError\(config\)/);
+  assert.match(recovery, /getSeasonOneRecoveryMatchGateError\(m, Date\.now\(\)\)/);
+  assert.match(recovery, /getSeasonOneRecoveryConfigGateError\(latestConfig\)/);
+});
