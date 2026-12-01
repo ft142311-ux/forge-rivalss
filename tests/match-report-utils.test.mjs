@@ -210,6 +210,7 @@ test('unread report queue and header badge exclude local history from a prior cl
   const topBar = readFileSync(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
   const unreadCount = readFileSync(new URL('../src/app/lib/unread-match-report-count.ts', import.meta.url), 'utf8');
   assert.match(reports, /isMatchWithinClubLifetime\(m, profile\.createdAt\)/);
+  assert.match(reports, /isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\)/);
   assert.match(reports, /if \(!user \|\| !rank \|\| !profile \|\| unreadCutoff === null\) return \[\]/);
   assert.match(topBar, /getMyUnreadMatchReportsCountAction/);
   assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
@@ -372,7 +373,7 @@ test('league report queue does not discard completed legacy results solely becau
   const start = page.indexOf('const league = currentClubPersonal');
   const end = page.indexOf('const cup = currentClubPersonal', start);
   const leagueFilter = page.slice(start, end);
-  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\) && isAfterUnreadCutoff\(m\))/);
+  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\) && isAfterUnreadCutoff\(m\)\)/);
   assert.match(leagueFilter, /isMatchReportFinished\(m\)/);
   assert.match(leagueFilter, /\.filter\(\(m: any\) => m\.seen !== true && m\.reportStatus !== 'viewed' && !isLocallyViewed\(m\)\)/);
   assert.doesNotMatch(leagueFilter, /const resolved|regTime/);

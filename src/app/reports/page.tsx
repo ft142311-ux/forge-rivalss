@@ -147,7 +147,7 @@ export default function ReportsPage() {
     const isAfterUnreadCutoff = (m: any) => getReportTimestamp(m) > unreadCutoff;
 
     const history = (matchHistory || [])
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isMatchParticipantGenerationCurrent(m, user.uid, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, reportCollection: m.reportCollection || getCanonicalMatchReportCollection(m) || MATCH_COLLECTIONS.league, source: 'history', isUnread: true }));
 
     const personal = [
