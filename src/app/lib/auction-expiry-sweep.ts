@@ -88,6 +88,56 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const buyerSnap = buyerRef ? await tx.get(buyerRef) : null;
         const seller: any = sellerSnap?.exists ? sellerSnap.data() || {} : {};
         const buyer: any = buyerSnap?.exists ? buyerSnap.data() || {} : {};
+
+        // Replayed or partially restored lots must be checked against every
+        // settlement artifact before any sale, refund, or reservation cleanup.
+        // This runs before roster validation so a damaged profile cannot bypass
+        // the financial idempotency fence.
+        const settlementReplayRefs = {
+          buyerDebit: db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`),
+          sellerCredit: db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`),
+          refund: db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_refund`),
+        };
+        const legacyTransferQuery = db.collection('transfer_history')
+          .where('marketId', '==', candidate.id)
+          .limit(1);
+        const [
+          stableTransferSnap,
+          legacyTransferSnap,
+          buyerDebitSnap,
+          sellerCreditSnap,
+          refundSnap,
+        ] = await Promise.all([
+          tx.get(transferRef),
+          tx.get(legacyTransferQuery),
+          tx.get(settlementReplayRefs.buyerDebit),
+          tx.get(settlementReplayRefs.sellerCredit),
+          tx.get(settlementReplayRefs.refund),
+        ]);
+        const hasPriorTransfer = stableTransferSnap.exists || !legacyTransferSnap.empty;
+        const hasPriorSettlementLedger = buyerDebitSnap.exists || sellerCreditSnap.exists;
+        if (hasPriorTransfer || hasPriorSettlementLedger || refundSnap.exists) {
+          let recoveryCurrency: string | null = null;
+          try {
+            recoveryCurrency = resolveAuctionCurrency(lot.currency);
+          } catch {
+            // Preserve the original currency fields as recovery evidence.
+          }
+          const recoveryReason = hasPriorTransfer
+            ? 'AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS'
+            : refundSnap.exists
+              ? 'AUCTION_REFUND_LEDGER_ALREADY_EXISTS'
+              : 'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS';
+          tx.update(lotRef, buildAuctionRecoveryPatch(
+            lot,
+            recoveryReason,
+            safeRecoveryEscrowAmount(lot.escrowedAmount),
+            recoveryCurrency,
+            buyerSnap?.exists ? buyer : null,
+          ));
+          return 'RECOVERY_REQUIRED';
+        }
+
         if (expiryMs === null) {
           let recoveryCurrency: string | null = null;
           try {
@@ -270,40 +320,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           !buyerPlayers.some((player: any) => String(player?.id) === playerId)
         );
 
-        // A lot restored or replayed after a previous sale must not transfer the
-        // player or settle money a second time. Older transfer-history rows used
-        // random document IDs, so query by marketId as well as writing a stable ID.
-        if (bidderId) {
-          const priorTransfers = await tx.get(
-            db.collection('transfer_history').where('marketId', '==', candidate.id).limit(1),
-          );
-          if (!priorTransfers.empty) {
-            return quarantine(
-              'AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS',
-              recordedEscrowAmount > 0 ? recordedEscrowAmount : null,
-              currency,
-              false,
-            );
-          }
-        }
-
         if (validSale) {
-          const settlementLedgerRefs = [];
-          if (!hasValidEscrow) {
-            settlementLedgerRefs.push(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`));
-          }
-          if (sellerRef) {
-            settlementLedgerRefs.push(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`));
-          }
-          const settlementLedgers = await Promise.all(settlementLedgerRefs.map((ref: any) => tx.get(ref)));
-          if (settlementLedgers.some((snapshot: any) => snapshot.exists)) {
-            return quarantine(
-              'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS',
-              recordedEscrowAmount > 0 ? recordedEscrowAmount : null,
-              currency,
-              false,
-            );
-          }
           const sourcePlayer = isSystemSeller ? systemPlayer : sellerPlayers[sellerIndex];
           const player = { ...sourcePlayer, onTransferUntil: null, transferMarketId: null };
           if (!isSystemSeller) sellerPlayers.splice(sellerIndex, 1);
@@ -361,11 +378,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         // the refund and unlock into one update rather than leaving the escrow stuck.
         if (hasRecordedEscrow && buyerRef && buyerSnap?.exists) {
           if (!buyerGenerationVerified) throw new Error('AUCTION_BIDDER_GENERATION_CHANGED');
-          const refundRef = db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_refund`);
-          const existingRefund = await tx.get(refundRef);
-          if (existingRefund.exists) {
-            return quarantine('AUCTION_REFUND_LEDGER_ALREADY_EXISTS', escrowedAmount, currency, false);
-          }
+          const refundRef = settlementReplayRefs.refund;
           const refundedBalance = buyerBalance + escrowedAmount;
           if (!Number.isSafeInteger(refundedBalance)) throw new Error('AUCTION_BALANCE_INVALID');
           const buyerPatch: any = {

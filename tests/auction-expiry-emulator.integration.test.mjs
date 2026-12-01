@@ -676,7 +676,7 @@ test('Firestore Emulator quarantines malformed auction price, currency and escro
 
   const result = await runTransferMarketExpirySweepWithDb(db);
   assert.equal(result.success, false);
-  assert.equal(result.recoveryRequired, 3);
+  assert.equal(result.recoveryRequired, 7);
   assert.equal(result.errors.length, 3);
   assert.ok(result.errors.every(error => error.error === 'MARKET_ESCROW_RECOVERY_REQUIRED'));
 
@@ -2952,11 +2952,123 @@ test('Firestore Emulator quarantines replayed auction lots when settlement ledge
   const transferHistoryRef = db.collection('transfer_history').doc(
     `auction_settlement_${systemLotRef.id}_transfer`,
   );
-  await transferHistoryRef.set({
+  // Legacy transfer rows used random IDs and are found by marketId.
+  await db.collection('transfer_history').doc('legacy-random-transfer-history').set({
     marketId: systemLotRef.id,
     playerId: 'replay-system-player',
     buyerId: systemBuyerRef.id,
     settlement: 'expired-auction',
+  });
+
+  // New deterministic transfer IDs must also be detected even if a legacy
+  // or partially restored row is missing its marketId field.
+  const stableHistoryLotRef = db.collection('market_v7').doc('replay-stable-history-id');
+  await stableHistoryLotRef.set({
+    sellerId: 'system',
+    isSystem: true,
+    isPro: true,
+    highestBidderId: systemBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'crystals',
+    escrowCurrency: 'crystals',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'replay-stable-history-player', name: 'Stable History Player' },
+  });
+  await db.collection('transfer_history').doc(`auction_settlement_${stableHistoryLotRef.id}_transfer`).set({
+    playerId: 'replay-stable-history-player',
+    buyerId: systemBuyerRef.id,
+    settlement: 'expired-auction',
+  });
+
+  // A prior seller payout must block a refund when the replayed seller profile
+  // no longer contains the player and the sale would otherwise be rejected.
+  const paidSellerRef = db.collection('players_v14').doc('replay-paid-seller');
+  const paidBuyerRef = db.collection('players_v14').doc('replay-paid-buyer');
+  const paidLotRef = db.collection('market_v7').doc('replay-paid-seller-lot');
+  await paidSellerRef.set({ createdAt: sellerGeneration, credits: 285, ownedPlayers: [] });
+  await paidBuyerRef.set({ createdAt: buyerGeneration, credits: 0, ownedPlayers: [] });
+  await paidLotRef.set({
+    sellerId: paidSellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: paidBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'already-sold-player', name: 'Already Sold Player' },
+  });
+  await db.collection('economy_transactions').doc(`auction_settlement_${paidLotRef.id}_seller`).set({
+    userId: paidSellerRef.id,
+    amount: 285,
+    currency: 'credits',
+    type: 'SPECIAL_AUCTION_SETTLEMENT_CREDIT',
+    referenceId: paidLotRef.id,
+  });
+
+  // A prior refund must block a replayed sale even if the buyer now has the
+  // refunded balance and the seller still has the matching reservation.
+  const refundedSellerRef = db.collection('players_v14').doc('replay-refunded-seller');
+  const refundedBuyerRef = db.collection('players_v14').doc('replay-refunded-buyer');
+  const refundedLotRef = db.collection('market_v7').doc('replay-refunded-lot');
+  await refundedSellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 25,
+    ownedPlayers: [{
+      id: 'already-refunded-player',
+      transferMarketId: refundedLotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await refundedBuyerRef.set({ createdAt: buyerGeneration, credits: 300, ownedPlayers: [] });
+  await refundedLotRef.set({
+    sellerId: refundedSellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: refundedBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'already-refunded-player', name: 'Already Refunded Player' },
+  });
+  await db.collection('economy_transactions').doc(`auction_settlement_${refundedLotRef.id}_refund`).set({
+    userId: refundedBuyerRef.id,
+    amount: 300,
+    currency: 'credits',
+    type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND',
+    referenceId: refundedLotRef.id,
+  });
+
+  // A legacy no-escrow debit must also prevent the lot from being discarded
+  // as an ordinary expiry when its seller/player can no longer be reconciled.
+  const debitedBuyerRef = db.collection('players_v14').doc('replay-debited-buyer');
+  const debitedLotRef = db.collection('market_v7').doc('replay-debited-lot');
+  await debitedBuyerRef.set({ createdAt: buyerGeneration, credits: 700, ownedPlayers: [] });
+  await debitedLotRef.set({
+    sellerId: 'missing-replay-debited-seller',
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: debitedBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    expiresAt,
+    heroData: { id: 'already-debited-player', name: 'Already Debited Player' },
+  });
+  await db.collection('economy_transactions').doc(`auction_settlement_${debitedLotRef.id}_buyer`).set({
+    userId: debitedBuyerRef.id,
+    amount: -300,
+    currency: 'credits',
+    type: 'SPECIAL_AUCTION_SETTLEMENT_DEBIT',
+    referenceId: debitedLotRef.id,
   });
 
   const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now });
@@ -2969,6 +3081,14 @@ test('Firestore Emulator quarantines replayed auction lots when settlement ledge
   assert.equal((await refundLotRef.get()).get('recoveryReason'), 'AUCTION_REFUND_LEDGER_ALREADY_EXISTS');
   assert.equal((await systemLotRef.get()).get('status'), 'recovery_required');
   assert.equal((await systemLotRef.get()).get('recoveryReason'), 'AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS');
+  assert.equal((await stableHistoryLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await stableHistoryLotRef.get()).get('recoveryReason'), 'AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS');
+  assert.equal((await paidLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await paidLotRef.get()).get('recoveryReason'), 'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS');
+  assert.equal((await refundedLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await refundedLotRef.get()).get('recoveryReason'), 'AUCTION_REFUND_LEDGER_ALREADY_EXISTS');
+  assert.equal((await debitedLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await debitedLotRef.get()).get('recoveryReason'), 'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS');
 
   assert.equal((await sellerRef.get()).get('credits'), 25);
   assert.equal((await sellerBuyerRef.get()).get('credits'), 0);
@@ -2978,6 +3098,12 @@ test('Firestore Emulator quarantines replayed auction lots when settlement ledge
   assert.equal((await systemBuyerRef.get()).get('ownedPlayers').length, 0);
   assert.equal((await sellerLedgerRef.get()).get('amount'), 285);
   assert.equal((await refundLedgerRef.get()).get('amount'), 300);
-  assert.equal((await db.collection('economy_transactions').get()).size, 2);
-  assert.equal((await db.collection('transfer_history').get()).size, 1);
+  assert.equal((await paidBuyerRef.get()).get('credits'), 0, 'a previous seller payout must not trigger a second buyer refund');
+  assert.equal((await refundedBuyerRef.get()).get('credits'), 300, 'a previous refund must not be followed by a second sale');
+  assert.deepEqual((await refundedBuyerRef.get()).get('ownedPlayers'), []);
+  assert.equal((await refundedSellerRef.get()).get('credits'), 25);
+  assert.equal((await refundedSellerRef.get()).get('ownedPlayers')[0].transferMarketId, refundedLotRef.id);
+  assert.equal((await debitedBuyerRef.get()).get('credits'), 700, 'a prior legacy debit must not be silently discarded');
+  assert.equal((await db.collection('economy_transactions').get()).size, 5);
+  assert.equal((await db.collection('transfer_history').get()).size, 2);
 });
