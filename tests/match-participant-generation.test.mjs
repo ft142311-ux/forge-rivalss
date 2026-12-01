@@ -91,3 +91,20 @@ test('legacy unmarked Cup reports remain compatible only within the club lifetim
   assert.equal(isMatchParticipantGenerationCurrent(legacyCup, homeUid, createdAt, true), true);
   assert.equal(isMatchParticipantGenerationCurrent(preRegistrationCup, homeUid, createdAt, true), false);
 });
+
+
+test('legacy fixtures fail closed when the current club has no valid creation timestamp', () => {
+  const fixture = {
+    type: 'league',
+    homeId: homeUid,
+    awayId: awayUid,
+    startTime: new Date('2026-02-01T00:00:00.000Z'),
+  };
+  for (const invalidCreatedAt of [undefined, null, 0, -1, '', 'not-a-date', {}, true]) {
+    assert.equal(
+      isMatchParticipantGenerationCurrent(fixture, homeUid, invalidCreatedAt, true),
+      false,
+      `invalid createdAt must not inherit a legacy fixture: ${String(invalidCreatedAt)}`,
+    );
+  }
+});

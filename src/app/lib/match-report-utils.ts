@@ -20,8 +20,8 @@ export function hasValidClubCreatedAt(profileCreatedAt: any): boolean {
 }
 
 export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): boolean {
+  if (!hasValidClubCreatedAt(profileCreatedAt)) return false;
   const createdAt = timestampToMillis(profileCreatedAt);
-  if (!Number.isFinite(createdAt) || createdAt <= 0) return true;
 
   const matchAt = [match?.startTime, match?.playedAt, match?.resolvedAt]
     .map(timestampToMillis)

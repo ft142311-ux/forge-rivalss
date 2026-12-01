@@ -291,29 +291,54 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
   console.info('[TARGETED MATCH RECOVERY] start', { targetMatchId, at: new Date(recoveryStartedAt).toISOString() });
   const recoveryToken = `targeted-season1-recovery:${Date.now()}:${Math.random().toString(36).slice(2)}`;
   const db = getAdminDb();
-  const configSnap = await db.collection('system_v1').doc('season_config').get();
-  const config = configSnap.exists ? (configSnap.data() || {}) : {};
-  if (config.stagingSeasonOneResetInProgress === true || config.stagingFreshSeasonOneReset === true) {
-    return { success: true, count: 0, skipped: true, reason: 'STAGING_SEASON_ONE_RESET_IN_PROGRESS', writesStarted: false };
-  }
-  console.info('[TARGETED MATCH RECOVERY] season config read', { exists: configSnap.exists, activeSeasonNumber: config.activeSeasonNumber });
-  if (Number(config.activeSeasonNumber || 1) !== 1) {
-    console.warn('[TARGETED MATCH RECOVERY] rejected: active season mismatch', { activeSeasonNumber: config.activeSeasonNumber });
-    return { success: false, code: 'ACTIVE_SEASON_MISMATCH' };
-  }
-
+  const configRef = db.collection('system_v1').doc('season_config');
+  const rolloverLockRef = db.collection('system_v1').doc(SEASON_ROLLOVER_LOCK_ID);
   const matchRef = db.collection('matches_v2').doc(targetMatchId);
+  const seasonInfo = getGlobalSeasonInfo();
+
   const claim = await db.runTransaction(async (tx: any) => {
-    const snap = await tx.get(matchRef);
+    const [snap, configSnap, rolloverLockSnap] = await Promise.all([
+      tx.get(matchRef),
+      tx.get(configRef),
+      tx.get(rolloverLockRef),
+    ]);
     if (!snap.exists) return { ok: false, code: 'MATCH_NOT_FOUND' };
+    if (!configSnap.exists) return { ok: false, code: 'SEASON_CONFIG_MISSING' };
+
     const m = snap.data() || {};
+    const config = configSnap.data() || {};
+    const rolloverLock = rolloverLockSnap.exists ? rolloverLockSnap.data() || {} : null;
+    if (config.stagingSeasonOneResetInProgress === true || config.stagingFreshSeasonOneReset === true) {
+      return { ok: false, code: 'STAGING_SEASON_ONE_RESET_IN_PROGRESS' };
+    }
+    if (Number(config.activeSeasonNumber || 1) !== 1 || config.worldReady === false) {
+      return { ok: false, code: 'ACTIVE_SEASON_MISMATCH' };
+    }
+    if (rolloverLock && !isSeasonRolloverLockStale(rolloverLock, Date.now())) {
+      return { ok: false, code: 'SEASON_ROLLOVER_IN_PROGRESS' };
+    }
     if (Number(m.season) !== 1 || Number(m.version) !== 140 ||
         String(m.type || 'league').toLowerCase() !== 'league') {
       return { ok: false, code: 'MATCH_IDENTITY_MISMATCH' };
     }
-    if (m.isFinished === true || ['finished', 'completed'].includes(String(m.status || '').toLowerCase())) {
+    if (isMatchReportFinished(m)) {
       return { ok: false, code: 'ALREADY_FINISHED' };
     }
+
+    let lifecycle: ReturnType<typeof resolveSeasonLifecycleWindow>;
+    try {
+      lifecycle = resolveSeasonLifecycleWindow({
+        seasonStart: config.seasonStart || seasonInfo.currentSeasonStart,
+        nextSeasonStart: config.nextSeasonStart || seasonInfo.nextSeasonStart,
+        now: new Date(),
+      });
+    } catch {
+      return { ok: false, code: 'SEASON_LIFECYCLE_WINDOW_INVALID' };
+    }
+    if (lifecycle.leagueMatchesPaused) {
+      return { ok: false, code: lifecycle.activationDue ? 'SEASON_ACTIVATION_PENDING' : 'OFFSEASON_LEAGUE_MATCHES_DISABLED' };
+    }
+
     const now = Date.now();
     const toMillis = (v: any): number => {
       if (v && typeof v.toMillis === 'function') return v.toMillis();
@@ -326,17 +351,51 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
     const lockIsStale = lockAt > 0
       ? now - lockAt >= 15 * 60 * 1000
       : scheduledStartAt > 0 && now - scheduledStartAt >= 2 * 60 * 60 * 1000;
-
     if (m.isProcessing === true && !lockIsStale) {
       return { ok: false, code: 'PROCESSING_LOCK_NOT_STALE' };
     }
+
+    const homeId = String(m.homeId || '').trim();
+    const awayId = String(m.awayId || '').trim();
+    if (!homeId || !awayId || homeId === awayId) {
+      return { ok: false, code: 'MATCH_TEAM_IDS_INVALID' };
+    }
+    const [homeSnap, awaySnap] = await Promise.all([
+      tx.get(db.collection('players_v14').doc(homeId)),
+      tx.get(db.collection('players_v14').doc(awayId)),
+    ]);
+    if (!homeSnap.exists || !awaySnap.exists) {
+      return { ok: false, code: 'MATCH_TEAM_DOCUMENT_MISSING' };
+    }
+
+    const homeData = homeSnap.data() || {};
+    const awayData = awaySnap.data() || {};
+    if (!isMatchParticipantGenerationCurrent(m, homeId, homeData.createdAt, true) ||
+        !isMatchParticipantGenerationCurrent(m, awayId, awayData.createdAt, true)) {
+      tx.update(matchRef, {
+        isProcessing: false,
+        processingStartedAt: FieldValue.delete(),
+        processingToken: FieldValue.delete(),
+        recoveryAttemptedBy: FieldValue.delete(),
+        settlementBlocked: true,
+        settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
+        settlementBlockedAt: FieldValue.serverTimestamp(),
+        lastSettlementError: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
+      });
+      return { ok: false, code: 'MATCH_PARTICIPANT_GENERATION_CHANGED' };
+    }
+
     tx.update(matchRef, {
       isProcessing: true,
       processingStartedAt: FieldValue.serverTimestamp(),
       recoveryAttemptedAt: FieldValue.serverTimestamp(),
-      recoveryAttemptedBy: recoveryToken
+      recoveryAttemptedBy: recoveryToken,
+      settlementBlocked: FieldValue.delete(),
+      settlementBlockedReason: FieldValue.delete(),
+      settlementBlockedAt: FieldValue.delete(),
+      lastSettlementError: FieldValue.delete(),
     });
-    return { ok: true, match: m };
+    return { ok: true, match: m, homeData, awayData };
   });
   if (!claim.ok) {
     console.warn('[TARGETED MATCH RECOVERY] claim rejected', { targetMatchId, code: claim.code });
@@ -346,16 +405,11 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
 
   try {
     const m = claim.match || {};
-    if (!m.homeId || !m.awayId) throw new Error('MATCH_TEAM_IDS_MISSING');
-    const [homeSnap, awaySnap] = await Promise.all([
-      db.collection('players_v14').doc(String(m.homeId)).get(),
-      db.collection('players_v14').doc(String(m.awayId)).get()
-    ]);
-    console.info('[TARGETED MATCH RECOVERY] team documents read', { homeExists: homeSnap.exists, awayExists: awaySnap.exists, elapsedMs: Date.now() - recoveryStartedAt });
-    if (!homeSnap.exists || !awaySnap.exists) throw new Error('MATCH_TEAM_DOCUMENT_MISSING');
-
-    const homeData = homeSnap.data() || {};
-    const awayData = awaySnap.data() || {};
+    const homeId = String(m.homeId || '');
+    const awayId = String(m.awayId || '');
+    const homeData = claim.homeData || {};
+    const awayData = claim.awayData || {};
+    console.info('[TARGETED MATCH RECOVERY] validated team documents reused from claim', { homeId, awayId, elapsedMs: Date.now() - recoveryStartedAt });
     const teamA = buildMatchTeamSnapshot(homeData, m.homeName || 'Home', m.homeId, 'league');
     const teamB = buildMatchTeamSnapshot(awayData, m.awayName || 'Away', m.awayId, 'league');
     console.info('[TARGETED MATCH RECOVERY] simulation start', { targetMatchId, elapsedMs: Date.now() - recoveryStartedAt });
@@ -372,21 +426,66 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
     if (!winnerId) throw new Error('SIMULATION_WINNER_MISSING');
 
     const commit = await db.runTransaction(async (tx: any) => {
-      const latestSnap = await tx.get(matchRef);
+      const [latestSnap, latestConfigSnap, latestRolloverLockSnap] = await Promise.all([
+        tx.get(matchRef),
+        tx.get(configRef),
+        tx.get(rolloverLockRef),
+      ]);
       if (!latestSnap.exists) throw new Error('MATCH_NOT_FOUND_AT_COMMIT');
+      if (!latestConfigSnap.exists) throw new Error('SEASON_CONFIG_MISSING_AT_COMMIT');
+
       const latest = latestSnap.data() || {};
-      if (latest.isFinished === true || ['finished', 'completed'].includes(String(latest.status || '').toLowerCase())) {
-        throw new Error('ALREADY_FINISHED_AT_COMMIT');
-      }
+      const latestConfig = latestConfigSnap.data() || {};
+      const latestRolloverLock = latestRolloverLockSnap.exists ? latestRolloverLockSnap.data() || {} : null;
+      if (isMatchReportFinished(latest)) throw new Error('ALREADY_FINISHED_AT_COMMIT');
       if (latest.isProcessing !== true || latest.recoveryAttemptedBy !== recoveryToken) {
         throw new Error('RECOVERY_LOCK_LOST');
       }
+      if (String(latest.homeId || '') !== homeId || String(latest.awayId || '') !== awayId ||
+          Number(latest.season) !== 1 || Number(latest.version) !== 140 ||
+          String(latest.type || 'league').toLowerCase() !== 'league') {
+        throw new Error('MATCH_IDENTITY_CHANGED_AT_COMMIT');
+      }
+      if (latestConfig.stagingSeasonOneResetInProgress === true || latestConfig.stagingFreshSeasonOneReset === true ||
+          Number(latestConfig.activeSeasonNumber || 1) !== 1 || latestConfig.worldReady === false ||
+          (latestRolloverLock && !isSeasonRolloverLockStale(latestRolloverLock, Date.now()))) {
+        throw new Error('MATCH_ROLLOVER_IN_PROGRESS');
+      }
+      let latestLifecycle: ReturnType<typeof resolveSeasonLifecycleWindow>;
+      try {
+        latestLifecycle = resolveSeasonLifecycleWindow({
+          seasonStart: latestConfig.seasonStart || seasonInfo.currentSeasonStart,
+          nextSeasonStart: latestConfig.nextSeasonStart || seasonInfo.nextSeasonStart,
+          now: new Date(),
+        });
+      } catch {
+        throw new Error('MATCH_SEASON_WINDOW_INVALID');
+      }
+      if (latestLifecycle.leagueMatchesPaused) throw new Error('MATCH_OFFSEASON_STARTED');
+
+      const [latestHomeSnap, latestAwaySnap] = await Promise.all([
+        tx.get(db.collection('players_v14').doc(homeId)),
+        tx.get(db.collection('players_v14').doc(awayId)),
+      ]);
+      if (!latestHomeSnap.exists || !latestAwaySnap.exists) throw new Error('MATCH_TEAM_DOCUMENT_MISSING_AT_COMMIT');
+      const latestHomeData = latestHomeSnap.data() || {};
+      const latestAwayData = latestAwaySnap.data() || {};
+      if (!isMatchParticipantGenerationCurrent(latest, homeId, latestHomeData.createdAt, true) ||
+          !isMatchParticipantGenerationCurrent(latest, awayId, latestAwayData.createdAt, true)) {
+        throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED');
+      }
+
       tx.update(matchRef, {
         scoreA, scoreB, winnerId,
         seriesScore: { home: scoreA, away: scoreB },
         bestOf: 2, matchFormat: 'BO2',
         status: 'finished', isFinished: true, isProcessing: false,
         processingStartedAt: FieldValue.delete(),
+        recoveryAttemptedBy: FieldValue.delete(),
+        settlementBlocked: FieldValue.delete(),
+        settlementBlockedReason: FieldValue.delete(),
+        settlementBlockedAt: FieldValue.delete(),
+        lastSettlementError: FieldValue.delete(),
         sportingEngine: simulation.engineVersion,
         sportingStrength: {
           home: simulation.homeStrength, away: simulation.awayStrength,
@@ -418,11 +517,19 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
       const latest = latestSnap.data() || {};
       if (latest.isFinished === true || ['finished', 'completed'].includes(String(latest.status || '').toLowerCase())) return;
       if (latest.recoveryAttemptedBy !== recoveryToken) return;
+      const generationMismatch = errorMessage === 'MATCH_PARTICIPANT_GENERATION_CHANGED';
       tx.update(matchRef, {
         isProcessing: false,
         processingStartedAt: FieldValue.delete(),
+        recoveryAttemptedBy: FieldValue.delete(),
         recoveryError: errorMessage,
-        recoveryFailedAt: FieldValue.serverTimestamp()
+        recoveryFailedAt: FieldValue.serverTimestamp(),
+        ...(generationMismatch ? {
+          settlementBlocked: true,
+          settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
+          settlementBlockedAt: FieldValue.serverTimestamp(),
+          lastSettlementError: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
+        } : {}),
       });
     });
     return { success: false, code: 'RECOVERY_FAILED', error: errorMessage };
@@ -484,6 +591,7 @@ export async function resolveDailyMatches() {
     // settled here, otherwise their results could alter league standings.
     if (String(m.type || 'league').toLowerCase() !== 'league') return false;
     if (isMatchReportFinished(m)) return false;
+    if (m.settlementBlocked === true && m.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED') return false;
 
     const rawStart = m.startTime;
     let startMs = NaN;
@@ -600,10 +708,30 @@ export async function resolveDailyMatches() {
         if (!stale) return false;
       }
 
+      if (current.settlementBlocked === true) {
+        if (current.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED') return false;
+        const blockedHomeId = String(current.homeId || '');
+        const blockedAwayId = String(current.awayId || '');
+        if (!blockedHomeId || !blockedAwayId || blockedHomeId === blockedAwayId) return false;
+        const [blockedHomeSnap, blockedAwaySnap] = await Promise.all([
+          tx.get(db.collection('players_v14').doc(blockedHomeId)),
+          tx.get(db.collection('players_v14').doc(blockedAwayId)),
+        ]);
+        if (!blockedHomeSnap.exists || !blockedAwaySnap.exists) return false;
+        const blockedHomeData = blockedHomeSnap.data() || {};
+        const blockedAwayData = blockedAwaySnap.data() || {};
+        if (!isMatchParticipantGenerationCurrent(current, blockedHomeId, blockedHomeData.createdAt, true) ||
+            !isMatchParticipantGenerationCurrent(current, blockedAwayId, blockedAwayData.createdAt, true)) return false;
+      }
+
       tx.update(matchDoc.ref, {
         isProcessing: true,
         processingStartedAt: FieldValue.serverTimestamp(),
         processingToken,
+        settlementBlocked: FieldValue.delete(),
+        settlementBlockedReason: FieldValue.delete(),
+        settlementBlockedAt: FieldValue.delete(),
+        lastSettlementError: FieldValue.delete(),
       });
       return true;
     });
@@ -879,6 +1007,9 @@ export async function resolveDailyMatches() {
           },
           simulation,
           settlementVersion: 1,
+          settlementBlocked: FieldValue.delete(),
+          settlementBlockedReason: FieldValue.delete(),
+          settlementBlockedAt: FieldValue.delete(),
           lastSettlementError: FieldValue.delete(),
           settledAt: FieldValue.serverTimestamp(),
           resolvedAt: FieldValue.serverTimestamp(),
@@ -894,11 +1025,18 @@ export async function resolveDailyMatches() {
           if (!latestSnap.exists) return;
           const latest = latestSnap.data() || {};
           if (isMatchReportFinished(latest) || latest.processingToken !== processingToken) return;
+          const settlementErrorCode = String(err?.message || 'MATCH_SETTLEMENT_FAILED').slice(0, 300);
+          const generationMismatch = settlementErrorCode === 'MATCH_PARTICIPANT_GENERATION_CHANGED';
           tx.update(matchDoc.ref, {
             isProcessing: false,
             processingStartedAt: FieldValue.delete(),
             processingToken: FieldValue.delete(),
-            lastSettlementError: String(err?.message || 'MATCH_SETTLEMENT_FAILED').slice(0, 300),
+            lastSettlementError: settlementErrorCode,
+            ...(generationMismatch ? {
+              settlementBlocked: true,
+              settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
+              settlementBlockedAt: FieldValue.serverTimestamp(),
+            } : {}),
           });
         });
       } catch (unlockError) {

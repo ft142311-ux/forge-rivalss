@@ -99,3 +99,35 @@ test('daily league settlement fences recycled club generations before simulation
   assert.match(autonomous, /isMatchParticipantGenerationCurrent\(m, homeId, homePlayerData\.createdAt, true\)/);
   assert.match(autonomous, /isMatchParticipantGenerationCurrent\(m, awayId, awayPlayerData\.createdAt, true\)/);
 });
+
+
+test('targeted Season 1 recovery validates both generations before simulation and again inside the commit transaction', () => {
+  const recoveryStart = source.indexOf('export async function recoverStuckSeason1MatchAction');
+  const resolverStart = source.indexOf('export async function resolveDailyMatches()', recoveryStart);
+  const recovery = source.slice(recoveryStart, resolverStart);
+  const claimGenerationGuard = recovery.indexOf('isMatchParticipantGenerationCurrent(m, homeId, homeData.createdAt, true)');
+  const simulation = recovery.indexOf('runMatchEngine({ mode: \'league\'');
+  const commit = recovery.indexOf('const commit = await db.runTransaction');
+  const commitGenerationGuard = recovery.indexOf('isMatchParticipantGenerationCurrent(latest, homeId, latestHomeData.createdAt, true)');
+  assert.ok(claimGenerationGuard >= 0 && claimGenerationGuard < simulation);
+  assert.ok(commit > simulation && commitGenerationGuard > commit);
+  assert.match(recovery, /isMatchParticipantGenerationCurrent\(m, awayId, awayData\.createdAt, true\)/);
+  assert.match(recovery, /isMatchParticipantGenerationCurrent\(latest, homeId, latestHomeData\.createdAt, true\)/);
+  assert.match(recovery, /isMatchParticipantGenerationCurrent\(latest, awayId, latestAwayData\.createdAt, true\)/);
+  assert.match(recovery, /tx\.get\(configRef\)/);
+  assert.match(recovery, /tx\.get\(rolloverLockRef\)/);
+});
+
+test('daily settlement quarantines generation mismatches and retries only after both original generations validate', () => {
+  const start = source.indexOf('export async function resolveDailyMatches()');
+  const end = source.indexOf('export async function ', start + 1);
+  const resolver = source.slice(start, end === -1 ? undefined : end);
+  assert.match(resolver, /m\.settlementBlocked === true && m\.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED'/);
+  assert.match(resolver, /current\.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED'/);
+  assert.match(resolver, /isMatchParticipantGenerationCurrent\(current, blockedHomeId, blockedHomeData\.createdAt, true\)/);
+  assert.match(resolver, /isMatchParticipantGenerationCurrent\(current, blockedAwayId, blockedAwayData\.createdAt, true\)/);
+  assert.match(resolver, /settlementBlockedReason: FieldValue\.delete\(\)/);
+  assert.match(resolver, /settlementBlockedAt: FieldValue\.delete\(\)/);
+  assert.match(resolver, /generationMismatch \? \{/);
+  assert.match(resolver, /settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED'/);
+});
