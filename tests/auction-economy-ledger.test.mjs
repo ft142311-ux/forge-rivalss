@@ -88,3 +88,13 @@ test('new special-market bids validate existing escrow before charging or replac
   assert.match(block, /resolveAuctionBidderId\(lot\)/);
   assert.match(block, /resolveAuctionPrice\(lot\.currentBid, lot\.startingPrice, 0\)/);
 });
+
+
+test('auction bid, refund and settlement receipts retain the exact club generation', () => {
+  assert.match(bidCore, /tx\.set\(bidderLedgerRef, \{[\s\S]*?clubCreatedAtMs: bidderClubCreatedAtMs/);
+  assert.match(bidCore, /tx\.set\(refundLedgerRef, \{[\s\S]*?clubCreatedAtMs: previousBidderClubCreatedAtMs/);
+  assert.match(expirySweep, /SPECIAL_AUCTION_SETTLEMENT_DEBIT[\s\S]*?clubCreatedAtMs: buyerClubCreatedAtMs/);
+  assert.match(expirySweep, /SPECIAL_AUCTION_SETTLEMENT_CREDIT[\s\S]*?clubCreatedAtMs: sellerClubCreatedAtMs/);
+  assert.match(expirySweep, /SPECIAL_AUCTION_SETTLEMENT_REFUND[\s\S]*?clubCreatedAtMs: buyerClubCreatedAtMs/);
+  assert.match(expirySweep, /buyerClubCreatedAtMs,[\s\S]*sellerClubCreatedAtMs: isSystemSeller \? null : sellerClubCreatedAtMs/);
+});

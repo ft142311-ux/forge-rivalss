@@ -387,7 +387,11 @@ test('Firestore Emulator completes a PRO bid, outbid, incremental raise and expi
   assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND').reduce((sum, row) => sum + row.amount, 0), 300);
   assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_SETTLEMENT_CREDIT').reduce((sum, row) => sum + row.amount, 0), 570);
   assert.equal(rows.some(row => row.type === 'SPECIAL_AUCTION_SETTLEMENT_DEBIT'), false);
-  assert.equal((await db.collection('transfer_history').get()).size, 1);
+  const expectedGeneration = Date.parse('2026-01-01T00:00:00.000Z');
+  assert.ok(rows.every(row => row.clubCreatedAtMs === expectedGeneration), 'every escrow, refund and seller-credit receipt is bound to its account generation');
+  const transfer = (await db.collection('transfer_history').get()).docs[0];
+  assert.equal(transfer.get('buyerClubCreatedAtMs'), expectedGeneration);
+  assert.equal(transfer.get('sellerClubCreatedAtMs'), expectedGeneration);
 });
 
 
@@ -438,6 +442,8 @@ test('Firestore Emulator settles a system PRO drop without requiring or creditin
   const transfer = (await db.collection('transfer_history').get()).docs[0];
   assert.equal(transfer.get('sellerType'), 'system');
   assert.equal(transfer.get('commission'), 0);
+  assert.equal(transfer.get('buyerClubCreatedAtMs'), Date.parse('2026-01-01T00:00:00.000Z'));
+  assert.equal(transfer.get('sellerClubCreatedAtMs'), null);
 });
 
 
@@ -783,7 +789,11 @@ test('Firestore Emulator standard transfer-market bids reserve, refund and settl
   assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 800);
   assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND').reduce((sum, row) => sum + row.amount, 0), 300);
   assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_SETTLEMENT_CREDIT').reduce((sum, row) => sum + row.amount, 0), 475);
-  assert.equal((await db.collection('transfer_history').get()).size, 1);
+  const expectedGeneration = Date.parse('2026-01-01T00:00:00.000Z');
+  assert.ok(rows.every(row => row.clubCreatedAtMs === expectedGeneration), 'standard-market receipts retain bidder and seller generations');
+  const transfer = (await db.collection('transfer_history').get()).docs[0];
+  assert.equal(transfer.get('buyerClubCreatedAtMs'), expectedGeneration);
+  assert.equal(transfer.get('sellerClubCreatedAtMs'), expectedGeneration);
 });
 
 
@@ -2460,6 +2470,56 @@ test('Firestore Emulator snapshots the new bidder club generation when placing a
   assert.equal(lot.get('highestBidderId'), bidderRef.id);
   assert.equal(lot.get('highestBidderClubCreatedAtMs'), Date.parse(bidderGeneration));
   assert.equal((await bidderRef.get()).get('credits'), 700);
+});
+
+
+test('Firestore Emulator binds an outbid refund to the previous bidder generation and the new escrow to the new generation', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const previousGeneration = '2026-01-02T00:00:00.000Z';
+  const nextGeneration = '2026-01-03T00:00:00.000Z';
+  const sellerRef = db.collection('players_v14').doc('generation-ledger-seller');
+  const previousRef = db.collection('players_v14').doc('generation-ledger-previous');
+  const nextRef = db.collection('players_v14').doc('generation-ledger-next');
+  const lotRef = db.collection('market_v7').doc('generation-ledger-lot');
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [{ id: 'generation-ledger-player', transferMarketId: lotRef.id, onTransferUntil: expiresAt }],
+  });
+  await previousRef.set({ createdAt: previousGeneration, credits: 1000, ownedPlayers: [] });
+  await nextRef.set({ createdAt: nextGeneration, credits: 1000, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    highestBidderId: previousRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(previousGeneration),
+    escrowedAmount: 300,
+    escrowCurrency: 'credits',
+    currency: 'credits',
+    bidders: [previousRef.id],
+    expiresAt,
+    heroData: { id: 'generation-ledger-player', name: 'Generation Ledger Player' },
+  });
+
+  await placeStandardMarketBidWithDb(db, nextRef.id, lotRef.id, 400);
+  const ledger = await db.collection('economy_transactions').where('referenceId', '==', lotRef.id).get();
+  const rows = ledger.docs.map(doc => doc.data());
+  const escrow = rows.find(row => row.type === 'SPECIAL_AUCTION_BID_ESCROW');
+  const refund = rows.find(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND');
+  assert.equal(escrow.userId, nextRef.id);
+  assert.equal(escrow.clubCreatedAtMs, Date.parse(nextGeneration));
+  assert.equal(refund.userId, previousRef.id);
+  assert.equal(refund.clubCreatedAtMs, Date.parse(previousGeneration));
+  assert.equal((await previousRef.get()).get('credits'), 1000);
+  assert.equal((await nextRef.get()).get('credits'), 600);
+  assert.equal((await lotRef.get()).get('highestBidderClubCreatedAtMs'), Date.parse(nextGeneration));
 });
 
 test('Firestore Emulator refunds the original bidder and clears only an exact stale seller-generation lock', {

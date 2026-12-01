@@ -167,6 +167,7 @@ export async function placeSpecialMarketBidWithDb(
 
     let previousBidderRef: DocumentReference | null = null;
     let previousBidder: any = null;
+    let previousBidderClubCreatedAtMs: number | null = null;
     if (previousBidderId && previousBidderId !== bidderId && previousEscrow > 0) {
       previousBidderRef = db.collection('players_v14').doc(previousBidderId);
       const previousBidderSnap = await tx.get(previousBidderRef);
@@ -178,6 +179,8 @@ export async function placeSpecialMarketBidWithDb(
       if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
         throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
       }
+      previousBidderClubCreatedAtMs = resolveClubGeneration(previousBidder.createdAt);
+      if (previousBidderClubCreatedAtMs === null) throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
     }
 
     const bidderName = String(bidder.displayName || bidder.clubName || 'Manager').slice(0, 80);
@@ -206,6 +209,7 @@ export async function placeSpecialMarketBidWithDb(
     });
     tx.set(bidderLedgerRef, {
       userId: bidderId,
+      clubCreatedAtMs: bidderClubCreatedAtMs,
       amount: -chargeAmount,
       currency,
       type: 'SPECIAL_AUCTION_BID_ESCROW',
@@ -227,6 +231,7 @@ export async function placeSpecialMarketBidWithDb(
       });
       tx.set(refundLedgerRef, {
         userId: previousBidderId,
+        clubCreatedAtMs: previousBidderClubCreatedAtMs,
         amount: refundAmount,
         currency,
         type: 'SPECIAL_AUCTION_OUTBID_REFUND',
@@ -370,6 +375,7 @@ export async function placeStandardMarketBidWithDb(
 
     let previousBidderRef: DocumentReference | null = null;
     let previousBidder: any = null;
+    let previousBidderClubCreatedAtMs: number | null = null;
     if (previousBidderId && previousBidderId !== bidderId && previousEscrow > 0) {
       previousBidderRef = db.collection('players_v14').doc(previousBidderId);
       const previousBidderSnap = await tx.get(previousBidderRef);
@@ -381,6 +387,8 @@ export async function placeStandardMarketBidWithDb(
       if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
         throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
       }
+      previousBidderClubCreatedAtMs = resolveClubGeneration(previousBidder.createdAt);
+      if (previousBidderClubCreatedAtMs === null) throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
     }
 
     const displayName = String(bidderData.displayName || bidderData.name || 'Manager').slice(0, 80);
@@ -411,6 +419,7 @@ export async function placeStandardMarketBidWithDb(
     });
     tx.set(bidderLedgerRef, {
       userId: bidderId,
+      clubCreatedAtMs: bidderClubCreatedAtMs,
       amount: -chargeAmount,
       currency,
       type: 'SPECIAL_AUCTION_BID_ESCROW',
@@ -431,6 +440,7 @@ export async function placeStandardMarketBidWithDb(
       });
       tx.set(refundLedgerRef, {
         userId: previousBidderId,
+        clubCreatedAtMs: previousBidderClubCreatedAtMs,
         amount: previousEscrow,
         currency,
         type: 'SPECIAL_AUCTION_OUTBID_REFUND',

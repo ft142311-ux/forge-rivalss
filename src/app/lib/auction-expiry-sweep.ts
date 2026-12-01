@@ -158,6 +158,8 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const buyerGenerationMatches = isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', buyer);
         const sellerGenerationVerified = hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs') && sellerGenerationMatches;
         const buyerGenerationVerified = hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs') && buyerGenerationMatches;
+        const sellerClubCreatedAtMs = sellerGenerationVerified ? resolveClubGeneration(seller.createdAt) : null;
+        const buyerClubCreatedAtMs = buyerGenerationVerified ? resolveClubGeneration(buyer.createdAt) : null;
         const playerArrayKey = lot.isYouth === true ? 'youthAcademyPlayers' : 'ownedPlayers';
         const rawSellerPlayers = seller[playerArrayKey];
         const rawBuyerPlayers = buyer[playerArrayKey];
@@ -331,6 +333,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           if (!hasValidEscrow) {
             tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`), {
               userId: bidderId,
+              clubCreatedAtMs: buyerClubCreatedAtMs,
               amount: -price,
               currency,
               type: 'SPECIAL_AUCTION_SETTLEMENT_DEBIT',
@@ -352,6 +355,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
             });
             tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`), {
               userId: sellerId,
+              clubCreatedAtMs: sellerClubCreatedAtMs,
               amount: sellerIncome,
               currency,
               type: 'SPECIAL_AUCTION_SETTLEMENT_CREDIT',
@@ -365,6 +369,8 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           tx.set(transferRef, {
             playerId, playerName: player.name || lot.heroData?.name || 'Player',
             buyerId: bidderId, sellerId, price, currency, commission, sellerIncome,
+            buyerClubCreatedAtMs,
+            sellerClubCreatedAtMs: isSystemSeller ? null : sellerClubCreatedAtMs,
             marketId: candidate.id, createdAt: FieldValue.serverTimestamp(), settlement: 'expired-auction',
             sellerType: isSystemSeller ? 'system' : 'manager',
           });
@@ -395,6 +401,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           tx.update(buyerRef, buyerPatch);
           tx.set(refundRef, {
             userId: bidderId,
+            clubCreatedAtMs: buyerClubCreatedAtMs,
             amount: escrowedAmount,
             currency,
             type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND',
