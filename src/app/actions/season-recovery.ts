@@ -5,7 +5,17 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { acquireSeasonRolloverLock, assertSeasonRolloverLock, commitSeasonRolloverWrites, releaseSeasonRolloverLock } from './season-rollover-lock';
 import { isCompletedSeasonArchive, isRecoveredSeasonArchive, isSeasonArchiveReadyToComplete, validateSeasonArchiveSnapshot } from './season-archive';
 import { validateRolloverPlan } from './season-rollover-plan';
-import { buildSeasonRecoveryDocuments, buildSeasonTwoRecoveryDocuments, isValidSeasonTwoRecoveryResult, runWithConcurrency, type SeasonRecoveryDocument, type SeasonTwoRecoveryDocument } from './season-recovery-core';
+import {
+  buildRecoveryStartingParticipants,
+  buildSeasonRecoveryDocuments,
+  buildSeasonTwoRecoveryDocuments,
+  isValidSeasonTwoRecoveryResult,
+  reconcileSeasonRecoverySlotSnapshot,
+  runWithConcurrency,
+  validateRecoveryParticipantProfileGenerations,
+  type SeasonRecoveryDocument,
+  type SeasonTwoRecoveryDocument,
+} from './season-recovery-core';
 import { evaluateCanonicalDocuments } from './season-canonical';
 import { resolveUniversalMatchDocument } from './universal-match-resolver';
 import { rebuildLeagueTablesFromFinishedMatches } from './autonomous-cycle';
@@ -24,12 +34,6 @@ const S2_START_ISO = '2026-10-08T15:00:00.000Z';
 const S3_START_ISO = '2026-10-23T15:00:00.000Z';
 const S4_START_ISO = '2026-11-07T15:00:00.000Z';
 const RECOVERY_MATCH_BATCH_SIZE = 30;
-
-const GROUPS = Array.from({ length: 15 }, (_, index) => {
-  const level = index === 0 ? 1 : index < 3 ? 2 : index < 7 ? 3 : 4;
-  const group = index === 0 ? 1 : index < 3 ? index : index < 7 ? index - 2 : index - 6;
-  return `D${level}-G${group}`;
-});
 
 function confirmedScore(match: any) {
   const home = Number(match?.seriesScore?.home ?? match?.scoreA);
@@ -110,7 +114,12 @@ export async function recoverIncompleteSeasonTwo() {
     ids.add(doc.id);
     archivedMatches.push({ matchId: doc.id, sourceSeason: 2, version: Number(match.version || 140), level, group, tour: Number(match.tour || match.day || 0), homeRank, awayRank, homeId: String(match.homeId), homeName: String(match.homeName || match.homeId), awayId: String(match.awayId), awayName: String(match.awayName || match.awayId), score, status: 'finished', isFinished: true, resolvedAt: match.resolvedAt || null });
   }
-  const startingParticipants = Object.fromEntries(GROUPS.map(group => [group, s2Plan.groups[group].map((row: any) => ({ id: String(row.id), name: String(row.name || row.id), rank: Number(row.rank), isBot: row.isBot === true }))]));
+  const startingParticipantsResult = buildRecoveryStartingParticipants(s2Plan.groups);
+  if (!startingParticipantsResult.ready) {
+    return { success: false, reason: startingParticipantsResult.reason, group: startingParticipantsResult.group || null,
+      participantId: startingParticipantsResult.participantId || null, writesStarted: false };
+  }
+  const startingParticipants = startingParticipantsResult.groups;
   const lock = await acquireSeasonRolloverLock(db, 1, 2);
   if (!lock.acquired) return { success: false, reason: 'SEASON_ROLLOVER_LOCKED', writesStarted: false };
   try {
@@ -281,6 +290,10 @@ export async function completeRecoveredSeasonTwo() {
     }
 
     const profileById = new Map(profileSnaps.map((snap: any) => [snap.id, snap.data() || {}]));
+    const profileGeneration = validateRecoveryParticipantProfileGenerations(plan.groups, profileById);
+    if (!profileGeneration.ready) {
+      return { success: false, reason: profileGeneration.reason, participantId: profileGeneration.participantId, writesStarted: false };
+    }
     for (const expected of built.matches) {
       const existing: any = matchById.get(expected.id);
       if (existing && isValidSeasonTwoRecoveryResult(existing.data() || {})) continue;
@@ -311,15 +324,15 @@ export async function completeRecoveredSeasonTwo() {
         return { success: false, reason: 'SEASON_2_EXISTING_TABLE_CONFLICT', tableId: expected.id, writesStarted: false };
       }
     }
+    const slotRepairWrites: Array<{ ref: any; data: any; options?: any }> = [];
     for (const expected of built.slots) {
       const existing: any = existingSlotById.get(expected.id);
       if (!existing) continue;
-      const data = existing.data() || {};
-      if (Number(data.season) !== 2 || Number(data.division ?? data.level) !== Number(expected.data.division) ||
-          Number(data.group) !== Number(expected.data.group) || Number(data.rank) !== Number(expected.data.rank) ||
-          String(data.occupantId || '') !== String(expected.data.occupantId || '')) {
-        return { success: false, reason: 'SEASON_2_EXISTING_SLOT_CONFLICT', slotId: expected.id, writesStarted: false };
+      const decision = reconcileSeasonRecoverySlotSnapshot(existing.data() || {}, expected.data);
+      if (!decision.ready) {
+        return { success: false, reason: 'SEASON_2_EXISTING_SLOT_CONFLICT', slotId: expected.id, detail: decision.reason, writesStarted: false };
       }
+      if (decision.repair) slotRepairWrites.push({ ref: existing.ref, data: decision.repair, options: { merge: true } });
     }
 
     const archiveChildrenSnap = await archiveRef.collection('matches').get();
@@ -328,7 +341,7 @@ export async function completeRecoveredSeasonTwo() {
       return { success: false, reason: 'SEASON_2_ARCHIVE_CONTAINS_UNEXPECTED_MATCH', writesStarted: false };
     }
 
-    const pendingWrites: Array<{ ref: any; data: any; options?: any }> = [];
+    const pendingWrites: Array<{ ref: any; data: any; options?: any }> = [...slotRepairWrites];
     const addMissing = (collection: string, expectedDocs: SeasonTwoRecoveryDocument[], present: Map<string, any>) => {
       for (const item of expectedDocs) if (!present.has(item.id)) pendingWrites.push({ ref: db.collection(collection).doc(item.id), data: item.data });
     };
@@ -529,6 +542,11 @@ async function reconstructAndCloseActiveSeasonThree() {
       existingLeagueMatches.some((doc: any) => !expectedMatches.has(doc.id))) {
     return { success: false, reason: 'S3_PARTIAL_STATE_REQUIRES_REVIEW', writesStarted: false };
   }
+  for (const doc of slotsSnap.docs) {
+    const expected: any = expectedSlots.get(doc.id);
+    const decision = reconcileSeasonRecoverySlotSnapshot(doc.data() || {}, expected.data);
+    if (!decision.ready) return { success: false, reason: 'S3_EXISTING_SLOT_CONFLICT', slotId: doc.id, detail: decision.reason, writesStarted: false };
+  }
   for (const doc of existingLeagueMatches) {
     const data = doc.data() || {};
     const expected: any = expectedMatches.get(doc.id);
@@ -546,6 +564,10 @@ async function reconstructAndCloseActiveSeasonThree() {
   const missingProfiles = profiles.filter((snap: any) => !snap.exists).map((snap: any) => snap.id);
   if (missingProfiles.length) return { success: false, reason: 'S3_PARTICIPANT_PROFILE_MISSING', ids: missingProfiles.slice(0, 20), writesStarted: false };
   const profileById = new Map(profiles.map((snap: any) => [snap.id, snap.data() || {}]));
+  const profileGeneration = validateRecoveryParticipantProfileGenerations(s3Plan.groups, profileById);
+  if (!profileGeneration.ready) {
+    return { success: false, reason: profileGeneration.reason, participantId: profileGeneration.participantId, writesStarted: false };
+  }
   const existingMatchById = new Map(existingLeagueMatches.map((doc: any) => [doc.id, doc]));
   const simulationPreflight = built.matches.filter((item: any) => {
     const existing: any = existingMatchById.get(item.id);
@@ -589,11 +611,21 @@ async function reconstructAndCloseActiveSeasonThree() {
       return { success: false, reason: 'S3_RECONSTRUCTION_STATE_CHANGED', writesStarted: false };
     }
     const freshTableIds = new Set(freshTables.docs.map((doc: any) => doc.id));
-    const freshSlotIds = new Set(freshSlots.docs.map((doc: any) => doc.id));
+    const freshSlotById = new Map(freshSlots.docs.map((doc: any) => [doc.id, doc]));
+    const freshSlotIds = new Set(freshSlotById.keys());
     const freshMatchIds = new Set(latestMatches.map((doc: any) => doc.id));
+    const freshSlotRepairWrites: Array<{ ref: any; data: any; options?: any }> = [];
+    for (const expected of built.slots) {
+      const existing: any = freshSlotById.get(expected.id);
+      if (!existing) continue;
+      const decision = reconcileSeasonRecoverySlotSnapshot(existing.data() || {}, expected.data);
+      if (!decision.ready) return { success: false, reason: 'S3_FRESH_SLOT_CONFLICT', slotId: expected.id, detail: decision.reason, writesStarted: false };
+      if (decision.repair) freshSlotRepairWrites.push({ ref: existing.ref, data: decision.repair, options: { merge: true } });
+    }
     const worldWrites = [
       ...built.tables.filter(item => !freshTableIds.has(item.id)).map(item => ({ ref: db.collection('league_tables_v2').doc(item.id), data: item.data })),
       ...built.slots.filter(item => !freshSlotIds.has(item.id)).map(item => ({ ref: db.collection('league_slots_v1').doc(item.id), data: item.data })),
+      ...freshSlotRepairWrites,
       ...built.matches.filter(item => !freshMatchIds.has(item.id)).map(item => ({ ref: db.collection('matches_v2').doc(item.id), data: item.data })),
     ];
     for (let offset = 0; offset < worldWrites.length; offset += 400) {
@@ -754,12 +786,10 @@ export async function reconstructMissingSeasonTwoAndPrepareSeasonThree() {
     }
   }
   for (const doc of s2Slots.docs) {
-    const data = doc.data() || {};
     const expected: any = expectedSlotById.get(doc.id);
-    if (Number(data.season) !== 2 || Number(data.division ?? data.level) !== Number(expected.data.division) ||
-        Number(data.group) !== Number(expected.data.group) || Number(data.rank) !== Number(expected.data.rank) ||
-        String(data.occupantId || '') !== String(expected.data.occupantId || '')) {
-      return { success: false, reason: 'S2_EXISTING_SLOT_CONFLICT', slotId: doc.id, writesStarted: false };
+    const decision = reconcileSeasonRecoverySlotSnapshot(doc.data() || {}, expected.data);
+    if (!decision.ready) {
+      return { success: false, reason: 'S2_EXISTING_SLOT_CONFLICT', slotId: doc.id, detail: decision.reason, writesStarted: false };
     }
   }
   for (const doc of existingLeagueMatches) {
@@ -780,6 +810,12 @@ export async function reconstructMissingSeasonTwoAndPrepareSeasonThree() {
   const missingProfiles = validS1State ? profiles.filter((snap: any) => !snap.exists).map((snap: any) => snap.id) : [];
   if (missingProfiles.length) return { success: false, reason: 'S2_PARTICIPANT_PROFILE_MISSING', ids: missingProfiles, writesStarted: false };
   const profileById = new Map(profiles.map((snap: any) => [snap.id, snap.data() || {}]));
+  if (validS1State) {
+    const profileGeneration = validateRecoveryParticipantProfileGenerations(s2Plan.groups, profileById);
+    if (!profileGeneration.ready) {
+      return { success: false, reason: profileGeneration.reason, participantId: profileGeneration.participantId, writesStarted: false };
+    }
+  }
 
   const simulationPreflight = validS1State
     ? built.matches.filter((item: any) => {
@@ -847,14 +883,14 @@ export async function reconstructMissingSeasonTwoAndPrepareSeasonThree() {
         return { success: false, reason: 'S2_FRESH_TABLE_CONFLICT', tableId: doc.id, writesStarted: false };
       }
     }
+    const freshSlotRepairWrites: Array<{ ref: any; data: any; options?: any }> = [];
     for (const doc of freshS2Slots.docs) {
-      const data = doc.data() || {};
       const expected: any = expectedSlotById.get(doc.id);
-      if (Number(data.season) !== 2 || Number(data.division ?? data.level) !== Number(expected.data.division) ||
-          Number(data.group) !== Number(expected.data.group) || Number(data.rank) !== Number(expected.data.rank) ||
-          String(data.occupantId || '') !== String(expected.data.occupantId || '')) {
-        return { success: false, reason: 'S2_FRESH_SLOT_CONFLICT', slotId: doc.id, writesStarted: false };
+      const decision = reconcileSeasonRecoverySlotSnapshot(doc.data() || {}, expected.data);
+      if (!decision.ready) {
+        return { success: false, reason: 'S2_FRESH_SLOT_CONFLICT', slotId: doc.id, detail: decision.reason, writesStarted: false };
       }
+      if (decision.repair) freshSlotRepairWrites.push({ ref: doc.ref, data: decision.repair, options: { merge: true } });
     }
     for (const doc of freshLeagueMatches) {
       const data = doc.data() || {};
@@ -870,6 +906,7 @@ export async function reconstructMissingSeasonTwoAndPrepareSeasonThree() {
     const worldWrites = [
       ...built.tables.filter((item: any) => !freshTableIds.has(item.id)).map((item: any) => ({ ref: db.collection('league_tables_v2').doc(item.id), data: item.data })),
       ...built.slots.filter((item: any) => !freshSlotIds.has(item.id)).map((item: any) => ({ ref: db.collection('league_slots_v1').doc(item.id), data: item.data })),
+      ...freshSlotRepairWrites,
       ...built.matches.filter((item: any) => !freshMatchIds.has(item.id)).map((item: any) => ({ ref: db.collection('matches_v2').doc(item.id), data: item.data })),
     ];
     for (let offset = 0; offset < worldWrites.length; offset += 400) {
