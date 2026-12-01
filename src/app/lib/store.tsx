@@ -15,6 +15,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, isMatchReportCollectionName, MATCH_COLLECTIONS, upsertMatchReportHistoryEntry } from './match-storage';
+import { notifyMatchReportViewed } from './match-report-events';
 import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
@@ -618,6 +619,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         }
         return nextState;
       });
+      notifyMatchReportViewed();
       return true;
     } catch (error) {
       console.warn('[MATCH REPORT] Could not persist viewed state:', error);

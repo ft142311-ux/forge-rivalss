@@ -7,6 +7,7 @@ const matchPage = readFileSync(new URL('../src/app/match/page.tsx', import.meta.
 const reportsPage = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
 const matchReportAction = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
 const topBar = readFileSync(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
+const reportEvents = readFileSync(new URL('../src/app/lib/match-report-events.ts', import.meta.url), 'utf8');
 
 test('view acknowledgement waits for server acceptance before local unread suppression', () => {
   const start = store.indexOf('const markMatchIdAsSeen = useCallback(async');
@@ -205,4 +206,33 @@ test('unavailable browser storage never prevents in-memory state updates', () =>
   assert.match(store, /\[STORE\] Local persistence unavailable; keeping in-memory state/);
   assert.match(store, /let saved: string \| null = null/);
   assert.match(store, /\[STORE\] Could not read local cache; continuing with server hydration/);
+});
+
+
+test('successful report acknowledgement immediately notifies the navigation badge', () => {
+  assert.match(reportEvents, /export const MATCH_REPORT_VIEWED_EVENT = 'forge-rivals:match-report-viewed'/);
+  const start = store.indexOf('const markMatchIdAsSeen = useCallback(async');
+  const end = store.indexOf('const sendGift = useCallback', start);
+  const action = store.slice(start, end);
+  assert.ok(action.indexOf('result.persisted !== true') >= 0);
+  assert.ok(action.indexOf('notifyMatchReportViewed()') > action.indexOf('setState(prev =>'));
+  assert.match(topBar, /window.addEventListener\(MATCH_REPORT_VIEWED_EVENT, handleReportViewed\)/);
+  assert.match(topBar, /window.removeEventListener\(MATCH_REPORT_VIEWED_EVENT, handleReportViewed\)/);
+});
+
+test('unread badge coalesces an acknowledgement that arrives during an in-flight count request', () => {
+  assert.match(topBar, /let refreshQueued = false/);
+  assert.match(topBar, /if \(inFlight\) \{\s*\/\/ An acknowledgement[\s\S]*?refreshQueued = true;\s*return;/);
+  assert.match(topBar, /if \(refreshQueued && !cancelled && document\.visibilityState === 'visible'\)/);
+  assert.match(topBar, /handleReportViewed = \(\) =>/);
+});
+
+test('temporary unread-count failures preserve the last confirmed badge value', () => {
+  const refreshStart = topBar.indexOf('const refresh = async');
+  const catchStart = topBar.indexOf('} catch (error) {', refreshStart);
+  const finallyStart = topBar.indexOf('} finally {', catchStart);
+  const catchBlock = topBar.slice(catchStart, finallyStart);
+  assert.ok(catchStart >= 0 && finallyStart > catchStart);
+  assert.doesNotMatch(catchBlock, /setUnreadReportsCount\(0\)/);
+  assert.match(topBar, /result\?\.error === 'PLAYER_NOT_FOUND' \|\| result\?\.error === 'INVALID_MANAGER_LEAGUE_PROFILE'/);
 });

@@ -5,6 +5,7 @@ import { useUser } from '@/firebase';
 import { useEffect, useState } from 'react';
 import { getMyUnreadMatchReportsCountAction } from '@/app/actions/match-report';
 import { getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
+import { MATCH_REPORT_VIEWED_EVENT } from '@/app/lib/match-report-events';
 import { Bell, Coins, Gem, Mail, Settings, Shield, Plus } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { formatCurrency } from '@/lib/utils';
@@ -28,8 +29,17 @@ export function TopBar() {
     }
     let cancelled = false;
     let inFlight = false;
+    let refreshQueued = false;
     const refresh = async () => {
-      if (cancelled || inFlight) return;
+      if (cancelled) return;
+      if (inFlight) {
+        // An acknowledgement can land while an older count request is in
+        // flight. Queue one follow-up so that stale responses cannot leave
+        // the badge visible until the next five-minute poll.
+        refreshQueued = true;
+        return;
+      }
+      refreshQueued = false;
       inFlight = true;
       try {
         let viewedIds: string[] = [];
@@ -39,20 +49,38 @@ export function TopBar() {
         } catch { /* Ignore malformed local view history. */ }
         const unreadCutoff = getReportUnreadCutoff(user.uid);
         const result = await getMyUnreadMatchReportsCountAction(await user.getIdToken(), viewedIds, unreadCutoff);
-        if (!cancelled) setUnreadReportsCount(result?.success ? Math.max(0, Number(result.count || 0)) : 0);
+        if (cancelled) return;
+        if (result?.success) {
+          setUnreadReportsCount(Math.max(0, Number(result.count || 0)));
+        } else if (result?.error === 'PLAYER_NOT_FOUND' || result?.error === 'INVALID_MANAGER_LEAGUE_PROFILE') {
+          setUnreadReportsCount(0);
+        } else {
+          // Preserve the last confirmed count on transient/unknown server errors.
+          console.warn('[REPORT BADGE] unread report count was not refreshed:', result?.error || 'UNKNOWN_REPORT_COUNT_ERROR');
+        }
       } catch (error) {
+        // A temporary network/auth transport failure must not make unread
+        // reports disappear from the navigation badge.
         console.error('[REPORT BADGE] unread report count failed', error);
-        if (!cancelled) setUnreadReportsCount(0);
       } finally {
         inFlight = false;
+        if (refreshQueued && !cancelled && document.visibilityState === 'visible') {
+          refreshQueued = false;
+          void refresh();
+        }
       }
     };
     const handleFocus = () => { void refresh(); };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
+    const handleReportViewed = () => {
+      if (document.visibilityState === 'visible') void refresh();
+      else refreshQueued = true;
+    };
     void refresh();
     window.addEventListener('focus', handleFocus);
+    window.addEventListener(MATCH_REPORT_VIEWED_EVENT, handleReportViewed);
     document.addEventListener('visibilitychange', handleVisibility);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
@@ -61,6 +89,7 @@ export function TopBar() {
       cancelled = true;
       window.clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener(MATCH_REPORT_VIEWED_EVENT, handleReportViewed);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user, rank]);
