@@ -8,7 +8,7 @@ import { applyTraining, readFoundationDailyTrainingBonus } from '@/game/foundati
 import { salaryPeriodKey } from '@/game/foundation/economy';
 import { calculateTeamSynergy } from '@/game/foundation/synergy';
 import { associationExperienceGain, validateSingleAssociation, qualifiesForAssociationCup } from '@/game/foundation/associations';
-import { getTournamentRuleSet, canEnterTournament, buildOlympicPairs } from '@/game/foundation/tournaments';
+import { getTournamentRuleSet, canRegisterTournament, canStartTournament, normalizeTournamentParticipantIds, buildOlympicPairs } from '@/game/foundation/tournaments';
 import { FOUNDATION_COLLECTIONS } from '@/game/foundation/config';
 import { deterministicDailyEvent } from '@/game/foundation/events';
 import { isFoundationSkill } from '@/game/foundation/skills';
@@ -126,6 +126,9 @@ export async function createFoundationTournamentAction(idToken: string, ruleId: 
   try {
     const { uid } = await requireServerActor(idToken);
     const rule = getTournamentRuleSet(ruleId);
+    if (name !== undefined && typeof name !== 'string') throw new Error('INVALID_TOURNAMENT_NAME');
+    const tournamentName = typeof name === 'string' ? name.trim() : '';
+    if (tournamentName.length > 80) throw new Error('INVALID_TOURNAMENT_NAME');
     const db = getAdminDb();
     const managerRef = getFoundationManagerRef(db, uid);
     const ref = db.collection(FOUNDATION_COLLECTIONS.tournaments).doc();
@@ -144,7 +147,7 @@ export async function createFoundationTournamentAction(idToken: string, ruleId: 
         if (rule.id === 'association-cup' && !qualifiesForAssociationCup(Array.isArray(assocData.memberIds) ? assocData.memberIds.length : 0)) throw new Error('ASSOCIATION_CUP_MIN_25');
         if (rule.id === 'open-olympic' && assocData.ownerId && assocData.ownerId !== uid) throw new Error('ASSOCIATION_LEADER_ONLY');
       }
-      t.create(ref, { id: ref.id, name: name || rule.name, ruleId: rule.id, rule, status: 'registration', participants: [uid], associationId, createdBy: uid, createdAt: FieldValue.serverTimestamp() });
+      t.create(ref, { id: ref.id, name: tournamentName || rule.name, ruleId: rule.id, rule, status: 'registration', participants: [uid], associationId, createdBy: uid, createdAt: FieldValue.serverTimestamp() });
     });
     return { success: true, tournamentId: ref.id };
   } catch (e) { return { success: false, error: errorOf(e) }; }
@@ -165,9 +168,14 @@ export async function registerFoundationTournamentAction(idToken: string, tourna
       if (data.status !== 'registration') throw new Error('TOURNAMENT_NOT_OPEN');
       const managerData = manager.data() || {};
       if (data.associationId && managerData.associationId !== data.associationId) throw new Error('ASSOCIATION_MISMATCH');
-      const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
+      const participants = normalizeTournamentParticipantIds(data.participants);
       if (participants.includes(uid)) return;
-      if (!canEnterTournament(data.rule || getTournamentRuleSet(data.ruleId), participants.length + 1)) throw new Error('TOURNAMENT_FULL');
+      const rule = getTournamentRuleSet(data.ruleId);
+      if (data.rule !== undefined && data.rule !== null &&
+          (!data.rule || typeof data.rule !== 'object' || Array.isArray(data.rule) || data.rule.id !== rule.id)) {
+        throw new Error('TOURNAMENT_RULE_SNAPSHOT_INVALID');
+      }
+      if (!canRegisterTournament(rule, participants.length + 1)) throw new Error('TOURNAMENT_FULL');
       t.update(ref, { participants: [...participants, uid], updatedAt: FieldValue.serverTimestamp() });
     });
     return { success: true };
@@ -200,8 +208,8 @@ export async function recordFoundationTournamentResultAction(idToken: string, to
       if (!match.exists) throw new Error('TOURNAMENT_MATCH_NOT_FOUND');
       const data = tournament.data() || {};
       if (data.status !== 'active') throw new Error('TOURNAMENT_NOT_ACTIVE');
-      if (!Array.isArray(data.participants) ||
-          !data.participants.includes(winnerId) || !data.participants.includes(loserId)) {
+      const participants = normalizeTournamentParticipantIds(data.participants);
+      if (!participants.includes(winnerId) || !participants.includes(loserId)) {
         throw new Error('RESULT_PARTICIPANTS_NOT_IN_TOURNAMENT');
       }
       const fixture = match.data() || {};
@@ -481,9 +489,13 @@ export async function startFoundationTournamentAction(idToken: string, tournamen
       const data = snap.data() || {};
       if (data.createdBy !== uid) throw new Error('TOURNAMENT_OWNER_ONLY');
       if (data.status !== 'registration') throw new Error('TOURNAMENT_NOT_OPEN');
-      const participants = Array.isArray(data.participants) ? [...data.participants] : [];
-      const rule = data.rule || getTournamentRuleSet(data.ruleId);
-      if (!canEnterTournament(rule, participants.length)) throw new Error('TOURNAMENT_MIN_PARTICIPANTS');
+      const participants = normalizeTournamentParticipantIds(data.participants);
+      const rule = getTournamentRuleSet(data.ruleId);
+      if (data.rule !== undefined && data.rule !== null &&
+          (!data.rule || typeof data.rule !== 'object' || Array.isArray(data.rule) || data.rule.id !== rule.id)) {
+        throw new Error('TOURNAMENT_RULE_SNAPSHOT_INVALID');
+      }
+      if (!canStartTournament(rule, participants.length)) throw new Error('TOURNAMENT_MIN_PARTICIPANTS');
       const pairs = buildOlympicPairs(participants, 1);
       const matchRefs = pairs.map((pair:any) => db.collection(FOUNDATION_COLLECTIONS.tournamentMatches).doc());
       pairs.forEach((pair:any,i:number)=>t.set(matchRefs[i],{tournamentId,round:1,...pair,status:pair.bye?'bye':'scheduled',createdAt:FieldValue.serverTimestamp()}));
