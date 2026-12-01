@@ -152,7 +152,7 @@ test('match economy replay rejects a receipt from another user, match, currency,
 });
 
 test('both match revenue writers validate replay receipts and create immutable ledger keys', () => {
-  assert.ok(source.includes("isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount })"));
+  assert.ok(source.includes("isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount, clubCreatedAtMs })"));
   assert.ok(source.includes("t.create(txRef, {"));
   assert.ok(autonomous.includes("isValidMatchEconomyReceipt(economyTxSnap.data(), {"));
   assert.ok(autonomous.includes("tx.create(economyTxRef!, {"));
