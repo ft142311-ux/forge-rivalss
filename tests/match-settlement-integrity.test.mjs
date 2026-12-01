@@ -80,3 +80,22 @@ test('universal match resolution fences generation-bound live profiles before si
   assert.match(universal, /homeParticipantGenerationCurrent/);
   assert.match(universal, /awayParticipantGenerationCurrent/);
 });
+
+
+test('daily league settlement fences recycled club generations before simulation, player progression, XP and revenue', () => {
+  const autonomous = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
+  const profileRead = autonomous.indexOf('const [homeSnap, awaySnap, homeEffectSnap');
+  const generationGuard = autonomous.indexOf("throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED')");
+  const teamSnapshot = autonomous.indexOf('const teamA = buildMatchTeamSnapshot', generationGuard);
+  const simulation = autonomous.indexOf('const simulation = runMatchEngine', generationGuard);
+  const economy = autonomous.indexOf('const homeEconomy = await calculateMatchEconomy', generationGuard);
+  const managerXp = autonomous.indexOf('const homeManagerXpAttempt', generationGuard);
+  assert.ok(profileRead >= 0);
+  assert.ok(generationGuard > profileRead);
+  assert.ok(teamSnapshot > generationGuard);
+  assert.ok(simulation > generationGuard);
+  assert.ok(economy > generationGuard);
+  assert.ok(managerXp > generationGuard);
+  assert.match(autonomous, /isMatchParticipantGenerationCurrent\(m, homeId, homePlayerData\.createdAt, true\)/);
+  assert.match(autonomous, /isMatchParticipantGenerationCurrent\(m, awayId, awayPlayerData\.createdAt, true\)/);
+});

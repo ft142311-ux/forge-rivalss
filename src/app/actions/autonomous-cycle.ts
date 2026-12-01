@@ -6,7 +6,7 @@ import { getMatchWinnerId } from '@/app/lib/match-winner';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveMatchInjury } from '@/app/lib/player-injury-rules';
-import { isMatchReportFinished } from '@/app/lib/match-report-utils';
+import { isMatchParticipantGenerationCurrent, isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { aggregatePlayerCombatStats } from '@/app/lib/player-combat-stats';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isSeasonRolloverLockStale, SEASON_ROLLOVER_LOCK_ID } from './season-rollover-lock';
@@ -668,6 +668,14 @@ export async function resolveDailyMatches() {
 
         const homePlayerData = homeSnap?.exists ? (homeSnap.data() || {}) : {};
         const awayPlayerData = awaySnap?.exists ? (awaySnap.data() || {}) : {};
+        // New league fixtures are bound to the exact club generation that claimed
+        // the slot. Keep unmarked legacy fixtures readable during rollout, but
+        // never simulate, award XP, or credit revenue to a recycled UID.
+        const homeGenerationCurrent = isMatchParticipantGenerationCurrent(m, homeId, homePlayerData.createdAt, true);
+        const awayGenerationCurrent = isMatchParticipantGenerationCurrent(m, awayId, awayPlayerData.createdAt, true);
+        if (!homeGenerationCurrent || !awayGenerationCurrent) {
+          throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED');
+        }
         const teamA = buildMatchTeamSnapshot(homePlayerData, m.homeName || 'Home', homeId || undefined, String(m.type || 'league'));
         const teamB = buildMatchTeamSnapshot(awayPlayerData, m.awayName || 'Away', awayId || undefined, String(m.type || 'league'));
         const simulation = runMatchEngine({ mode: String(m.matchType || m.type || 'league'), matchId: matchDoc.id, teamA, teamB, bestOf: 2 });
