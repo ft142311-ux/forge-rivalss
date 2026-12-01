@@ -448,3 +448,22 @@ test('ambiguous cross-collection report IDs require an explicit collection befor
   assert.match(lookup, /INVALID_MATCH_COLLECTION/);
   assert.match(acknowledgement, /INVALID_MATCH_COLLECTION/);
 });
+
+
+test('league report identity honors per-side generation markers while unmarked legacy fixtures remain compatible', () => {
+  const generation = Date.parse('2026-11-30T12:00:00.000Z');
+  const match = {
+    type: 'league',
+    homeId: 'manager-1',
+    awayId: 'manager-2',
+    homeClubCreatedAtMs: generation,
+  };
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation)), true);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation + 1)), false);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(generation)), true,
+    'the unmarked opposing side remains readable during the gradual rollout');
+  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: null }, 'manager-1', new Date(generation)), false);
+  assert.equal(isMatchParticipantGenerationCurrent({
+    type: 'league', homeId: 'manager-1', awayId: 'manager-2',
+  }, 'manager-1', null), true);
+});

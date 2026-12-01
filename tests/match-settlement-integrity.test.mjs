@@ -65,3 +65,18 @@ test('completed matches are terminal and cannot be claimed, recovered, or settle
   assert.equal(isMatchReportFinished({ isFinished: false, status: 'completed' }), true);
   assert.equal(isMatchReportFinished({ isFinished: false, status: 'scheduled' }), false);
 });
+
+
+test('universal match resolution fences generation-bound live profiles before simulation and XP', () => {
+  const universal = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
+  const profilesRead = universal.indexOf('const [homeSnap, awaySnap]');
+  const generationGuard = universal.indexOf("throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED')");
+  const simulation = universal.indexOf('const simulation = runMatchEngine');
+  assert.ok(profilesRead >= 0);
+  assert.ok(generationGuard > profilesRead);
+  assert.ok(simulation > generationGuard);
+  assert.match(universal, /isMatchParticipantGenerationCurrent\(\s*match, String\(homeId\), homeData\.createdAt/);
+  assert.match(universal, /isMatchParticipantGenerationCurrent\(\s*match, String\(awayId\), awayData\.createdAt/);
+  assert.match(universal, /homeParticipantGenerationCurrent/);
+  assert.match(universal, /awayParticipantGenerationCurrent/);
+});

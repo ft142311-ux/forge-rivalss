@@ -150,16 +150,25 @@ export async function resolveUniversalMatchDocument(
     // Cup XP is tied to the immutable participant generation, not merely a
     // recycled UID. Missing markers fail closed here; the Cup cycle backfills
     // legacy fixtures from its immutable participant-snapshot registry.
-    const homeCupGenerationCurrent = !isPyramidCupMatch ||
-      isMatchParticipantGenerationCurrent(match, String(homeId), homeData.createdAt, false);
-    const awayCupGenerationCurrent = !isPyramidCupMatch ||
-      isMatchParticipantGenerationCurrent(match, String(awayId), awayData.createdAt, false);
+    const homeParticipantGenerationCurrent = isMatchParticipantGenerationCurrent(
+      match, String(homeId), homeData.createdAt, !isPyramidCupMatch,
+    );
+    const awayParticipantGenerationCurrent = isMatchParticipantGenerationCurrent(
+      match, String(awayId), awayData.createdAt, !isPyramidCupMatch,
+    );
     // The Cup contract was validated before the terminal fast path; never fall back
     // to mutable live rosters for a Cup fixture.
     const frozenCupHome = isPyramidCupMatch ? match.homeTeamSnapshot : null;
     const frozenCupAway = isPyramidCupMatch ? match.awayTeamSnapshot : null;
     if ((!homeSnap.exists && !frozenCupHome) || (!awaySnap.exists && !frozenCupAway)) {
       throw new Error('PLAYER_NOT_FOUND');
+    }
+
+    // Pyramid Cup may still play from its immutable team snapshots after a
+    // participant generation changes. Generation-bound live-profile fixtures
+    // (notably newly registered league matches) must stop before simulation.
+    if (!isPyramidCupMatch && (!homeParticipantGenerationCurrent || !awayParticipantGenerationCurrent)) {
+      throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED');
     }
 
     // Cup fixtures use the roster/tactics frozen when the bracket was generated.
@@ -230,12 +239,12 @@ export async function resolveUniversalMatchDocument(
       : matchType === 'league' ? 'league' : null;
     const homeManagerEligible = xpCompetition && homeSnap.exists && isEligibleManagerProfile(String(homeId), homeData);
     const awayManagerEligible = xpCompetition && awaySnap.exists && isEligibleManagerProfile(String(awayId), awayData);
-    const homeManagerGenerationSkipped = Boolean(isPyramidCupMatch && homeManagerEligible && !homeCupGenerationCurrent);
-    const awayManagerGenerationSkipped = Boolean(isPyramidCupMatch && awayManagerEligible && !awayCupGenerationCurrent);
-    const homeManagerXpAttempt = homeManagerEligible && homeCupGenerationCurrent
+    const homeManagerGenerationSkipped = Boolean(isPyramidCupMatch && homeManagerEligible && !homeParticipantGenerationCurrent);
+    const awayManagerGenerationSkipped = Boolean(isPyramidCupMatch && awayManagerEligible && !awayParticipantGenerationCurrent);
+    const homeManagerXpAttempt = homeManagerEligible && homeParticipantGenerationCurrent
       ? tryCreateManagerXpAward(homeData, Math.round(getManagerMatchXp(xpCompetition!, winnerId === String(homeId)) * getInfrastructureEffects(homeData).managerXpMultiplier * resolveClubEntitlements(homeData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
       : null;
-    const awayManagerXpAttempt = awayManagerEligible && awayCupGenerationCurrent
+    const awayManagerXpAttempt = awayManagerEligible && awayParticipantGenerationCurrent
       ? tryCreateManagerXpAward(awayData, Math.round(getManagerMatchXp(xpCompetition!, winnerId === String(awayId)) * getInfrastructureEffects(awayData).managerXpMultiplier * resolveClubEntitlements(awayData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
       : null;
     const homeManagerXp = homeManagerXpAttempt?.award ?? null;

@@ -300,10 +300,12 @@ function getTeamsFromStats(stats: Record<string, any>, tier: number, group: numb
     const rank = index + 1;
     const existing = byRank.get(rank);
     if (existing) {
+      const clubCreatedAtMs = Number(existing.clubCreatedAtMs);
       return {
         id: existing.id,
         name: existing.name || getBotName(tier, group, rank),
         rank,
+        ...(Number.isSafeInteger(clubCreatedAtMs) && clubCreatedAtMs > 0 ? { clubCreatedAtMs } : {}),
       };
     }
 
@@ -1016,7 +1018,15 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
     // stale results from a previous season leak into the new season's standings.
     const resetCounters = current.worldReady !== true || Boolean(rolloverPlan);
     const stats = normalizeGroupStats(rawStats, tier, group, resetCounters);
-    const teams = getTeamsFromStats(stats, tier, group);
+    const teams = getTeamsFromStats(stats, tier, group).map(team => {
+      const id = String(team.id || '');
+      if (!id || id.startsWith('BOT_') || !rolloverPlan) return team;
+      const clubCreatedAtMs = preparedClubCreatedAtMsById.get(id);
+      if (!Number.isSafeInteger(clubCreatedAtMs) || Number(clubCreatedAtMs) <= 0) {
+        throw new Error(`PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE:${id}`);
+      }
+      return { ...team, clubCreatedAtMs };
+    });
 
     if (!tableSnap.exists) {
       batch.set(tableRef, {

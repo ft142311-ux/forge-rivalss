@@ -30,10 +30,10 @@ export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): bo
 }
 
 /**
- * A Pyramid Cup entry is frozen to the club generation present when the Cup
- * was published. A recycled UID must not inherit that entry's reports or XP.
- * Legacy fixtures without generation metadata remain readable until the Cup
- * cycle repairs them from immutable participant-snapshot documents.
+ * A match participant is bound to the club generation recorded on that side.
+ * This applies to newly generation-stamped league fixtures as well as Pyramid
+ * Cup entries. Unmarked legacy league fixtures remain readable during rollout;
+ * Cup version 1 fixtures still fail closed when their marker is absent.
  */
 export function isMatchParticipantGenerationCurrent(
   match: any,
@@ -44,7 +44,9 @@ export function isMatchParticipantGenerationCurrent(
   const mode = String(match?.matchType || match?.type || '').trim().toLowerCase();
   const isCup = mode === 'cup' || mode === 'pyramid-cup' ||
     match?.source === 'pyramid-cup' || Boolean(String(match?.cupId || '').trim());
-  if (!isCup) return true;
+  const hasAnyGenerationMarker = Object.prototype.hasOwnProperty.call(match || {}, 'homeClubCreatedAtMs') ||
+    Object.prototype.hasOwnProperty.call(match || {}, 'awayClubCreatedAtMs');
+  if (!isCup && !hasAnyGenerationMarker) return true;
 
   const managerId = String(uid || '').trim();
   if (!managerId) return false;

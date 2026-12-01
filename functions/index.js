@@ -13,7 +13,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const serverTimestamp = () => new Date();
 
-const REGISTRATION_VERSION = '170';
+const REGISTRATION_VERSION = '171';
 
 // ============ Р“Р•РќР•Р РђР¦РРЇ РЎРћРЎРўРђР’Рђ (SERVER-SIDE) ============
 
@@ -238,18 +238,21 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         throw new functions.https.HttpsError('failed-precondition', 'LEAGUE_SCHEDULE_SLOT_CONFLICT');
       }
 
+      const clubCreatedAt = new Date();
+      const clubCreatedAtMs = clubCreatedAt.getTime();
       const matchPlan = buildRegistrationMatchPlan(
         matchesSnap.docs.map(doc => ({ ...(doc.data() || {}), id: doc.id })),
         botId,
         userId,
         clubName,
-        Date.now()
+        Date.now(),
+        clubCreatedAtMs
       );
       if (!matchPlan.ok) {
         throw new functions.https.HttpsError('failed-precondition', matchPlan.reason);
       }
 
-      const standingTransfer = transferBotStandingToUser(stats, botId, userId, clubName, Number(slot.rank));
+      const standingTransfer = transferBotStandingToUser(stats, botId, userId, clubName, Number(slot.rank), clubCreatedAtMs);
       if (!standingTransfer.ok) {
         throw new functions.https.HttpsError('failed-precondition', standingTransfer.reason);
       }
@@ -257,7 +260,6 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
       // --- 2. Р’РЎР• Р—РђРџРРЎР (WRITES) ---
       console.log('[INIT] Transaction: Proceeding to WRITES');
 
-      const clubCreatedAt = new Date();
       t.update(slotDoc.ref, {
         status: 'OCCUPIED',
         occupantId: userId,
