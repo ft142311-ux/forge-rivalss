@@ -31,9 +31,9 @@ export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): bo
 
 /**
  * A match participant is bound to the club generation recorded on that side.
- * This applies to newly generation-stamped league fixtures as well as Pyramid
- * Cup entries. Unmarked legacy league fixtures remain readable during rollout;
- * Cup version 1 fixtures still fail closed when their marker is absent.
+ * Versioned fixtures must carry both side markers. Unmarked legacy fixtures are
+ * compatible only when their kickoff belongs to the current club lifetime, so
+ * a recycled UID cannot inherit a pre-registration result or settlement.
  */
 export function isMatchParticipantGenerationCurrent(
   match: any,
@@ -41,12 +41,26 @@ export function isMatchParticipantGenerationCurrent(
   profileCreatedAt: any,
   allowLegacyMissingMarker = true,
 ): boolean {
-  const mode = String(match?.matchType || match?.type || '').trim().toLowerCase();
-  const isCup = mode === 'cup' || mode === 'pyramid-cup' ||
-    match?.source === 'pyramid-cup' || Boolean(String(match?.cupId || '').trim());
-  const hasAnyGenerationMarker = Object.prototype.hasOwnProperty.call(match || {}, 'homeClubCreatedAtMs') ||
-    Object.prototype.hasOwnProperty.call(match || {}, 'awayClubCreatedAtMs');
-  if (!isCup && !hasAnyGenerationMarker) return true;
+  const hasHomeMarker = Object.prototype.hasOwnProperty.call(match || {}, 'homeClubCreatedAtMs');
+  const hasAwayMarker = Object.prototype.hasOwnProperty.call(match || {}, 'awayClubCreatedAtMs');
+  const hasAnyGenerationMarker = hasHomeMarker || hasAwayMarker;
+  const rawVersion = match?.participantGenerationVersion;
+  const version = rawVersion == null ? 0 : Number(rawVersion);
+  if (!Number.isSafeInteger(version) || version < 0 || version > 1) return false;
+
+  // Legacy documents have no generation metadata. Their scheduled kickoff must
+  // still be inside this profile's lifetime before they can be shown or settled.
+  if (!hasAnyGenerationMarker) {
+    return allowLegacyMissingMarker && version === 0 &&
+      isMatchWithinClubLifetime(match, profileCreatedAt);
+  }
+
+  // A partially stamped document is corrupt, not a legacy document. Version 1
+  // is valid only when both participants have immutable generation markers.
+  if (version !== 1 || !hasHomeMarker || !hasAwayMarker ||
+      match.homeClubCreatedAtMs == null || match.awayClubCreatedAtMs == null) {
+    return false;
+  }
 
   const managerId = String(uid || '').trim();
   if (!managerId) return false;
@@ -56,13 +70,6 @@ export function isMatchParticipantGenerationCurrent(
   if (!side) return false;
 
   const markerField = side === 'home' ? 'homeClubCreatedAtMs' : 'awayClubCreatedAtMs';
-  const hasMarker = Object.prototype.hasOwnProperty.call(match || {}, markerField);
-  const rawVersion = match?.participantGenerationVersion;
-  const version = rawVersion == null ? 0 : Number(rawVersion);
-  if (!Number.isSafeInteger(version) || version < 0 || version > 1) return false;
-  if (!hasMarker) return allowLegacyMissingMarker && version === 0;
-  if (match[markerField] === null || match[markerField] === undefined) return false;
-
   const expectedCreatedAtMs = Number(match[markerField]);
   const actualCreatedAtMs = timestampToMillis(profileCreatedAt);
   return Number.isSafeInteger(expectedCreatedAtMs) && expectedCreatedAtMs > 0 &&
