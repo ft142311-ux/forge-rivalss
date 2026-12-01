@@ -167,7 +167,7 @@ test('report list and offline Match Player fallback enforce Cup participant gene
   const reports = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
   const matchPage = readFileSync(new URL('../src/app/match/page.tsx', import.meta.url), 'utf8');
   assert.match(reports, /isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\)/);
-  assert.match(matchPage, /isMatchParticipantGenerationCurrent\(localCandidate, user\.uid, profile\.createdAt\)/);
+  assert.match(matchPage, /isMatchParticipantGenerationCurrent\(localCandidate, String\(user\?\.uid \|\| ''\), profile\.createdAt\)/);
 });
 
 test('server report reads and acknowledgements enforce Cup participant generation', () => {
@@ -372,7 +372,7 @@ test('league report queue does not discard completed legacy results solely becau
   const start = page.indexOf('const league = currentClubPersonal');
   const end = page.indexOf('const cup = currentClubPersonal', start);
   const leagueFilter = page.slice(start, end);
-  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isAfterUnreadCutoff\(m\)\)/);
+  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\) && isAfterUnreadCutoff\(m\))/);
   assert.match(leagueFilter, /isMatchReportFinished\(m\)/);
   assert.match(leagueFilter, /\.filter\(\(m: any\) => m\.seen !== true && m\.reportStatus !== 'viewed' && !isLocallyViewed\(m\)\)/);
   assert.doesNotMatch(leagueFilter, /const resolved|regTime/);
