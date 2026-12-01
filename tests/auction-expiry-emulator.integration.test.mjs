@@ -2491,7 +2491,7 @@ test('Firestore Emulator binds an outbid refund to the previous bidder generatio
     credits: 0,
     ownedPlayers: [{ id: 'generation-ledger-player', transferMarketId: lotRef.id, onTransferUntil: expiresAt }],
   });
-  await previousRef.set({ createdAt: previousGeneration, credits: 1000, ownedPlayers: [] });
+  await previousRef.set({ createdAt: previousGeneration, credits: 700, ownedPlayers: [] });
   await nextRef.set({ createdAt: nextGeneration, credits: 1000, ownedPlayers: [] });
   await lotRef.set({
     sellerId: sellerRef.id,
