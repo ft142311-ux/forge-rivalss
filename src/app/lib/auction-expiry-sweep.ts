@@ -59,7 +59,7 @@ function buildAuctionRecoveryPatch(
  * bidder generation cannot be verified is quarantined instead of miscredited.
  */
 async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
-    const transferRef = db.collection('transfer_history').doc();
+    const transferRef = db.collection('transfer_history').doc(`auction_settlement_${candidate.id}_transfer`);
     try {
       const result = await db.runTransaction(async (tx: any) => {
         const lotRef = db.collection('market_v7').doc(candidate.id);
@@ -153,8 +153,8 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           sellerPlayerLockIdMatchesLot &&
           (sellerGenerationVerified || (!sellerHasCrossRosterDuplicate && sellerLockUntilMs === expiryMs))
         );
-        const quarantine = (reason: string, escrowAmount: number | null, recoveryCurrency: string | null) => {
-          if (canUnlockSellerPlayer) {
+        const quarantine = (reason: string, escrowAmount: number | null, recoveryCurrency: string | null, allowSellerUnlock = true) => {
+          if (allowSellerUnlock && canUnlockSellerPlayer) {
             sellerPlayers[sellerIndex] = {
               ...sellerPlayers[sellerIndex],
               onTransferUntil: null,
@@ -270,7 +270,40 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           !buyerPlayers.some((player: any) => String(player?.id) === playerId)
         );
 
+        // A lot restored or replayed after a previous sale must not transfer the
+        // player or settle money a second time. Older transfer-history rows used
+        // random document IDs, so query by marketId as well as writing a stable ID.
+        if (bidderId) {
+          const priorTransfers = await tx.get(
+            db.collection('transfer_history').where('marketId', '==', candidate.id).limit(1),
+          );
+          if (!priorTransfers.empty) {
+            return quarantine(
+              'AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS',
+              recordedEscrowAmount > 0 ? recordedEscrowAmount : null,
+              currency,
+              false,
+            );
+          }
+        }
+
         if (validSale) {
+          const settlementLedgerRefs = [];
+          if (!hasValidEscrow) {
+            settlementLedgerRefs.push(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`));
+          }
+          if (sellerRef) {
+            settlementLedgerRefs.push(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`));
+          }
+          const settlementLedgers = await Promise.all(settlementLedgerRefs.map((ref: any) => tx.get(ref)));
+          if (settlementLedgers.some((snapshot: any) => snapshot.exists)) {
+            return quarantine(
+              'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS',
+              recordedEscrowAmount > 0 ? recordedEscrowAmount : null,
+              currency,
+              false,
+            );
+          }
           const sourcePlayer = isSystemSeller ? systemPlayer : sellerPlayers[sellerIndex];
           const player = { ...sourcePlayer, onTransferUntil: null, transferMarketId: null };
           if (!isSystemSeller) sellerPlayers.splice(sellerIndex, 1);
@@ -328,6 +361,11 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         // the refund and unlock into one update rather than leaving the escrow stuck.
         if (hasRecordedEscrow && buyerRef && buyerSnap?.exists) {
           if (!buyerGenerationVerified) throw new Error('AUCTION_BIDDER_GENERATION_CHANGED');
+          const refundRef = db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_refund`);
+          const existingRefund = await tx.get(refundRef);
+          if (existingRefund.exists) {
+            return quarantine('AUCTION_REFUND_LEDGER_ALREADY_EXISTS', escrowedAmount, currency, false);
+          }
           const refundedBalance = buyerBalance + escrowedAmount;
           if (!Number.isSafeInteger(refundedBalance)) throw new Error('AUCTION_BALANCE_INVALID');
           const buyerPatch: any = {
@@ -342,7 +380,6 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
             tx.update(sellerRef!, { [playerArrayKey]: sellerPlayers, updatedAt: FieldValue.serverTimestamp() });
           }
           tx.update(buyerRef, buyerPatch);
-          const refundRef = db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_refund`);
           tx.set(refundRef, {
             userId: bidderId,
             amount: escrowedAmount,

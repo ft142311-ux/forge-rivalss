@@ -2856,3 +2856,128 @@ test('Firestore Emulator refunds a verified bidder instead of crediting a seller
   assert.equal((await db.collection('transfer_history').get()).size, 0);
   assert.equal((await db.collection('economy_transactions').get()).size, 1);
 });
+
+test('Firestore Emulator quarantines replayed auction lots when settlement ledger or transfer history already exists', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now - 60_000).toISOString();
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const buyerGeneration = '2026-01-02T00:00:00.000Z';
+
+  const sellerRef = db.collection('players_v14').doc('replay-ledger-seller');
+  const sellerBuyerRef = db.collection('players_v14').doc('replay-ledger-buyer');
+  const sellerLedgerLotRef = db.collection('market_v7').doc('replay-existing-seller-ledger');
+  const refundBuyerRef = db.collection('players_v14').doc('replay-refund-buyer');
+  const refundLotRef = db.collection('market_v7').doc('replay-existing-refund-ledger');
+  const systemBuyerRef = db.collection('players_v14').doc('replay-system-buyer');
+  const systemLotRef = db.collection('market_v7').doc('replay-existing-transfer-history');
+
+  const sellerPlayer = {
+    id: 'replay-seller-player',
+    transferMarketId: sellerLedgerLotRef.id,
+    onTransferUntil: expiresAt,
+  };
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 25,
+    ownedPlayers: [sellerPlayer],
+  });
+  await sellerBuyerRef.set({ createdAt: buyerGeneration, credits: 0, ownedPlayers: [] });
+  await sellerLedgerLotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: sellerBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: sellerPlayer.id, name: 'Replay Seller Player' },
+  });
+  const sellerLedgerRef = db.collection('economy_transactions').doc(
+    `auction_settlement_${sellerLedgerLotRef.id}_seller`,
+  );
+  await sellerLedgerRef.set({
+    userId: sellerRef.id,
+    amount: 285,
+    currency: 'credits',
+    type: 'SPECIAL_AUCTION_SETTLEMENT_CREDIT',
+    referenceId: sellerLedgerLotRef.id,
+  });
+
+  await refundBuyerRef.set({ createdAt: buyerGeneration, credits: 0, ownedPlayers: [] });
+  await refundLotRef.set({
+    sellerId: 'missing-replay-seller',
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: refundBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'replay-refund-player', name: 'Replay Refund Player' },
+  });
+  const refundLedgerRef = db.collection('economy_transactions').doc(
+    `auction_settlement_${refundLotRef.id}_refund`,
+  );
+  await refundLedgerRef.set({
+    userId: refundBuyerRef.id,
+    amount: 300,
+    currency: 'credits',
+    type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND',
+    referenceId: refundLotRef.id,
+  });
+
+  await systemBuyerRef.set({ createdAt: buyerGeneration, crystals: 0, ownedPlayers: [] });
+  await systemLotRef.set({
+    sellerId: 'system',
+    isSystem: true,
+    isPro: true,
+    highestBidderId: systemBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'crystals',
+    escrowCurrency: 'crystals',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'replay-system-player', name: 'Replay System Player' },
+  });
+  const transferHistoryRef = db.collection('transfer_history').doc(
+    `auction_settlement_${systemLotRef.id}_transfer`,
+  );
+  await transferHistoryRef.set({
+    marketId: systemLotRef.id,
+    playerId: 'replay-system-player',
+    buyerId: systemBuyerRef.id,
+    settlement: 'expired-auction',
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now });
+
+  assert.equal(result.success, false);
+  assert.equal(result.recoveryRequired, 3);
+  assert.equal((await sellerLedgerLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await sellerLedgerLotRef.get()).get('recoveryReason'), 'AUCTION_SETTLEMENT_LEDGER_ALREADY_EXISTS');
+  assert.equal((await refundLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await refundLotRef.get()).get('recoveryReason'), 'AUCTION_REFUND_LEDGER_ALREADY_EXISTS');
+  assert.equal((await systemLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await systemLotRef.get()).get('recoveryReason'), 'AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS');
+
+  assert.equal((await sellerRef.get()).get('credits'), 25);
+  assert.equal((await sellerBuyerRef.get()).get('credits'), 0);
+  assert.equal((await sellerRef.get()).get('ownedPlayers')[0].transferMarketId, sellerLedgerLotRef.id);
+  assert.equal((await refundBuyerRef.get()).get('credits'), 0);
+  assert.equal((await systemBuyerRef.get()).get('crystals'), 0);
+  assert.equal((await systemBuyerRef.get()).get('ownedPlayers').length, 0);
+  assert.equal((await sellerLedgerRef.get()).get('amount'), 285);
+  assert.equal((await refundLedgerRef.get()).get('amount'), 300);
+  assert.equal((await db.collection('economy_transactions').get()).size, 2);
+  assert.equal((await db.collection('transfer_history').get()).size, 1);
+});
