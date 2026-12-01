@@ -158,6 +158,7 @@ test('Pyramid Cup reports are fenced to the exact published club generation', ()
   assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined }, 'manager-1', new Date(generation)), false);
   const legacyMatch = { ...match, participantGenerationVersion: 0 };
   delete legacyMatch.homeClubCreatedAtMs;
+  delete legacyMatch.awayClubCreatedAtMs;
   assert.equal(isMatchParticipantGenerationCurrent(legacyMatch, 'manager-1', new Date(generation)), true);
   assert.equal(isMatchParticipantGenerationCurrent({ type: 'league', homeId: 'manager-1' }, 'manager-1', null), true);
   assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined, participantGenerationVersion: 0 }, 'manager-1', new Date(generation), false), false);
@@ -450,20 +451,34 @@ test('ambiguous cross-collection report IDs require an explicit collection befor
 });
 
 
-test('league report identity honors per-side generation markers while unmarked legacy fixtures remain compatible', () => {
+test('league report identity requires complete versioned generations while unmarked legacy fixtures remain time-compatible', () => {
   const generation = Date.parse('2026-11-30T12:00:00.000Z');
+  const awayGeneration = Date.parse('2026-10-30T12:00:00.000Z');
   const match = {
     type: 'league',
     homeId: 'manager-1',
     awayId: 'manager-2',
+    participantGenerationVersion: 1,
     homeClubCreatedAtMs: generation,
+    awayClubCreatedAtMs: awayGeneration,
   };
   assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation)), true);
   assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation + 1)), false);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(generation)), true,
-    'the unmarked opposing side remains readable during the gradual rollout');
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(awayGeneration)), true);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(generation)), false);
+
+  const partial = { ...match };
+  delete partial.awayClubCreatedAtMs;
+  assert.equal(isMatchParticipantGenerationCurrent(partial, 'manager-1', new Date(generation)), false);
+  assert.equal(isMatchParticipantGenerationCurrent(partial, 'manager-2', new Date(awayGeneration)), false);
   assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: null }, 'manager-1', new Date(generation)), false);
-  assert.equal(isMatchParticipantGenerationCurrent({
-    type: 'league', homeId: 'manager-1', awayId: 'manager-2',
-  }, 'manager-1', null), true);
+
+  const legacy = {
+    type: 'league',
+    homeId: 'manager-1',
+    awayId: 'manager-2',
+    startTime: new Date(generation),
+  };
+  assert.equal(isMatchParticipantGenerationCurrent(legacy, 'manager-1', new Date(generation)), true);
+  assert.equal(isMatchParticipantGenerationCurrent(legacy, 'manager-2', new Date(generation)), true);
 });

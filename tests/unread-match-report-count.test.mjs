@@ -172,15 +172,17 @@ test('Cup unread reports are counted only for the published club generation', ()
   const records = [
     record(MATCH_COLLECTIONS.cup, 'cup-current-generation', {
       type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-      participantGenerationVersion: 1, homeId: uid, homeClubCreatedAtMs: generation,
+      participantGenerationVersion: 1, homeId: uid,
+      homeClubCreatedAtMs: generation, awayClubCreatedAtMs: generation - 10,
     }),
     record(MATCH_COLLECTIONS.cup, 'cup-recycled-generation', {
       type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-      participantGenerationVersion: 1, homeId: uid, homeClubCreatedAtMs: generation - 1,
+      participantGenerationVersion: 1, homeId: uid,
+      homeClubCreatedAtMs: generation - 1, awayClubCreatedAtMs: generation - 10,
     }),
     record(MATCH_COLLECTIONS.cup, 'cup-unverifiable-generation', {
       type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-      participantGenerationVersion: 1, homeId: uid,
+      participantGenerationVersion: 1, homeId: uid, homeClubCreatedAtMs: generation,
     }),
     record(MATCH_COLLECTIONS.cup, 'cup-legacy-generation', {
       type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA', homeId: uid,
