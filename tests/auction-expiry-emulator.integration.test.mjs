@@ -2587,3 +2587,176 @@ test('Firestore Emulator rejects bids on escrow lots quarantined for generation 
   assert.equal((await db.collection('market_v7').doc('recovery-pro-lot').get()).get('status'), 'recovery_required');
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
 });
+
+
+test('Firestore Emulator blocks standard and PRO outbid refunds when the previous bidder generation is missing', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const previousGeneration = '2026-01-02T00:00:00.000Z';
+  const nextGeneration = '2026-01-03T00:00:00.000Z';
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('legacy-generation-seller');
+  const previousRef = db.collection('players_v14').doc('legacy-generation-previous');
+  const nextRef = db.collection('players_v14').doc('legacy-generation-next');
+  const standardLotRef = db.collection('market_v7').doc('legacy-generation-standard-lot');
+  const proLotRef = db.collection('market_v7').doc('legacy-generation-pro-lot');
+
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [{
+      id: 'legacy-generation-standard-player',
+      transferMarketId: standardLotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await previousRef.set({ createdAt: previousGeneration, credits: 0, crystals: 0, ownedPlayers: [] });
+  await nextRef.set({ createdAt: nextGeneration, credits: 1000, crystals: 1000, ownedPlayers: [] });
+  await standardLotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: previousRef.id,
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'legacy-generation-standard-player', name: 'Legacy Standard Player' },
+    bidders: [previousRef.id],
+  });
+  await proLotRef.set({
+    sellerId: 'system',
+    isSystem: true,
+    isPro: true,
+    highestBidderId: previousRef.id,
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'crystals',
+    escrowCurrency: 'crystals',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'legacy-generation-pro-player', name: 'Legacy PRO Player' },
+    bidders: [previousRef.id],
+  });
+
+  await assert.rejects(placeStandardMarketBidWithDb(db, nextRef.id, standardLotRef.id, 400), /MARKET_ESCROW_RECOVERY_REQUIRED/);
+  await assert.rejects(placeStandardMarketBidWithDb(db, previousRef.id, standardLotRef.id, 400), /MARKET_ESCROW_RECOVERY_REQUIRED/);
+  await assert.rejects(placeSpecialMarketBidWithDb(db, nextRef.id, proLotRef.id, 400, 'pro'), /MARKET_ESCROW_RECOVERY_REQUIRED/);
+
+  assert.equal((await previousRef.get()).get('credits'), 0);
+  assert.equal((await previousRef.get()).get('crystals'), 0);
+  assert.equal((await nextRef.get()).get('credits'), 1000);
+  assert.equal((await nextRef.get()).get('crystals'), 1000);
+  assert.equal((await standardLotRef.get()).get('highestBidderId'), previousRef.id);
+  assert.equal((await proLotRef.get()).get('highestBidderId'), previousRef.id);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator quarantines legacy bidders without a generation marker before refund or fallback debit', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now - 60_000).toISOString();
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const bidderGeneration = '2026-02-02T00:00:00.000Z';
+  const sellerRef = db.collection('players_v14').doc('legacy-settlement-seller');
+  const escrowBuyerRef = db.collection('players_v14').doc('legacy-settlement-escrow-buyer');
+  const fallbackBuyerRef = db.collection('players_v14').doc('legacy-settlement-fallback-buyer');
+  const escrowLotRef = db.collection('market_v7').doc('legacy-settlement-escrow-lot');
+  const fallbackLotRef = db.collection('market_v7').doc('legacy-settlement-fallback-lot');
+
+  await sellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [
+      { id: 'legacy-settlement-escrow-player', transferMarketId: escrowLotRef.id, onTransferUntil: expiresAt },
+      { id: 'legacy-settlement-fallback-player', transferMarketId: fallbackLotRef.id, onTransferUntil: expiresAt },
+    ],
+  });
+  await escrowBuyerRef.set({ createdAt: bidderGeneration, credits: 0, ownedPlayers: [] });
+  await fallbackBuyerRef.set({ createdAt: bidderGeneration, credits: 1000, ownedPlayers: [] });
+
+  await escrowLotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: escrowBuyerRef.id,
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: 'legacy-settlement-escrow-player', name: 'Legacy Escrow Player' },
+  });
+  await fallbackLotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: fallbackBuyerRef.id,
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    expiresAt,
+    heroData: { id: 'legacy-settlement-fallback-player', name: 'Legacy Fallback Player' },
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now });
+  assert.equal(result.success, false);
+  assert.equal(result.recoveryRequired, 2);
+  assert.equal((await escrowLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await fallbackLotRef.get()).get('status'), 'recovery_required');
+  assert.equal((await escrowLotRef.get()).get('recoveryReason'), 'BIDDER_GENERATION_UNVERIFIABLE');
+  assert.equal((await fallbackLotRef.get()).get('recoveryReason'), 'BIDDER_GENERATION_UNVERIFIABLE');
+  assert.equal((await escrowLotRef.get()).get('recoveryExpectedBidderGenerationMs'), null);
+  assert.equal((await escrowLotRef.get()).get('recoveryObservedBidderGenerationMs'), Date.parse(bidderGeneration));
+  assert.equal((await escrowBuyerRef.get()).get('credits'), 0);
+  assert.equal((await fallbackBuyerRef.get()).get('credits'), 1000);
+  assert.equal((await sellerRef.get()).get('credits'), 0);
+  const sellerPlayers = (await sellerRef.get()).get('ownedPlayers');
+  assert.equal(sellerPlayers.find(player => player.id === 'legacy-settlement-escrow-player').transferMarketId, null);
+  assert.equal(sellerPlayers.find(player => player.id === 'legacy-settlement-fallback-player').transferMarketId, null);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+});
+
+test('Firestore Emulator refunds a verified bidder instead of crediting a seller with an unverifiable lot generation', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now - 60_000).toISOString();
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const buyerGeneration = '2026-01-02T00:00:00.000Z';
+  const sellerRef = db.collection('players_v14').doc('legacy-seller-generation');
+  const buyerRef = db.collection('players_v14').doc('verified-buyer-generation');
+  const lotRef = db.collection('market_v7').doc('legacy-seller-generation-lot');
+  const player = { id: 'legacy-seller-generation-player', transferMarketId: lotRef.id, onTransferUntil: expiresAt };
+
+  await sellerRef.set({ createdAt: sellerGeneration, credits: 25, ownedPlayers: [player] });
+  await buyerRef.set({ createdAt: buyerGeneration, credits: 0, ownedPlayers: [] });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    highestBidderId: buyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    currentBid: 300,
+    startingPrice: 200,
+    currency: 'credits',
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
+    expiresAt,
+    heroData: { id: player.id, name: 'Legacy Seller Player' },
+  });
+
+  const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now });
+  assert.equal(result.success, true);
+  assert.equal(result.expiredWithoutSale, 1);
+  assert.equal((await lotRef.get()).exists, false);
+  assert.equal((await buyerRef.get()).get('credits'), 300);
+  assert.equal((await sellerRef.get()).get('credits'), 25);
+  assert.equal((await sellerRef.get()).get('ownedPlayers')[0].transferMarketId, null);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+  assert.equal((await db.collection('economy_transactions').get()).size, 1);
+});

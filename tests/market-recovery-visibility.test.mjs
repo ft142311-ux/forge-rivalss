@@ -14,3 +14,10 @@ test('market recovery notice explains malformed auction expiry in Russian and En
   assert.match(recoveryNotice, /Срок аукциона повреждён или не распознан/);
   assert.match(recoveryNotice, /The auction expiry is malformed or could not be read/);
 });
+
+
+test('market recovery notice explains an unverifiable legacy bidder generation in Russian and English', () => {
+  assert.match(recoveryNotice, /BIDDER_GENERATION_UNVERIFIABLE/);
+  assert.match(recoveryNotice, /нет подтверждённого поколения клуба покупателя/);
+  assert.match(recoveryNotice, /no verifiable bidder club generation/);
+});

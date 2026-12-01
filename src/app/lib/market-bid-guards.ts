@@ -1,4 +1,4 @@
-import { isClubGenerationCurrent } from './club-generation';
+import { isClubGenerationCurrent, resolveClubGeneration } from './club-generation';
 export function resolveMarketBidExpiryMs(value: unknown): number | null {
   try {
     const candidate = value as any;
@@ -90,4 +90,19 @@ export function isMarketClubGenerationCurrent(
     ? profile as Record<string, unknown>
     : {};
   return isClubGenerationCurrent(data[markerKey], currentProfile.createdAt);
+}
+
+
+/**
+ * Financial movement must never infer ownership of legacy escrow from a UID alone.
+ * A lot must carry a valid generation snapshot that matches the current profile.
+ */
+export function hasValidMarketClubGenerationMarker(
+  lot: unknown,
+  markerKey: 'sellerClubCreatedAtMs' | 'highestBidderClubCreatedAtMs',
+): boolean {
+  if (!lot || typeof lot !== 'object' || Array.isArray(lot)) return false;
+  const data = lot as Record<string, unknown>;
+  return Object.prototype.hasOwnProperty.call(data, markerKey) &&
+    resolveClubGeneration(data[markerKey]) !== null;
 }

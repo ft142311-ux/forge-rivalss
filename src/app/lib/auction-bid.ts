@@ -1,6 +1,6 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionBidLimits, normalizeAuctionUserId, resolveAuctionBidderId, isAuctionLotRecoveryLocked } from './auction-settlement';
-import { isMarketClubGenerationCurrent, isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
+import { hasValidMarketClubGenerationMarker, isMarketClubGenerationCurrent, isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
 import { resolveClubEntitlements } from './club-entitlements';
 import { resolveClubGeneration } from './club-generation';
 
@@ -150,6 +150,10 @@ export async function placeSpecialMarketBidWithDb(
       currentBid,
       previousBidderId,
     });
+    if (previousEscrow > 0 && previousBidderId === bidderId &&
+        !hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
+      throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
+    }
     const sameEscrowedBidder = previousBidderId === bidderId && previousEscrow === currentBid;
     const chargeAmount = sameEscrowedBidder ? bid - currentBid : bid;
     const bidderBalance = money(bidder[currency]);
@@ -162,6 +166,9 @@ export async function placeSpecialMarketBidWithDb(
       const previousBidderSnap = await tx.get(previousBidderRef);
       if (!previousBidderSnap.exists) throw new Error('PREVIOUS_BIDDER_NOT_FOUND');
       previousBidder = previousBidderSnap.data() || {};
+      if (!hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
+        throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
+      }
       if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
         throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
       }
@@ -346,6 +353,10 @@ export async function placeStandardMarketBidWithDb(
       currentBid,
       previousBidderId,
     });
+    if (previousEscrow > 0 && previousBidderId === bidderId &&
+        !hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
+      throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
+    }
     const sameEscrowedBidder = previousBidderId === bidderId && previousEscrow === currentBid;
     const chargeAmount = sameEscrowedBidder ? amount - currentBid : amount;
     const bidderBalance = normalizeAuctionBalance(bidderData.credits);
@@ -358,6 +369,9 @@ export async function placeStandardMarketBidWithDb(
       const previousBidderSnap = await tx.get(previousBidderRef);
       if (!previousBidderSnap.exists) throw new Error('PREVIOUS_BIDDER_NOT_FOUND');
       previousBidder = previousBidderSnap.data() || {};
+      if (!hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
+        throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
+      }
       if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
         throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
       }

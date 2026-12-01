@@ -41,6 +41,10 @@ export function MarketRecoveryNotice({ agent, audience, language }: MarketRecove
       ru: 'Поколение клуба покупателя изменилось.',
       en: 'The bidder club generation changed.',
     },
+    BIDDER_GENERATION_UNVERIFIABLE: {
+      ru: 'В старой записи ставки нет подтверждённого поколения клуба покупателя.',
+      en: 'The legacy bid has no verifiable bidder club generation.',
+    },
     AUCTION_PRICE_INVALID: {
       ru: 'Цена лота повреждена или не прошла проверку.',
       en: 'The lot price is malformed or failed validation.',
