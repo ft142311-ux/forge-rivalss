@@ -118,7 +118,7 @@ function MatchContent() {
         ? String(localCandidate.reportCollection || getCanonicalMatchReportCollection(localCandidate) || '')
         : '';
       const localMatch = localCandidate && profile &&
-        isMatchWithinClubLifetime(localCandidate, profile.createdAt) && isMatchParticipantGenerationCurrent(localCandidate, user.uid, profile.createdAt)
+        isMatchWithinClubLifetime(localCandidate, profile.createdAt) && isMatchParticipantGenerationCurrent(localCandidate, String(user?.uid || ''), profile.createdAt)
         ? { ...localCandidate, reportCollection: localCandidate.reportCollection || matchCollectionFromUrl || localCollectionName }
         : null;
 

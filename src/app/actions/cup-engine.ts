@@ -222,7 +222,7 @@ function resolveCupParticipantGenerationMarker(snapshotData: any, team: Team, se
     }
     return null;
   }
-  if (!Number.isSafeInteger(marker) || marker <= 0) {
+  if (marker === null || !Number.isSafeInteger(marker) || marker <= 0) {
     throw new Error('CUP_PARTICIPANT_GENERATION_MARKER_INVALID');
   }
   if (team.clubCreatedAtMs != null && Number(team.clubCreatedAtMs) !== marker) {
@@ -815,7 +815,7 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
     const actualMarker = data.clubCreatedAtMs == null ? null : Number(data.clubCreatedAtMs);
     const generationInvalid = participant.isBot === true
       ? expectedMarker !== null || actualMarker !== null
-      : !Number.isSafeInteger(expectedMarker) || expectedMarker <= 0 ||
+      : expectedMarker === null || !Number.isSafeInteger(expectedMarker) || expectedMarker <= 0 ||
         !Number.isSafeInteger(actualMarker) || actualMarker !== expectedMarker;
     return data.cupId !== ref.id ||
       Number(data.season) !== targetSeasonNumber ||
