@@ -231,6 +231,80 @@ test('Firestore Emulator rejects new auction bids without a stable bidder club g
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
 });
 
+test('Firestore Emulator rejects standard and Youth bids on legacy seller lots without a generation snapshot before charging escrow', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const standardSellerRef = db.collection('players_v14').doc('legacy-standard-seller-no-generation');
+  const youthSellerRef = db.collection('players_v14').doc('legacy-youth-seller-no-generation');
+  const standardBuyerRef = db.collection('players_v14').doc('legacy-standard-buyer-no-generation');
+  const youthBuyerRef = db.collection('players_v14').doc('legacy-youth-buyer-no-generation');
+  const standardLotRef = db.collection('market_v7').doc('legacy-standard-lot-no-generation');
+  const youthLotRef = db.collection('market_v7').doc('legacy-youth-lot-no-generation');
+
+  await standardSellerRef.set({
+    credits: 0,
+    ownedPlayers: [{
+      id: 'legacy-standard-player-no-generation',
+      transferMarketId: standardLotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await youthSellerRef.set({
+    credits: 0,
+    youthAcademyPlayers: [{
+      id: 'legacy-youth-player-no-generation',
+      transferMarketId: youthLotRef.id,
+      onTransferUntil: expiresAt,
+    }],
+  });
+  await standardBuyerRef.set({ credits: 1000, ownedPlayers: [] });
+  await youthBuyerRef.set({ credits: 1000, youthAcademyPlayers: [] });
+
+  await standardLotRef.set({
+    sellerId: standardSellerRef.id,
+    currentBid: 200,
+    startingPrice: 200,
+    currency: 'credits',
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'legacy-standard-player-no-generation', name: 'Legacy Standard Player' },
+  });
+  await youthLotRef.set({
+    sellerId: youthSellerRef.id,
+    isYouth: true,
+    currentBid: 100,
+    startingPrice: 100,
+    currency: 'credits',
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'legacy-youth-player-no-generation', name: 'Legacy Youth Player' },
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, standardBuyerRef.id, standardLotRef.id, 300),
+    /MARKET_SELLER_GENERATION_UNVERIFIABLE/,
+  );
+  await assert.rejects(
+    placeSpecialMarketBidWithDb(db, youthBuyerRef.id, youthLotRef.id, 150, 'youth', now),
+    /MARKET_SELLER_GENERATION_UNVERIFIABLE/,
+  );
+
+  assert.equal((await standardBuyerRef.get()).get('credits'), 1000);
+  assert.equal((await youthBuyerRef.get()).get('credits'), 1000);
+  assert.equal((await standardLotRef.get()).get('highestBidderId'), null);
+  assert.equal((await youthLotRef.get()).get('highestBidderId'), null);
+  assert.equal((await standardLotRef.get()).get('escrowedAmount'), undefined);
+  assert.equal((await youthLotRef.get()).get('escrowedAmount'), undefined);
+  assert.equal((await standardSellerRef.get()).get('ownedPlayers')[0].transferMarketId, standardLotRef.id);
+  assert.equal((await youthSellerRef.get()).get('youthAcademyPlayers')[0].transferMarketId, youthLotRef.id);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
 test('Firestore Emulator refunds the outbid manager and charges only the incremental amount for a same-bidder raise', {
   skip: !emulatorHost,
 }, async t => {
@@ -415,7 +489,7 @@ test('Firestore Emulator keeps Youth bids in credits and applies the same escrow
   });
   await db.collection('players_v14').doc('youth-bidder').set({ credits: 800, crystals: 500 });
   await db.collection('market_v7').doc('youth-lot').set({
-    sellerId: 'seller-1', isYouth: true, currency: 'credits',
+    sellerId: 'seller-1', sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'), isYouth: true, currency: 'credits',
     currentBid: 100, startingPrice: 100, highestBidderId: null,
     bidders: [], expiresAt, heroData: { id: 'youth-player', name: 'Youth Player' },
   });
@@ -726,6 +800,7 @@ test('Firestore Emulator standard transfer-market concurrent bids serialize with
   const lotRef = db.collection('market_v7').doc('standard-race');
   await lotRef.set({
     sellerId: 'standard-race-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,
@@ -771,6 +846,7 @@ test('Firestore Emulator standard transfer-market insufficient funds leave no pa
   const lotRef = db.collection('market_v7').doc('standard-poor-lot');
   await lotRef.set({
     sellerId: 'standard-poor-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,
@@ -995,6 +1071,7 @@ test('Firestore Emulator rejects malformed fractional auction balances without p
   const bidLot = db.collection('market_v7').doc('fractional-bid');
   await bidLot.set({
     sellerId: 'fractional-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,
@@ -1258,6 +1335,7 @@ test('Firestore Emulator rejects bids against a stale lot after the seller relis
   const staleLot = db.collection('market_v7').doc('older-listing');
   await staleLot.set({
     sellerId: 'relisted-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,
@@ -1300,6 +1378,7 @@ test('Firestore Emulator extends the seller reservation together with an anti-sn
   const lotRef = db.collection('market_v7').doc('anti-snipe-lot');
   await lotRef.set({
     sellerId: 'anti-snipe-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,
@@ -1376,7 +1455,7 @@ test('Firestore Emulator rejects a Youth bid against a stale seller reservation 
   });
   await db.collection('players_v14').doc('youth-buyer').set({ credits: 500 });
   await db.collection('market_v7').doc('stale-youth-lot').set({
-    sellerId: 'youth-seller', isYouth: true, currency: 'credits',
+    sellerId: 'youth-seller', sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'), isYouth: true, currency: 'credits',
     currentBid: 100, startingPrice: 100, highestBidderId: null,
     expiresAt, heroData: { id: 'youth-player' },
   });
@@ -1571,6 +1650,7 @@ test('Firestore Emulator rejects standard bids when a legacy lot records the sel
   const lotRef = db.collection('market_v7').doc('self-bid-lot');
   await lotRef.set({
     sellerId: 'self-bid-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 300,
@@ -2051,6 +2131,7 @@ test('Firestore Emulator rejects standard bids when the seller market ID exists 
   const lotRef = db.collection('market_v7').doc(marketId);
   await lotRef.set({
     sellerId: 'partial-lock-bid-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,
@@ -2089,6 +2170,7 @@ test('Firestore Emulator rejects a standard bid when a legacy seller has no rese
   await bidderRef.set({ credits: 1000, ownedPlayers: [] });
   await lotRef.set({
     sellerId: 'unreserved-legacy-seller',
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
     marketType: 'player',
     currency: 'credits',
     currentBid: 200,

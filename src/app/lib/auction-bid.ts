@@ -18,6 +18,9 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
+  if (!hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs')) {
+    throw new Error('MARKET_SELLER_GENERATION_UNVERIFIABLE');
+  }
   if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
     throw new Error('MARKET_SELLER_GENERATION_CHANGED');
   }
@@ -48,6 +51,9 @@ async function assertYouthMarketSellerListing(tx: any, db: any, lot: any, market
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
+  if (!hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs')) {
+    throw new Error('MARKET_SELLER_GENERATION_UNVERIFIABLE');
+  }
   if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
     throw new Error('MARKET_SELLER_GENERATION_CHANGED');
   }
