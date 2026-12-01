@@ -54,6 +54,32 @@ export function normalizeTournamentParticipantIds(value: unknown): string[] {
   return ids;
 }
 
+/** Require one immutable club-lifetime timestamp for every tournament entrant. */
+export function normalizeTournamentParticipantGenerationMap(
+  value: unknown,
+  participantIds: string[],
+): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(participantIds)) {
+    throw new Error('TOURNAMENT_PARTICIPANT_GENERATIONS_INVALID');
+  }
+  const source = value as Record<string, unknown>;
+  const generations: Record<string, number> = {};
+  for (const id of participantIds) {
+    const generationMs = source[id];
+    if (typeof generationMs !== 'number' || !Number.isSafeInteger(generationMs) || generationMs <= 0) {
+      throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_UNVERIFIABLE');
+    }
+    generations[id] = generationMs;
+  }
+  return generations;
+}
+
+/** Compare stored and current club generations without accepting UID reuse. */
+export function isTournamentParticipantGenerationCurrent(expected: unknown, actual: unknown): boolean {
+  return typeof expected === 'number' && Number.isSafeInteger(expected) && expected > 0 &&
+    typeof actual === 'number' && Number.isSafeInteger(actual) && actual > 0 && expected === actual;
+}
+
 function isValidParticipantCount(participantCount: number): boolean {
   return Number.isSafeInteger(participantCount) && participantCount >= 0;
 }

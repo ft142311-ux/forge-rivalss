@@ -6,6 +6,8 @@ import {
   canStartTournament,
   canEnterTournament,
   normalizeTournamentParticipantIds,
+  normalizeTournamentParticipantGenerationMap,
+  isTournamentParticipantGenerationCurrent,
   buildOlympicPairs,
 } from '../src/game/foundation/tournaments.ts';
 import { readFileSync } from 'node:fs';
@@ -49,6 +51,19 @@ test('participant IDs are normalized and duplicate or malformed rosters are reje
   }
 });
 
+test('tournament generation snapshots require one valid immutable generation per entrant', () => {
+  assert.deepEqual(normalizeTournamentParticipantGenerationMap({ 'manager-a': 1000, 'manager-b': 2000 }, ['manager-a', 'manager-b']), {
+    'manager-a': 1000,
+    'manager-b': 2000,
+  });
+  assert.equal(isTournamentParticipantGenerationCurrent(1000, 1000), true);
+  assert.equal(isTournamentParticipantGenerationCurrent(1000, 2000), false);
+  assert.equal(isTournamentParticipantGenerationCurrent(null, 1000), false);
+  for (const value of [null, {}, { 'manager-a': 1000 }, { 'manager-a': 0, 'manager-b': 2000 }, { 'manager-a': '1000', 'manager-b': 2000 }]) {
+    assert.throws(() => normalizeTournamentParticipantGenerationMap(value, ['manager-a', 'manager-b']), /TOURNAMENT_PARTICIPANT_GENERATION/);
+  }
+});
+
 test('Olympic bracket pairing rejects duplicate entrants and invalid round numbers', () => {
   assert.deepEqual(buildOlympicPairs(['a', 'b', 'c'], 2), [
     { homeId: 'a', awayId: 'b', round: 2 },
@@ -74,4 +89,13 @@ test('foundation tournament creation, registration and start use separate capaci
   assert.match(register, /canRegisterTournament\(rule, participants\.length \+ 1\)/);
   assert.doesNotMatch(register, /canEnterTournament\(/);
   assert.match(start, /canStartTournament\(rule, participants\.length\)/);
+});
+
+
+test('foundation tournament lifecycle snapshots and verifies every participant club generation', () => {
+  assert.match(source, /participantClubCreatedAtMs/);
+  assert.match(source, /normalizeTournamentParticipantGenerationMap\(data\.participantClubCreatedAtMs, participants\)/);
+  assert.match(source, /assertFoundationTournamentGeneration\(/);
+  assert.match(source, /generationCheckIds/);
+  assert.match(source, /participants\.map\(participantId => t\.get\(getFoundationManagerRef\(db, participantId\)\)\)/);
 });
