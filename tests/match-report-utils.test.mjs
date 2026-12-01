@@ -156,7 +156,7 @@ test('Pyramid Cup reports are fenced to the exact published club generation', ()
   assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-3', new Date(generation)), false);
   assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: null }, 'manager-1', new Date(generation)), false);
   assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined }, 'manager-1', new Date(generation)), false);
-  const legacyMatch = { ...match, participantGenerationVersion: 0 };
+  const legacyMatch = { ...match, participantGenerationVersion: 0, startTime: new Date(generation) };
   delete legacyMatch.homeClubCreatedAtMs;
   delete legacyMatch.awayClubCreatedAtMs;
   assert.equal(isMatchParticipantGenerationCurrent(legacyMatch, 'manager-1', new Date(generation)), true);
