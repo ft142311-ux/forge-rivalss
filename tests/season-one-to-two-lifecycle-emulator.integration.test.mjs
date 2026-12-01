@@ -83,6 +83,7 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
   const planRef = db.collection('league_season_rollovers_v1').doc('S2');
   const archiveRef = db.collection('league_season_archives_v1').doc('S1');
   const humanId = 'HUMAN_SEASON_LIFECYCLE';
+  const humanCreatedAt = new Date(Date.UTC(2026, 10, 1, 0, 0, 0));
   const humanProfileRef = db.collection('players_v14').doc(humanId);
   const humanSlotRef = db.collection('league_slots_v1').doc('S1_LALPHA_D1_G1_R1');
   const awardLedgerRef = db.collection('economy_transactions').doc('season_1_HUMAN_SEASON_LIFECYCLE');
@@ -132,6 +133,7 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
     uid: humanId,
     clubName: 'Season Lifecycle Human Club',
     displayName: 'Season Lifecycle Human Club',
+    createdAt: humanCreatedAt,
     credits: 1_000_000,
     trophies: [],
     seasonAwards: {},
@@ -181,6 +183,7 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
             status: isHuman ? 'OCCUPIED' : 'FREE',
             occupantId: isHuman ? humanId : null,
             occupancyGeneration: isHuman ? 11 : 0,
+            occupantCreatedAtMs: isHuman ? humanCreatedAt.getTime() : null,
           },
         });
       }
@@ -193,6 +196,24 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
     }
   }
   assert.equal(totalFixtures, 840);
+  slotWrites.push({
+    ref: db.collection('league_slot_history_v1').doc('S1_LALPHA_D1_G1_R1_G11'),
+    data: {
+      slotId: 'S1_LALPHA_D1_G1_R1',
+      season: 1,
+      leagueId: 'ALPHA',
+      division: 1,
+      group: 1,
+      rank: 1,
+      generation: 11,
+      newOccupantType: 'USER',
+      newOccupantId: humanId,
+      newOwnerUid: humanId,
+      newClubId: humanId,
+      newClubCreatedAtMs: humanCreatedAt.getTime(),
+      createdAt: humanCreatedAt,
+    },
+  });
 
   const writes = [...tableWrites, ...slotWrites, ...matchWrites];
   for (let offset = 0; offset < writes.length; offset += 400) {
@@ -306,6 +327,9 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
   assert.equal(preservedProfile.get('trophies').length, 2);
   assert.equal(preservedSlot.get('occupantId'), humanId);
   assert.equal(preservedSlot.get('occupancyGeneration'), 11);
+  assert.equal(preservedSlot.get('occupantCreatedAtMs'), humanCreatedAt.getTime());
+  assert.equal(preservedProfile.get('createdAt').toMillis(), humanCreatedAt.getTime());
   assert.equal(preservedSourceFixture.get('isFinished'), true);
   assert.equal((await awardLedgerRef.get()).get('amount'), 4_000_000);
+  assert.equal((await awardLedgerRef.get()).get('clubCreatedAtMs'), humanCreatedAt.getTime());
 });
