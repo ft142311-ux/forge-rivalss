@@ -7,6 +7,8 @@ import {
   shouldPersistSeasonTrophies,
   resolveSeasonAwardBalance,
   resolveSeasonAwardTrophyState,
+  resolveSeasonAwardGenerationState,
+  isSeasonAwardLedgerBoundToGeneration,
 } from '../src/app/actions/season-awards-policy.ts';
 
 test('season reward idempotency accepts only an unapplied valid season', () => {
@@ -124,4 +126,75 @@ test('season award trophy validation refuses malformed trophy collection instead
 test('malformed season award containers and markers block accounting completion', () => {
   assert.equal(resolveSeasonAwardRecipientState(true, false, { seasonAwards: [] }, 4), 'ACCOUNTING_CONFLICT');
   assert.equal(resolveSeasonAwardRecipientState(true, false, { seasonAwards: { S4: 'paid' } }, 4), 'ACCOUNTING_CONFLICT');
+});
+
+
+test('season award generation accepts an exact immutable slot snapshot', () => {
+  const createdAtMs = Date.parse('2026-11-01T00:00:00.000Z');
+  const result = resolveSeasonAwardGenerationState(
+    true, false,
+    { status: 'OCCUPIED', occupantId: 'club-a', occupancyGeneration: 1, occupantCreatedAtMs: createdAtMs },
+    null, { createdAt: '2026-11-01T00:00:00.000Z' }, 'club-a',
+  );
+  assert.deepEqual(result, { status: 'READY', clubCreatedAtMs: createdAtMs });
+});
+
+test('season award generation rejects a reused UID whose profile creation time changed', () => {
+  const oldCreatedAtMs = Date.parse('2026-10-01T00:00:00.000Z');
+  const result = resolveSeasonAwardGenerationState(
+    true, false,
+    { status: 'OCCUPIED', occupantId: 'club-a', occupancyGeneration: 2, occupantCreatedAtMs: oldCreatedAtMs },
+    null, { createdAt: new Date('2026-11-01T00:00:00.000Z') }, 'club-a',
+  );
+  assert.deepEqual(result, { status: 'GENERATION_CHANGED' });
+});
+
+test('legacy registration history verifies only the matching occupancy generation and close creation timestamp', () => {
+  const createdAtMs = Date.parse('2026-11-01T00:00:00.000Z');
+  const result = resolveSeasonAwardGenerationState(
+    true, true,
+    { status: 'OCCUPIED', occupantId: 'club-a', occupancyGeneration: 4 },
+    { generation: 4, newOccupantId: 'club-a', createdAt: new Date(createdAtMs + 2) },
+    { createdAt: new Date(createdAtMs) }, 'club-a',
+  );
+  assert.deepEqual(result, { status: 'READY', clubCreatedAtMs: createdAtMs });
+});
+
+test('missing slot history and generation markers fail closed', () => {
+  assert.deepEqual(
+    resolveSeasonAwardGenerationState(true, false,
+      { status: 'OCCUPIED', occupantId: 'club-a', occupancyGeneration: 1 },
+      null, { createdAt: '2026-11-01T00:00:00.000Z' }, 'club-a'),
+    { status: 'GENERATION_UNVERIFIABLE' },
+  );
+  assert.deepEqual(
+    resolveSeasonAwardGenerationState(false, false, null, null,
+      { createdAt: '2026-11-01T00:00:00.000Z' }, 'club-a'),
+    { status: 'SLOT_MISSING' },
+  );
+});
+
+test('season award generation rejects a mismatched slot-history owner or generation', () => {
+  const createdAtMs = Date.parse('2026-11-01T00:00:00.000Z');
+  assert.deepEqual(
+    resolveSeasonAwardGenerationState(true, true,
+      { status: 'OCCUPIED', occupantId: 'club-a', occupancyGeneration: 2, occupantCreatedAtMs: createdAtMs },
+      { generation: 1, newOccupantId: 'club-a' },
+      { createdAt: createdAtMs }, 'club-a'),
+    { status: 'GENERATION_CHANGED' },
+  );
+  assert.deepEqual(
+    resolveSeasonAwardGenerationState(true, false,
+      { status: 'OCCUPIED', occupantId: 'club-b', occupancyGeneration: 2, occupantCreatedAtMs: createdAtMs },
+      null, { createdAt: createdAtMs }, 'club-a'),
+    { status: 'SLOT_OWNER_MISMATCH' },
+  );
+});
+
+test('an existing season reward ledger is bound to the same club generation', () => {
+  const createdAtMs = Date.parse('2026-11-01T00:00:00.000Z');
+  assert.equal(isSeasonAwardLedgerBoundToGeneration(false, null, createdAtMs), true);
+  assert.equal(isSeasonAwardLedgerBoundToGeneration(true, { clubCreatedAtMs: createdAtMs }, createdAtMs), true);
+  assert.equal(isSeasonAwardLedgerBoundToGeneration(true, { clubCreatedAtMs: createdAtMs - 1 }, createdAtMs), false);
+  assert.equal(isSeasonAwardLedgerBoundToGeneration(true, { amount: 500 }, createdAtMs), false);
 });

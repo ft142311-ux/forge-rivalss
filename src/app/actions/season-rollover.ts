@@ -7,7 +7,7 @@ import { buildPromotionRelegationGroups, validateRolloverPlan } from './season-r
 import { isSeasonArchiveReadyToComplete, validateSeasonArchiveRolloverPlan, validateSeasonArchiveSnapshot } from './season-archive';
 import { runTwoPhaseSeasonOrchestration } from './season-orchestration';
 import { isValidCleanSeasonOneBoundary } from './season-boundary';
-import { resolveSeasonAwardBalance, resolveSeasonAwardRecipientState, resolveSeasonAwardTrophyState, shouldPersistSeasonTrophies } from './season-awards-policy';
+import { resolveSeasonAwardBalance, resolveSeasonAwardRecipientState, resolveSeasonAwardTrophyState, shouldPersistSeasonTrophies, resolveSeasonAwardGenerationState, isSeasonAwardLedgerBoundToGeneration } from './season-awards-policy';
 import { applySeasonAwardRecipients } from './season-award-reconciliation';
 
 const LEAGUE_ID = 'ALPHA';
@@ -210,16 +210,25 @@ async function applySeasonAwards(db: any, sourceSeason: number, standings: Recor
     const { uid, level, group, row, prize, isChampion, isPyramidWinner } = recipient;
     const playerRef = db.collection('players_v14').doc(uid);
     const txRef = db.collection('economy_transactions').doc(`season_${sourceSeason}_${uid}`);
+    const slotRef = db.collection('league_slots_v1').doc(`S${sourceSeason}_L${LEAGUE_ID}_D${level}_G${group}_R${Number(row.rank)}`);
     const result = await db.runTransaction(async (t: any) => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
       const lockRef = db.collection('system_v1').doc('season_rollover_v1');
-      const [lockSnap, playerSnap, transactionSnap] = await Promise.all([t.get(lockRef), t.get(playerRef), t.get(txRef)]);
+      const [lockSnap, playerSnap, transactionSnap, slotSnap] = await Promise.all([
+        t.get(lockRef), t.get(playerRef), t.get(txRef), t.get(slotRef),
+      ]);
       const currentLock = lockSnap.exists ? lockSnap.data() || {} : {};
       const nowMs = Date.now();
       if (currentLock.ownerId !== lock.ownerId || currentLock.token !== lock.token ||
           Number(currentLock.expiresAtMs || 0) <= nowMs) {
         throw new Error('SEASON_ROLLOVER_LOCK_LOST');
       }
+      const slot = slotSnap.exists ? slotSnap.data() || {} : {};
+      const generation = Number(slot.occupancyGeneration);
+      const historyRef = Number.isSafeInteger(generation) && generation > 0
+        ? db.collection('league_slot_history_v1').doc(`${slotRef.id}_G${generation}`)
+        : null;
+      const historySnap = historyRef ? await t.get(historyRef) : null;
       t.set(lockRef, { expiresAtMs: nowMs + SEASON_ROLLOVER_LOCK_TTL_MS, renewedAtMs: nowMs }, { merge: true });
       const player = playerSnap.exists ? playerSnap.data() || {} : {};
       const recipientState = resolveSeasonAwardRecipientState(playerSnap.exists, transactionSnap.exists, player, sourceSeason);
@@ -233,6 +242,26 @@ async function applySeasonAwards(db: any, sourceSeason: number, standings: Recor
       // payment as settled, but do not attempt to update a document that is gone.
       if (recipientState === 'ALREADY_APPLIED' && !playerSnap.exists) {
         return { settled: true, prize, trophy: Boolean(isChampion || isPyramidWinner) };
+      }
+
+      const generationState = resolveSeasonAwardGenerationState(
+        slotSnap.exists,
+        Boolean(historySnap?.exists),
+        slot,
+        historySnap?.exists ? historySnap.data() || {} : null,
+        player,
+        uid,
+      );
+      if (generationState.status !== 'READY') {
+        if (recipientState === 'ALREADY_APPLIED') return { settled: true, prize, trophy: false };
+        return { settled: false, prize, trophy: false, accountingConflict: true };
+      }
+      if (!isSeasonAwardLedgerBoundToGeneration(
+        transactionSnap.exists,
+        transactionSnap.exists ? transactionSnap.data() || {} : null,
+        generationState.clubCreatedAtMs,
+      )) {
+        return { settled: true, prize, trophy: false };
       }
 
       const trophyState = resolveSeasonAwardTrophyState(
@@ -288,7 +317,7 @@ async function applySeasonAwards(db: any, sourceSeason: number, standings: Recor
 
       t.update(playerRef, {
         credits: balance.balanceAfter,
-        seasonAwards: { ...awards, [awardKey]: { season: sourceSeason, division: level, group, rank: Number(row.rank), prize, awardedAt: FieldValue.serverTimestamp() } },
+        seasonAwards: { ...awards, [awardKey]: { season: sourceSeason, division: level, group, rank: Number(row.rank), prize, clubCreatedAtMs: generationState.clubCreatedAtMs, awardedAt: FieldValue.serverTimestamp() } },
         ...(persistTrophies ? { trophies } : {}),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -304,6 +333,7 @@ async function applySeasonAwards(db: any, sourceSeason: number, standings: Recor
         rank: Number(row.rank),
         balanceBefore: balance.balanceBefore,
         balanceAfter: balance.balanceAfter,
+        clubCreatedAtMs: generationState.clubCreatedAtMs,
         timestamp: FieldValue.serverTimestamp(),
       });
       return { settled: true, prize, trophy: shouldAddCup || shouldAddPyramidCup || Boolean(isChampion || isPyramidWinner) };
@@ -1065,7 +1095,20 @@ export async function prepareSeasonRollover(db: any, sourceSeason: number, targe
       groupSlots,
     );
     if (rows.length !== TEAMS_PER_GROUP) return { ready: false, reason: 'STANDINGS_TEAM_COUNT_INVALID', group: key, count: rows.length };
-    standings[key] = rows.map((row, i) => ({ ...row, rank: i + 1 }));
+    standings[key] = rows.map((row, i) => {
+      const rank = i + 1;
+      const slot = groupSlots.find((candidate: any) =>
+        Number(candidate.rank) === rank &&
+        String(candidate.status || '') === 'OCCUPIED' &&
+        String(candidate.occupantId || '') === String(row.id || ''),
+      );
+      const clubCreatedAtMs = Number(slot?.occupantCreatedAtMs);
+      return {
+        ...row,
+        rank,
+        ...(Number.isSafeInteger(clubCreatedAtMs) && clubCreatedAtMs > 0 ? { clubCreatedAtMs } : {}),
+      };
+    });
   }
 
   // Keep the complete immutable match snapshot in the parent document before

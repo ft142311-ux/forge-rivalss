@@ -148,6 +148,7 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
           status: id === HUMAN_ID ? 'OCCUPIED' : 'FREE',
           occupantId: id === HUMAN_ID ? HUMAN_ID : null,
           occupancyGeneration: id === HUMAN_ID ? 11 : 0,
+          occupantCreatedAtMs: id === HUMAN_ID ? Date.parse('2026-11-01T00:00:00.000Z') : null,
           id,
         };
       });
@@ -175,6 +176,24 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
     }
   }
   assert.equal(totalFixtures.length, 840);
+  seedWrites.push({
+    ref: db.collection('league_slot_history_v1').doc('S1_LALPHA_D1_G1_R1_G11'),
+    data: {
+      slotId: 'S1_LALPHA_D1_G1_R1',
+      season: 1,
+      leagueId: 'ALPHA',
+      division: 1,
+      group: 1,
+      rank: 1,
+      generation: 11,
+      newOccupantType: 'USER',
+      newOccupantId: HUMAN_ID,
+      newOwnerUid: HUMAN_ID,
+      newClubId: HUMAN_ID,
+      newClubCreatedAtMs: Date.parse('2026-11-01T00:00:00.000Z'),
+      createdAt: new Date('2026-11-01T00:00:00.000Z'),
+    },
+  });
 
   const allTeamIds = new Set();
   for (const fixture of totalFixtures) {
@@ -243,6 +262,8 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   const s2HumanSlots = s2Slots.docs.filter(doc => doc.get('occupantId') === HUMAN_ID);
   assert.equal(s2HumanSlots.length, 1);
   assert.equal(s2HumanSlots[0].get('status'), 'OCCUPIED');
+  assert.equal(s2HumanSlots[0].get('occupancyGeneration'), 1);
+  assert.equal(s2HumanSlots[0].get('occupantCreatedAtMs'), Date.parse('2026-11-01T00:00:00.000Z'));
 
   const published = await publishPreparedSeason();
   assert.equal(published.success, true, JSON.stringify(published));

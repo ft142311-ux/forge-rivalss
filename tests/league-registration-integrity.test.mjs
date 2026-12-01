@@ -113,3 +113,14 @@ test('canonical league pyramid contains exactly 120 unique slots across 15 group
   assert.equal(slots.filter((slot) => slot.division === 3).length, 32);
   assert.equal(slots.filter((slot) => slot.division === 4).length, 64);
 });
+
+
+test('registration binds the profile, occupied slot and immutable history to one club creation timestamp', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../functions/index.js', import.meta.url), 'utf8');
+  assert.match(source, /const clubCreatedAt = new Date\(\)/);
+  assert.match(source, /occupantCreatedAtMs: clubCreatedAt\.getTime\(\)/);
+  assert.match(source, /newClubCreatedAtMs: clubCreatedAt\.getTime\(\)/);
+  assert.match(source, /createdAt: clubCreatedAt, updatedAt: serverTimestamp\(\)/);
+  assert.match(source, /occupancyGeneration: targetGeneration/);
+});

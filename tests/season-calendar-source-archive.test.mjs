@@ -29,3 +29,18 @@ test('normal season publication and activation remain bound to the completed sou
   assert.ok(activate.includes('isPlanBoundToValidatedSourceArchive(sourceArchiveValidation, plan)'));
   assert.ok(activate.indexOf('sourceArchiveValidation.valid') < activate.indexOf('commitSeasonActivation'));
 });
+
+
+test('prepared season slots snapshot each human club generation before any target-world write', async () => {
+  const source = await readFile(sourceUrl, 'utf8');
+  const preflightStart = source.indexOf('const preparedClubCreatedAtMsById');
+  const firstWorldWrite = source.indexOf('await lease.commit([{ ref: configRef');
+  assert.ok(preflightStart >= 0);
+  assert.ok(firstWorldWrite > preflightStart);
+  const preflight = source.slice(preflightStart, firstWorldWrite);
+  assert.match(preflight, /db\.getAll\(\.\.\.profileRefs\)/);
+  assert.match(preflight, /PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE/);
+  assert.match(preflight, /PREPARED_SLOT_GENERATION_SNAPSHOT_CONFLICT/);
+  assert.match(source, /occupancyGeneration: isHumanClub \? 1 : 0/);
+  assert.match(source, /occupantCreatedAtMs: isHumanClub \? placedCreatedAtMs : null/);
+});

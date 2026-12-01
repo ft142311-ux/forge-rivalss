@@ -13,7 +13,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const serverTimestamp = () => new Date();
 
-const REGISTRATION_VERSION = '169';
+const REGISTRATION_VERSION = '170';
 
 // ============ Р“Р•РќР•Р РђР¦РРЇ РЎРћРЎРўРђР’Рђ (SERVER-SIDE) ============
 
@@ -257,10 +257,12 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
       // --- 2. Р’РЎР• Р—РђРџРРЎР (WRITES) ---
       console.log('[INIT] Transaction: Proceeding to WRITES');
 
+      const clubCreatedAt = new Date();
       t.update(slotDoc.ref, {
         status: 'OCCUPIED',
         occupantId: userId,
         occupancyGeneration: targetGeneration,
+        occupantCreatedAtMs: clubCreatedAt.getTime(),
         lastOccupantId: botId,
         lastTransitionReason: 'NEW_REGISTRATION',
         lastTransitionAt: serverTimestamp(),
@@ -287,6 +289,7 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         newOccupantId: userId,
         newOwnerUid: userId,
         newClubId: userId,
+        newClubCreatedAtMs: clubCreatedAt.getTime(),
         reason: 'NEW_REGISTRATION',
         operationId: userId,
         createdAt: serverTimestamp()
@@ -316,7 +319,7 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         selectedLeagueId: leagueId, leagueLevel: slot.division, groupId: slot.group, rank: slot.rank,
         credits: 1000000, crystals: 50, experiencePoints: 0, managerLevel: 1,
         lastProcessedSeason: seasonNum, lastLoginDate: new Date().toISOString(),
-        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        createdAt: clubCreatedAt, updatedAt: serverTimestamp(),
         version: 140, ownedPlayers: startingSquad,
         lineup: {
           carry: startingSquad[0].id, mid: startingSquad[1].id, offlane: startingSquad[2].id,

@@ -165,3 +165,81 @@ export function isRolloverPlanPublicationReady(plan: any): boolean {
   if (plan.mode === 'recovery_carry_forward') return true;
   return plan.awards?.ready === true;
 }
+
+
+function seasonAwardTimestampToMillis(value: any): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof value.toMillis === 'function') {
+    const result = Number(value.toMillis());
+    return Number.isFinite(result) ? result : NaN;
+  }
+  if (value && typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return date instanceof Date ? date.getTime() : NaN;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
+export type SeasonAwardGenerationResult =
+  | { status: 'READY'; clubCreatedAtMs: number }
+  | { status: 'SLOT_MISSING' | 'SLOT_OWNER_MISMATCH' | 'GENERATION_UNVERIFIABLE' | 'GENERATION_CHANGED' };
+
+/** Bind a season reward to the exact club occupying its permanent league slot. */
+export function resolveSeasonAwardGenerationState(
+  slotExists: boolean,
+  historyExists: boolean,
+  slot: any,
+  history: any,
+  player: any,
+  uid: string,
+): SeasonAwardGenerationResult {
+  if (!slotExists) return { status: 'SLOT_MISSING' };
+  if (slot?.status !== 'OCCUPIED' || String(slot?.occupantId || '') !== uid) {
+    return { status: 'SLOT_OWNER_MISMATCH' };
+  }
+  const generation = Number(slot?.occupancyGeneration);
+  if (!Number.isSafeInteger(generation) || generation < 1) return { status: 'GENERATION_UNVERIFIABLE' };
+  const profileCreatedAtMs = seasonAwardTimestampToMillis(player?.createdAt);
+  if (!Number.isFinite(profileCreatedAtMs) || profileCreatedAtMs <= 0) return { status: 'GENERATION_UNVERIFIABLE' };
+
+  const slotCreatedAtMs = seasonAwardTimestampToMillis(slot?.occupantCreatedAtMs);
+  if (Number.isFinite(slotCreatedAtMs) && slotCreatedAtMs > 0) {
+    if (slotCreatedAtMs !== profileCreatedAtMs) return { status: 'GENERATION_CHANGED' };
+    if (historyExists) {
+      if (Number(history?.generation) !== generation || String(history?.newOccupantId || '') !== uid) {
+        return { status: 'GENERATION_CHANGED' };
+      }
+      const historyCreatedAtMs = seasonAwardTimestampToMillis(history?.newClubCreatedAtMs);
+      if (Number.isFinite(historyCreatedAtMs) && historyCreatedAtMs !== slotCreatedAtMs) {
+        return { status: 'GENERATION_CHANGED' };
+      }
+    }
+    return { status: 'READY', clubCreatedAtMs: profileCreatedAtMs };
+  }
+
+  if (!historyExists || Number(history?.generation) !== generation ||
+      String(history?.newOccupantId || '') !== uid) return { status: 'GENERATION_UNVERIFIABLE' };
+  const historicalCreatedAtMs = seasonAwardTimestampToMillis(history?.newClubCreatedAtMs ?? history?.createdAt);
+  if (!Number.isFinite(historicalCreatedAtMs) || Math.abs(historicalCreatedAtMs - profileCreatedAtMs) > 5_000) {
+    return { status: 'GENERATION_CHANGED' };
+  }
+  return { status: 'READY', clubCreatedAtMs: profileCreatedAtMs };
+}
+
+/** Existing reward ledgers must not be re-used by a later club generation. */
+export function isSeasonAwardLedgerBoundToGeneration(
+  ledgerExists: boolean,
+  ledger: any,
+  clubCreatedAtMs: number,
+): boolean {
+  if (!ledgerExists) return true;
+  const ledgerCreatedAtMs = seasonAwardTimestampToMillis(ledger?.clubCreatedAtMs);
+  return Number.isFinite(ledgerCreatedAtMs) && ledgerCreatedAtMs === clubCreatedAtMs;
+}

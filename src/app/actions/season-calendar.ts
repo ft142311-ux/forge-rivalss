@@ -43,6 +43,26 @@ const CALENDAR_REVISION = 4;
 const FIRST_SEASON_START_ISO = '2026-09-21T15:00:00.000Z'; // 18:00 MSK
 const BATCH_LIMIT = 450;
 
+function timestampValueToMillis(value: any): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof value.toMillis === 'function') {
+    const result = Number(value.toMillis());
+    return Number.isFinite(result) ? result : NaN;
+  }
+  if (value && typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return date instanceof Date ? date.getTime() : NaN;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
 /**
  * A normal rollover plan is publishable only while it is still bound to the
  * completed source-season archive. Recovery carry-forward plans intentionally
@@ -867,7 +887,10 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
   // Preflight every existing target slot against the immutable rollover placement
   // before the first target-world write. A retry must never silently evict a
   // human club or replace a conflicting occupant from a partially built world.
+  const preparedClubCreatedAtMsById = new Map<string, number>();
   if (rolloverPlan) {
+    const preparedSlotSnapshots = new Map<string, any>();
+    const plannedHumanIds = new Set<string>();
     for (let index = 1; index <= TOTAL_GROUPS; index++) {
       const { tier, group } = getGroupCoordinates(index);
       const seededTeams = rolloverPlan.groups?.[`D${tier}-G${group}`];
@@ -880,17 +903,52 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
         const plannedId = String(seededTeams[rank - 1]?.id || '');
         const slotId = `S${seasonNumber}_L${LEAGUE_ID}_D${tier}_G${group}_R${rank}`;
         const slotSnap = await db.collection('league_slots_v1').doc(slotId).get();
-        const decision = resolvePreparedSlotRetry(slotSnap.exists ? slotSnap.data() || {} : null, plannedId);
+        const existingSlot = slotSnap.exists ? slotSnap.data() || {} : null;
+        const decision = resolvePreparedSlotRetry(existingSlot, plannedId);
         if (!decision.ready) {
           return { success: false, action: 'WORLD_BUILDING', worldReady: current.worldReady === true,
             seasonNumber: activeSeasonBefore, targetSeasonNumber: seasonNumber,
             reason: decision.reason, slotId, plannedTeamId: plannedId,
-            existingOccupantId: String((slotSnap.data() || {}).occupantId || ''), writesStarted: false };
+            existingOccupantId: String(existingSlot?.occupantId || ''), writesStarted: false };
         }
+        preparedSlotSnapshots.set(slotId, existingSlot);
+        if (plannedId && !plannedId.startsWith('BOT_')) plannedHumanIds.add(plannedId);
+      }
+    }
+
+    const profileRefs = [...plannedHumanIds].map(uid => db.collection('players_v14').doc(uid));
+    const profileSnapshots = profileRefs.length ? await db.getAll(...profileRefs) : [];
+    for (let index = 0; index < profileSnapshots.length; index++) {
+      const profileSnap = profileSnapshots[index];
+      const uid = profileRefs[index].id;
+      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
+      const createdAtMs = timestampValueToMillis(profile.createdAt);
+      if (!profileSnap.exists || !Number.isFinite(createdAtMs) || createdAtMs <= 0) {
+        return {
+          success: false, action: 'WORLD_BUILDING', worldReady: current.worldReady === true,
+          seasonNumber: activeSeasonBefore, targetSeasonNumber: seasonNumber,
+          reason: 'PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE', participantId: uid,
+          writesStarted: false,
+        };
+      }
+      preparedClubCreatedAtMsById.set(uid, createdAtMs);
+    }
+
+    for (const [slotId, existingSlot] of preparedSlotSnapshots) {
+      if (!existingSlot || String(existingSlot.status || '') !== 'OCCUPIED') continue;
+      const uid = String(existingSlot.occupantId || '');
+      const expectedCreatedAtMs = preparedClubCreatedAtMsById.get(uid);
+      const savedCreatedAtMs = timestampValueToMillis(existingSlot.occupantCreatedAtMs);
+      if (!expectedCreatedAtMs || !Number.isFinite(savedCreatedAtMs) || savedCreatedAtMs !== expectedCreatedAtMs) {
+        return {
+          success: false, action: 'WORLD_BUILDING', worldReady: current.worldReady === true,
+          seasonNumber: activeSeasonBefore, targetSeasonNumber: seasonNumber,
+          reason: 'PREPARED_SLOT_GENERATION_SNAPSHOT_CONFLICT', slotId, participantId: uid,
+          writesStarted: false,
+        };
       }
     }
   }
-
   // The active world remains registration-ready while the next world is built.
   // Prepared readiness is tracked separately and becomes true only after all
   // 15 groups, 120 slots and 840 matches pass the canonical gate.
@@ -990,6 +1048,10 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       const placedTeam = Array.isArray(seededTeams) ? seededTeams[rank - 1] : null;
       const placedId = String(placedTeam?.id || '');
       const isHumanClub = Boolean(placedId && !placedId.startsWith('BOT_'));
+      const placedCreatedAtMs = isHumanClub ? preparedClubCreatedAtMsById.get(placedId) ?? null : null;
+      if (isHumanClub && rolloverPlan && !Number.isFinite(placedCreatedAtMs)) {
+        throw new Error(`PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE:${placedId}`);
+      }
       const slotDecision = rolloverPlan
         ? resolvePreparedSlotRetry(slotSnap.exists ? slotSnap.data() || {} : null, placedId)
         : { ready: true, action: slotSnap.exists ? 'PRESERVE' : 'CREATE' };
@@ -1001,6 +1063,8 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
           season: seasonNumber, leagueId: LEAGUE_ID, division: tier, group, rank,
           status: isHumanClub ? 'OCCUPIED' : 'FREE',
           occupantId: isHumanClub ? placedId : null,
+          occupancyGeneration: isHumanClub ? 1 : 0,
+          occupantCreatedAtMs: isHumanClub ? placedCreatedAtMs : null,
           updatedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
         batchCount++;
