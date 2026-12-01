@@ -29,6 +29,44 @@ export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): bo
   return typeof matchAt === 'number' && matchAt >= createdAt;
 }
 
+/**
+ * A Pyramid Cup entry is frozen to the club generation present when the Cup
+ * was published. A recycled UID must not inherit that entry's reports or XP.
+ * Legacy fixtures without generation metadata remain readable until the Cup
+ * cycle repairs them from immutable participant-snapshot documents.
+ */
+export function isMatchParticipantGenerationCurrent(
+  match: any,
+  uid: string,
+  profileCreatedAt: any,
+  allowLegacyMissingMarker = true,
+): boolean {
+  const mode = String(match?.matchType || match?.type || '').trim().toLowerCase();
+  const isCup = mode === 'cup' || mode === 'pyramid-cup' ||
+    match?.source === 'pyramid-cup' || Boolean(String(match?.cupId || '').trim());
+  if (!isCup) return true;
+
+  const managerId = String(uid || '').trim();
+  if (!managerId) return false;
+  const homeId = String(match?.homeId ?? match?.homeUid ?? match?.hostId ?? '').trim();
+  const awayId = String(match?.awayId ?? match?.awayUid ?? match?.challengerId ?? '').trim();
+  const side = managerId === homeId ? 'home' : managerId === awayId ? 'away' : null;
+  if (!side) return false;
+
+  const markerField = side === 'home' ? 'homeClubCreatedAtMs' : 'awayClubCreatedAtMs';
+  const hasMarker = Object.prototype.hasOwnProperty.call(match || {}, markerField);
+  const rawVersion = match?.participantGenerationVersion;
+  const version = rawVersion == null ? 0 : Number(rawVersion);
+  if (!Number.isSafeInteger(version) || version < 0 || version > 1) return false;
+  if (!hasMarker) return allowLegacyMissingMarker && version === 0;
+  if (match[markerField] === null || match[markerField] === undefined) return false;
+
+  const expectedCreatedAtMs = Number(match[markerField]);
+  const actualCreatedAtMs = timestampToMillis(profileCreatedAt);
+  return Number.isSafeInteger(expectedCreatedAtMs) && expectedCreatedAtMs > 0 &&
+    Number.isSafeInteger(actualCreatedAtMs) && actualCreatedAtMs === expectedCreatedAtMs;
+}
+
 export function resolveMatchSimulation(matchData: any): any | null {
   if (!matchData) return null;
   return matchData.simulation || {

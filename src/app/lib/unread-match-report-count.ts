@@ -1,6 +1,6 @@
 import { getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from './match-storage';
 import { getReportTimestamp } from './report-unread-cutoff';
-import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
 
 export type UnreadMatchReportRecord = {
   id: string;
@@ -96,6 +96,7 @@ export function countUnreadMatchReportRecords(
       String(match.groupId || '') === groupId &&
       [Number(match.homeRank), Number(match.awayRank)].includes(leagueRank);
     if (!participant && !rankBasedLeagueParticipant) continue;
+    if (!isMatchParticipantGenerationCurrent(match, managerId, profileCreatedAt)) continue;
     // Different collections may contain different matches with the same Firestore ID.
     // Collapse only explicit shared identities or copies whose mode points elsewhere.
     unreadIds.add(copyKey);

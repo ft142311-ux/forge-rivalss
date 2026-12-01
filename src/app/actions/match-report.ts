@@ -4,7 +4,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
-import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
 
@@ -97,6 +97,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
       ? await isRankBasedLeagueParticipant(db, uid, match, copy.collectionName, profile)
       : false;
     if (!participant && !rankParticipant) continue;
+    if (!isMatchParticipantGenerationCurrent(match, uid, profile.createdAt)) continue;
     authorized.push({
       collectionName: copy.collectionName,
       index: copy.index,
@@ -182,6 +183,7 @@ export async function markMatchViewedAction(idToken: string, matchId: string, re
           ? await isRankBasedLeagueParticipant(db, uid, match, candidates[index].collectionName, profile)
           : false;
         if (!participant && !rankParticipant) continue;
+        if (!isMatchParticipantGenerationCurrent(match, uid, profile.createdAt)) continue;
         if (!isMatchReportFinished(match)) {
           unfinishedParticipantFound = true;
           continue;

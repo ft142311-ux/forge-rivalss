@@ -81,6 +81,21 @@ test('existing next-round cup fixtures must match the complete immutable match c
 });
 
 
+test('Cup fixtures preserve and repair immutable participant generation markers', () => {
+  assert.match(source, /homeClubCreatedAtMs: pairing\.home!\.clubCreatedAtMs \?\? null/);
+  assert.match(source, /awayClubCreatedAtMs: pairing\.away!\.clubCreatedAtMs \?\? null/);
+  assert.match(source, /participantGenerationVersion: 1/);
+  assert.match(source, /function resolveCupParticipantGenerationMarker/);
+  assert.match(source, /resolveCupParticipantGenerationMarker\(snapshotData, pairing\.home, season\)/);
+  assert.match(source, /resolveCupParticipantGenerationMarker\(snapshotData, pairing\.away, season\)/);
+  assert.match(source, /buildCupFixtureGenerationPatch\(existing, entry\.expectedFixture\)/);
+  const repairStart = source.indexOf('async function repairCurrentRoundFixtures');
+  const repairEnd = source.indexOf('function assertValidCupRoundPairings', repairStart);
+  const repair = source.slice(repairStart, repairEnd);
+  assert.match(repair, /clubCreatedAtMs/);
+  assert.match(repair, /tx\.update\(existingRef, generationPatch\)/);
+});
+
 test('Cup progression rejects foreign winners and requires the final result before prize settlement', () => {
   const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
   assert.match(cycle, /isValidPyramidCupWinner\(match, homeId, awayId\)/);

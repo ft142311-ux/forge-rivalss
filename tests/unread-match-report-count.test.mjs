@@ -167,6 +167,28 @@ test('collection-scoped local acknowledgement suppresses only the selected match
 });
 
 
+test('Cup unread reports are counted only for the published club generation', () => {
+  const generation = createdAt.getTime();
+  const records = [
+    record(MATCH_COLLECTIONS.cup, 'cup-current-generation', {
+      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
+      participantGenerationVersion: 1, homeId: uid, homeClubCreatedAtMs: generation,
+    }),
+    record(MATCH_COLLECTIONS.cup, 'cup-recycled-generation', {
+      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
+      participantGenerationVersion: 1, homeId: uid, homeClubCreatedAtMs: generation - 1,
+    }),
+    record(MATCH_COLLECTIONS.cup, 'cup-unverifiable-generation', {
+      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
+      participantGenerationVersion: 1, homeId: uid,
+    }),
+    record(MATCH_COLLECTIONS.cup, 'cup-legacy-generation', {
+      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA', homeId: uid,
+    }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 2);
+});
+
 test('unread count excludes unknown, whitespace-shadowed and mismatched explicit match modes', () => {
   const records = [
     record(MATCH_COLLECTIONS.league, 'unknown-league-copy', {

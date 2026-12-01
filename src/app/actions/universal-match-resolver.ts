@@ -7,7 +7,7 @@ import { SEASON_ROLLOVER_LOCK_ID, SEASON_ROLLOVER_LOCK_TTL_MS } from './season-r
 import { buildMatchTeamSnapshot } from '@/app/lib/match-simulation';
 import { runMatchEngine } from '@/app/lib/match-engine';
 import { timestampToMillis } from '@/app/lib/timestamp-utils';
-import { isMatchReportFinished } from '@/app/lib/match-report-utils';
+import { isMatchParticipantGenerationCurrent, isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { normalizeName } from '@/app/lib/normalize-name';
 import { assertMatchDocumentId } from '@/app/lib/match-id';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
@@ -147,6 +147,13 @@ export async function resolveUniversalMatchDocument(
     ]);
     const homeData: any = homeSnap.exists ? homeSnap.data() || {} : {};
     const awayData: any = awaySnap.exists ? awaySnap.data() || {} : {};
+    // Cup XP is tied to the immutable participant generation, not merely a
+    // recycled UID. Missing markers fail closed here; the Cup cycle backfills
+    // legacy fixtures from its immutable participant-snapshot registry.
+    const homeCupGenerationCurrent = !isPyramidCupMatch ||
+      isMatchParticipantGenerationCurrent(match, String(homeId), homeData.createdAt, false);
+    const awayCupGenerationCurrent = !isPyramidCupMatch ||
+      isMatchParticipantGenerationCurrent(match, String(awayId), awayData.createdAt, false);
     // The Cup contract was validated before the terminal fast path; never fall back
     // to mutable live rosters for a Cup fixture.
     const frozenCupHome = isPyramidCupMatch ? match.homeTeamSnapshot : null;
@@ -221,11 +228,15 @@ export async function resolveUniversalMatchDocument(
     const xpCompetition = isPyramidCupMatch || matchType === 'cup'
       ? 'pyramid_cup'
       : matchType === 'league' ? 'league' : null;
-    const homeManagerXpAttempt = xpCompetition && homeSnap.exists && isEligibleManagerProfile(String(homeId), homeData)
-      ? tryCreateManagerXpAward(homeData, Math.round(getManagerMatchXp(xpCompetition, winnerId === String(homeId)) * getInfrastructureEffects(homeData).managerXpMultiplier * resolveClubEntitlements(homeData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
+    const homeManagerEligible = xpCompetition && homeSnap.exists && isEligibleManagerProfile(String(homeId), homeData);
+    const awayManagerEligible = xpCompetition && awaySnap.exists && isEligibleManagerProfile(String(awayId), awayData);
+    const homeManagerGenerationSkipped = Boolean(isPyramidCupMatch && homeManagerEligible && !homeCupGenerationCurrent);
+    const awayManagerGenerationSkipped = Boolean(isPyramidCupMatch && awayManagerEligible && !awayCupGenerationCurrent);
+    const homeManagerXpAttempt = homeManagerEligible && homeCupGenerationCurrent
+      ? tryCreateManagerXpAward(homeData, Math.round(getManagerMatchXp(xpCompetition!, winnerId === String(homeId)) * getInfrastructureEffects(homeData).managerXpMultiplier * resolveClubEntitlements(homeData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
       : null;
-    const awayManagerXpAttempt = xpCompetition && awaySnap.exists && isEligibleManagerProfile(String(awayId), awayData)
-      ? tryCreateManagerXpAward(awayData, Math.round(getManagerMatchXp(xpCompetition, winnerId === String(awayId)) * getInfrastructureEffects(awayData).managerXpMultiplier * resolveClubEntitlements(awayData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
+    const awayManagerXpAttempt = awayManagerEligible && awayCupGenerationCurrent
+      ? tryCreateManagerXpAward(awayData, Math.round(getManagerMatchXp(xpCompetition!, winnerId === String(awayId)) * getInfrastructureEffects(awayData).managerXpMultiplier * resolveClubEntitlements(awayData).managerXpMultiplier), xpCompetition === 'league' ? 'league_match' : 'pyramid_cup_match')
       : null;
     const homeManagerXp = homeManagerXpAttempt?.award ?? null;
     const awayManagerXp = awayManagerXpAttempt?.award ?? null;
@@ -234,6 +245,8 @@ export async function resolveUniversalMatchDocument(
       awayManagerXp ? { userId: String(awayId), ...awayManagerXp.receipt } : null,
     ].filter(Boolean);
     const managerXpSkipped = [
+      homeManagerGenerationSkipped ? { userId: String(homeId), reason: 'CUP_PARTICIPANT_GENERATION_UNVERIFIABLE_OR_CHANGED' } : null,
+      awayManagerGenerationSkipped ? { userId: String(awayId), reason: 'CUP_PARTICIPANT_GENERATION_UNVERIFIABLE_OR_CHANGED' } : null,
       homeManagerXpAttempt?.skippedReason ? { userId: String(homeId), reason: homeManagerXpAttempt.skippedReason } : null,
       awayManagerXpAttempt?.skippedReason ? { userId: String(awayId), reason: awayManagerXpAttempt.skippedReason } : null,
     ].filter(Boolean);

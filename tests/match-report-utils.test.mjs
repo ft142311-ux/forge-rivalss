@@ -11,6 +11,7 @@ import {
   isMatchReportFinished,
   isMatchReportForManager,
   isMatchWithinClubLifetime,
+  isMatchParticipantGenerationCurrent,
   shouldRejectLocalMatchReportFallback,
   normalizeMatchTimeline,
   parseMatchSeriesScore,
@@ -139,6 +140,39 @@ test('club lifetime cutoff rejects recycled-slot fixtures scheduled before regis
   assert.equal(hasValidClubCreatedAt(profileCreatedAt), true);
   assert.equal(hasValidClubCreatedAt({ seconds: 0, nanoseconds: 0 }), false);
   assert.equal(hasValidClubCreatedAt(null), false);
+});
+
+test('Pyramid Cup reports are fenced to the exact published club generation', () => {
+  const generation = Date.parse('2026-11-01T00:00:00.000Z');
+  const match = {
+    type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
+    participantGenerationVersion: 1, homeId: 'manager-1', awayId: 'manager-2',
+    homeClubCreatedAtMs: generation,
+    awayClubCreatedAtMs: Date.parse('2026-10-01T00:00:00.000Z'),
+  };
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation)), true);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation + 1)), false);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(match.awayClubCreatedAtMs)), true);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-3', new Date(generation)), false);
+  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: null }, 'manager-1', new Date(generation)), false);
+  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined }, 'manager-1', new Date(generation)), false);
+  const legacyMatch = { ...match, participantGenerationVersion: 0 };
+  delete legacyMatch.homeClubCreatedAtMs;
+  assert.equal(isMatchParticipantGenerationCurrent(legacyMatch, 'manager-1', new Date(generation)), true);
+  assert.equal(isMatchParticipantGenerationCurrent({ type: 'league', homeId: 'manager-1' }, 'manager-1', null), true);
+  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined, participantGenerationVersion: 0 }, 'manager-1', new Date(generation), false), false);
+});
+
+test('report list and offline Match Player fallback enforce Cup participant generation', () => {
+  const reports = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
+  const matchPage = readFileSync(new URL('../src/app/match/page.tsx', import.meta.url), 'utf8');
+  assert.match(reports, /isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\)/);
+  assert.match(matchPage, /isMatchParticipantGenerationCurrent\(localCandidate, user\.uid, profile\.createdAt\)/);
+});
+
+test('server report reads and acknowledgements enforce Cup participant generation', () => {
+  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
+  assert.equal((action.match(/isMatchParticipantGenerationCurrent\(/g) || []).length, 2);
 });
 
 test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot reports', () => {

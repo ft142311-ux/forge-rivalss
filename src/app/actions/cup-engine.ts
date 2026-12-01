@@ -209,6 +209,28 @@ function publicPairing(pairing: Pairing) {
 function participantSnapshotRef(db: any, season: number, teamId: string) {
   return db.collection(CUP_PARTICIPANT_SNAPSHOT_COLLECTION).doc(cupId(season)).collection('teams').doc(teamId);
 }
+
+function resolveCupParticipantGenerationMarker(snapshotData: any, team: Team, season: number): number | null {
+  if (!snapshotData || snapshotData.cupId !== cupId(season) ||
+      Number(snapshotData.season) !== season || snapshotData.teamId !== team.id) {
+    throw new Error('CUP_PARTICIPANT_SNAPSHOT_IDENTITY_INVALID');
+  }
+  const marker = snapshotData.clubCreatedAtMs == null ? null : Number(snapshotData.clubCreatedAtMs);
+  if (team.isBot) {
+    if (marker !== null || team.clubCreatedAtMs != null) {
+      throw new Error('CUP_BOT_GENERATION_MARKER_INVALID');
+    }
+    return null;
+  }
+  if (!Number.isSafeInteger(marker) || marker <= 0) {
+    throw new Error('CUP_PARTICIPANT_GENERATION_MARKER_INVALID');
+  }
+  if (team.clubCreatedAtMs != null && Number(team.clubCreatedAtMs) !== marker) {
+    throw new Error('CUP_PARTICIPANT_GENERATION_CONFLICT');
+  }
+  return marker;
+}
+
 function makePair(id: string, index: number, firstStrong: Team, secondWeak: Team): Pairing {
   // The stronger team is always AWAY; weaker team is HOME.
   return { id, index, home: secondWeak, away: firstStrong, status: 'scheduled', matchId: null, winnerId: null, scoreA: null, scoreB: null };
@@ -266,6 +288,9 @@ function buildCupRoundMatchData(season: number, round: number, pairing: Pairing,
     homeName: pairing.home!.name, awayName: pairing.away!.name,
     homeTeamSnapshot: pairing.home!.matchSnapshot || null,
     awayTeamSnapshot: pairing.away!.matchSnapshot || null,
+    homeClubCreatedAtMs: pairing.home!.clubCreatedAtMs ?? null,
+    awayClubCreatedAtMs: pairing.away!.clubCreatedAtMs ?? null,
+    participantGenerationVersion: 1,
     homeRank: pairing.home!.rank, awayRank: pairing.away!.rank,
     homeLevel: pairing.home!.level, awayLevel: pairing.away!.level,
     homeGroup: pairing.home!.group, awayGroup: pairing.away!.group,
@@ -315,8 +340,29 @@ function isCupRoundFixtureCompatible(existing: any, expected: any) {
         existing?.awayTeamSnapshot,
         expected?.awayTeamSnapshot,
         String(expected?.awayId || ''),
-      )) return false;
+      ) ||
+      !buildCupFixtureGenerationPatch(existing, expected)) return false;
   return ['scheduled', 'processing', 'finished', 'completed', 'resolved'].includes(String(existing?.status || '').toLowerCase());
+}
+
+function buildCupFixtureGenerationPatch(existing: any, expected: any): Record<string, any> | null {
+  const patch: Record<string, any> = {};
+  for (const field of ['homeClubCreatedAtMs', 'awayClubCreatedAtMs']) {
+    const actual = existing?.[field];
+    const wanted = expected?.[field] ?? null;
+    if (actual == null) {
+      if (!Object.prototype.hasOwnProperty.call(existing || {}, field) || wanted !== null) {
+        patch[field] = wanted;
+      }
+      continue;
+    }
+    if (wanted === null || Number(actual) !== Number(wanted)) return null;
+  }
+  const rawVersion = existing?.participantGenerationVersion;
+  const version = rawVersion == null ? 0 : Number(rawVersion);
+  if (!Number.isSafeInteger(version) || version < 0 || version > 1) return null;
+  if (version < 1) patch.participantGenerationVersion = 1;
+  return patch;
 }
 
 async function commitCupRoundTransition(
@@ -414,23 +460,27 @@ async function commitCupRoundTransition(
       teamId,
       snap: await tx.get(participantSnapshotRef(db, season, teamId)),
     })));
-    const participantSnapshotById = new Map<string, MatchTeamSnapshot | null>(participantSnapshots.map(({ teamId, snap }) => [
+    const participantSnapshotById = new Map<string, any | null>(participantSnapshots.map(({ teamId, snap }) => [
       teamId,
-      snap.exists ? (snap.data() || {}).matchSnapshot as MatchTeamSnapshot : null,
+      snap.exists ? snap.data() || {} : null,
     ] as const));
     for (const pairing of nextPairings) {
       if (pairing.home) {
-        const snapshot = participantSnapshotById.get(pairing.home.id);
+        const snapshotData = participantSnapshotById.get(pairing.home.id);
+        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.home.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_ADVANCEMENT');
         }
+        pairing.home.clubCreatedAtMs = resolveCupParticipantGenerationMarker(snapshotData, pairing.home, season);
         pairing.home.matchSnapshot = snapshot || undefined;
       }
       if (pairing.away) {
-        const snapshot = participantSnapshotById.get(pairing.away.id);
+        const snapshotData = participantSnapshotById.get(pairing.away.id);
+        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.away.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_ADVANCEMENT');
         }
+        pairing.away.clubCreatedAtMs = resolveCupParticipantGenerationMarker(snapshotData, pairing.away, season);
         pairing.away.matchSnapshot = snapshot || undefined;
       }
     }
@@ -466,6 +516,12 @@ async function commitCupRoundTransition(
       if (existing) {
         if (!isCupRoundFixtureCompatible(existing, entry.expectedFixture)) {
           throw new Error('CUP_STAGE_FIXTURE_CONFLICT');
+        }
+        const generationPatch = buildCupFixtureGenerationPatch(existing, entry.expectedFixture);
+        if (!generationPatch) throw new Error('CUP_STAGE_FIXTURE_GENERATION_CONFLICT');
+        if (Object.keys(generationPatch).length > 0) {
+          const existingRef = snapshots[index].dedicated.exists ? entry.dedicatedRef : entry.legacyRef;
+          tx.update(existingRef, generationPatch);
         }
         return;
       }
@@ -754,10 +810,18 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
     if (!snapshot.exists) return true;
     const data = snapshot.data() || {};
     const frozen = data.matchSnapshot;
+    const participant = participants[index] || {};
+    const expectedMarker = participant.clubCreatedAtMs == null ? null : Number(participant.clubCreatedAtMs);
+    const actualMarker = data.clubCreatedAtMs == null ? null : Number(data.clubCreatedAtMs);
+    const generationInvalid = participant.isBot === true
+      ? expectedMarker !== null || actualMarker !== null
+      : !Number.isSafeInteger(expectedMarker) || expectedMarker <= 0 ||
+        !Number.isSafeInteger(actualMarker) || actualMarker !== expectedMarker;
     return data.cupId !== ref.id ||
       Number(data.season) !== targetSeasonNumber ||
-      data.teamId !== String(participants[index]?.id || '') ||
-      !isValidCupParticipantMatchSnapshot(frozen, String(participants[index]?.id || ''));
+      data.teamId !== String(participant.id || '') ||
+      generationInvalid ||
+      !isValidCupParticipantMatchSnapshot(frozen, String(participant.id || ''));
   });
   if (invalidParticipantSnapshot) {
     return { success: false, reason: 'CUP_PREPARED_PARTICIPANT_SNAPSHOT_INVALID', cupId: ref.id };
@@ -1004,6 +1068,9 @@ async function finishTechnically(db: any, season: number, round: number, pairing
     tx.set(ref, {
       id: String(pairing.matchId), type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: cupId(season), cupRound: round,
       homeId: pairing.home!.id, awayId: pairing.away!.id, homeName: pairing.home!.name, awayName: pairing.away!.name,
+      homeClubCreatedAtMs: pairing.home!.clubCreatedAtMs ?? null,
+      awayClubCreatedAtMs: pairing.away!.clubCreatedAtMs ?? null,
+      participantGenerationVersion: 1,
       bestOf, matchFormat: `BO${bestOf}`, scoreA, scoreB, homeScore: scoreA, awayScore: scoreB,
       seriesScore: `${scoreA}-${scoreB}`, score: `${scoreA}-${scoreB}`, winner: homeWon ? pairing.home!.name : pairing.away!.name,
       winnerId, isFinished: true, status: 'finished', isProcessing: false,
@@ -1049,23 +1116,31 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
       teamId,
       snap: await tx.get(participantSnapshotRef(db, season, teamId)),
     })));
-    const participantSnapshotById = new Map<string, MatchTeamSnapshot | null>(participantSnapshots.map(({ teamId, snap }) => [
+    const participantSnapshotById = new Map<string, any | null>(participantSnapshots.map(({ teamId, snap }) => [
       teamId,
-      snap.exists ? (snap.data() || {}).matchSnapshot as MatchTeamSnapshot : null,
+      snap.exists ? snap.data() || {} : null,
     ] as const));
     for (const pairing of pairings) {
       if (pairing.home) {
-        const snapshot = participantSnapshotById.get(pairing.home.id);
+        const snapshotData = participantSnapshotById.get(pairing.home.id);
+        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.home.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_RECOVERY');
         }
+        const generationMarker = resolveCupParticipantGenerationMarker(snapshotData, pairing.home, season);
+        if (pairing.home.clubCreatedAtMs !== generationMarker) changed = true;
+        pairing.home.clubCreatedAtMs = generationMarker;
         pairing.home.matchSnapshot = snapshot || undefined;
       }
       if (pairing.away) {
-        const snapshot = participantSnapshotById.get(pairing.away.id);
+        const snapshotData = participantSnapshotById.get(pairing.away.id);
+        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.away.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_RECOVERY');
         }
+        const generationMarker = resolveCupParticipantGenerationMarker(snapshotData, pairing.away, season);
+        if (pairing.away.clubCreatedAtMs !== generationMarker) changed = true;
+        pairing.away.clubCreatedAtMs = generationMarker;
         pairing.away.matchSnapshot = snapshot || undefined;
       }
     }
@@ -1105,6 +1180,13 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
         // Preserve historical results, but never trust a malformed fixture.
         if (!isCupRoundFixtureCompatible(existing, entry.expectedFixture)) {
           throw new Error('CUP_FIXTURE_RECOVERY_CONFLICT');
+        }
+        const generationPatch = buildCupFixtureGenerationPatch(existing, entry.expectedFixture);
+        if (!generationPatch) throw new Error('CUP_FIXTURE_RECOVERY_GENERATION_CONFLICT');
+        if (Object.keys(generationPatch).length > 0) {
+          const existingRef = snapshots[index].dedicated.exists ? entry.dedicatedRef : entry.legacyRef;
+          tx.update(existingRef, generationPatch);
+          repaired++;
         }
         return;
       }

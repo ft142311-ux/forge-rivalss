@@ -28,7 +28,7 @@ import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc, collection, query, where } from 'firebase/firestore';
 import { getMatchReportAction } from '@/app/actions/match-report';
 import { getCanonicalMatchReportCollection } from '@/app/lib/match-storage';
-import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchReportFinished, isMatchReportForManager, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation, shouldRejectLocalMatchReportFallback } from '../lib/match-report-utils';
+import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportForManager, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation, shouldRejectLocalMatchReportFallback } from '../lib/match-report-utils';
 
 type MatchStep = 'preview' | 'live' | 'stats';
 
@@ -118,7 +118,7 @@ function MatchContent() {
         ? String(localCandidate.reportCollection || getCanonicalMatchReportCollection(localCandidate) || '')
         : '';
       const localMatch = localCandidate && profile &&
-        isMatchWithinClubLifetime(localCandidate, profile.createdAt)
+        isMatchWithinClubLifetime(localCandidate, profile.createdAt) && isMatchParticipantGenerationCurrent(localCandidate, user.uid, profile.createdAt)
         ? { ...localCandidate, reportCollection: localCandidate.reportCollection || matchCollectionFromUrl || localCollectionName }
         : null;
 

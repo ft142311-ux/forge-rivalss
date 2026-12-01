@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
-import { isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
@@ -157,7 +157,7 @@ export default function ReportsPage() {
       ...(tournamentReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.tournament })),
       ...(trainingReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.trial })),
     ];
-    const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
+    const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isMatchParticipantGenerationCurrent(m, user.uid, profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
       .filter((m: any) => m?.type === 'league' && isMatchReportFinished(m))
