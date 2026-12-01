@@ -16,10 +16,10 @@ function validS2Plan() {
   for (const key of expectedRolloverGroups()) {
     groups[key] = Array.from({ length: 8 }, (_, index) => {
       const isBot = index % 3 !== 0;
-      const id = isBot ? \`BOT_\${key}_TEAM-\${index + 1}\` : \`\${key}-TEAM-\${index + 1}\`;
+      const id = isBot ? `BOT_${key}_TEAM-${index + 1}` : `${key}-TEAM-${index + 1}`;
       return {
         id,
-        name: \`\${key} Team \${index + 1}\`,
+        name: `${key} Team ${index + 1}`,
         rank: index + 1,
         isBot,
         ...(!isBot ? { clubCreatedAtMs: 1_780_000_000_000 + generation++ } : {}),

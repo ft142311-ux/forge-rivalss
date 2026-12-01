@@ -233,9 +233,9 @@ export function buildSeasonRecoveryDocuments(plan: any, sourceSeason: number, ta
       const isHuman = isHumanRecoveryParticipant(id);
       const clubCreatedAtMs = isHuman ? Number(team.clubCreatedAtMs) : null;
       if (isHuman && (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0)) {
-        throw new Error(\`SEASON_RECOVERY_PARTICIPANT_GENERATION_UNVERIFIABLE:\${id}\`);
+        throw new Error(`SEASON_RECOVERY_PARTICIPANT_GENERATION_UNVERIFIABLE:${id}`);
       }
-      slots.push({ id: \`S\${targetSeason}_L\${LEAGUE_ID}_D\${level}_G\${group}_R\${rank}\`, data: {
+      slots.push({ id: `S${targetSeason}_L${LEAGUE_ID}_D${level}_G${group}_R${rank}`, data: {
         season: targetSeason,
         leagueId: LEAGUE_ID,
         division: level,
