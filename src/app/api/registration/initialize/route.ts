@@ -30,7 +30,8 @@ type RegistrationCore = {
     botId: string,
     userId: string,
     clubName: string,
-    nowMs?: number,
+    nowMs: number,
+    clubCreatedAtMs: number,
   ) => RegistrationMatchPlan;
   transferBotStandingToUser: (
     stats: Record<string, Record<string, any>>,
@@ -38,13 +39,14 @@ type RegistrationCore = {
     userId: string,
     clubName: string,
     rank: number,
+    clubCreatedAtMs: number,
   ) => RegistrationStandingTransfer;
 };
 
 // Keep the same audited invariants and squad generator as the emulator callable.
 const registrationCore = require('../../../../../functions/registration-core') as RegistrationCore;
 
-const REGISTRATION_VERSION = 'v170';
+const REGISTRATION_VERSION = 'v171';
 const LEAGUE_ID = 'ALPHA';
 const MAX_BODY_BYTES = 4096;
 
@@ -297,6 +299,8 @@ export async function POST(request: NextRequest) {
         throw new Error('LEAGUE_SCHEDULE_SLOT_CONFLICT');
       }
 
+      const clubCreatedAt = new Date();
+      const clubCreatedAtMs = clubCreatedAt.getTime();
       const planStartedAt = Date.now();
       const matchPlan = registrationCore.buildRegistrationMatchPlan(
         matchesSnapshot.docs.map((document) => ({ ...(document.data() || {}), id: document.id })),
@@ -304,6 +308,7 @@ export async function POST(request: NextRequest) {
         userId,
         clubName,
         Date.now(),
+        clubCreatedAtMs,
       );
       registrationTrace('fixture_plan_built', planStartedAt, { updateCount: matchPlan.ok ? matchPlan.updates.length : 0, blocked: matchPlan.ok ? null : matchPlan.reason });
       if (!matchPlan.ok) throw new Error(matchPlan.reason);
@@ -314,6 +319,7 @@ export async function POST(request: NextRequest) {
         userId,
         clubName,
         Number(slot.rank),
+        clubCreatedAtMs,
       );
       if (!standingTransfer.ok) throw new Error(standingTransfer.reason);
 
@@ -322,6 +328,7 @@ export async function POST(request: NextRequest) {
         status: 'OCCUPIED',
         occupantId: userId,
         occupancyGeneration: targetGeneration,
+        occupantCreatedAtMs: clubCreatedAtMs,
         lastOccupantId: botId,
         lastTransitionReason: 'NEW_REGISTRATION',
         lastTransitionAt: new Date(),
@@ -348,9 +355,10 @@ export async function POST(request: NextRequest) {
         newOccupantId: userId,
         newOwnerUid: userId,
         newClubId: userId,
+        newClubCreatedAtMs: clubCreatedAtMs,
         reason: 'NEW_REGISTRATION',
         operationId: userId,
-        createdAt: new Date(),
+        createdAt: clubCreatedAt,
       });
 
       transaction.update(tableRef, {
@@ -391,8 +399,8 @@ export async function POST(request: NextRequest) {
         managerLevel: 1,
         lastProcessedSeason: seasonNum,
         lastLoginDate: new Date().toISOString(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: clubCreatedAt,
+        updatedAt: clubCreatedAt,
         version: 140,
         ownedPlayers: startingSquad,
         lineup: {

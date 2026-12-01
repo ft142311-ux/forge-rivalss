@@ -508,6 +508,7 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
     assert.equal(history.get('previousClubSnapshot').ownedPlayers.length, 5);
     assert.equal(history.get('newOccupantId'), uid);
     assert.equal(history.get('generation'), 8);
+    assert.equal(history.get('newClubCreatedAtMs'), registeredCreatedAtMs);
     assert.equal(matches.size, 56);
     const registeredCreatedAtMs = player.get('createdAt')?.toMillis?.() ?? new Date(player.get('createdAt')).getTime();
     assert.ok(Number.isSafeInteger(registeredCreatedAtMs) && registeredCreatedAtMs > 0);
