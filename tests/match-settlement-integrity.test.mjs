@@ -85,7 +85,7 @@ test('universal match resolution fences generation-bound live profiles before si
 test('daily league settlement fences recycled club generations before simulation, player progression, XP and revenue', () => {
   const autonomous = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
   const profileRead = autonomous.indexOf('const [homeSnap, awaySnap, homeEffectSnap');
-  const generationGuard = autonomous.indexOf("throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED')");
+  const generationGuard = autonomous.indexOf("throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED')", profileRead);
   const teamSnapshot = autonomous.indexOf('const teamA = buildMatchTeamSnapshot', generationGuard);
   const simulation = autonomous.indexOf('const simulation = runMatchEngine', generationGuard);
   const economy = autonomous.indexOf('const homeEconomy = await calculateMatchEconomy', generationGuard);

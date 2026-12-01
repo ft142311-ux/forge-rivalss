@@ -130,14 +130,15 @@ test('unread badge rejects blank manager identities', () => {
 });
 
 
-test('rank-addressed legacy reports require a valid club lifetime while direct UID reports remain available', () => {
+test('legacy rank-addressed and direct-UID reports both require a valid club lifetime', () => {
   const records = [
-    record(MATCH_COLLECTIONS.league, 'rank-without-created-at', {
-      leagueId: 'ALPHA', level: 2, groupId: 'G1', homeRank: 3, awayRank: 4,
+    record(MATCH_COLLECTIONS.league, 'rank-without-match-time', {
+      leagueId: 'ALPHA', level: 2, groupId: 'G1', homeRank: 3, awayRank: 4, startTime: undefined,
     }),
-    record(MATCH_COLLECTIONS.league, 'uid-without-created-at', { homeId: uid }),
+    record(MATCH_COLLECTIONS.league, 'uid-with-valid-match-time', { homeId: uid }),
   ];
-  assert.equal(countUnreadMatchReportRecords(records, uid, null, league), 1);
+  assert.equal(countUnreadMatchReportRecords(records, uid, null, league), 0);
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
 });
 
 
