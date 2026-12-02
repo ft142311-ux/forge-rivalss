@@ -19,6 +19,14 @@ function safeRecoveryEscrowAmount(value: unknown): number | null {
   }
 }
 
+function readAuctionSettlementRoster(value: unknown, errorCode: string): any[] {
+  try {
+    return readFoundationRoster(value ?? []);
+  } catch {
+    throw new Error(errorCode);
+  }
+}
+
 function buildAuctionRecoveryPatch(
   lot: any,
   reason: string,
@@ -166,31 +174,17 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const otherPlayerArrayKey = lot.isYouth === true ? 'ownedPlayers' : 'youthAcademyPlayers';
         const rawSellerOtherPlayers = seller[otherPlayerArrayKey];
         const rawBuyerOtherPlayers = buyer[otherPlayerArrayKey];
-        if (sellerSnap?.exists && rawSellerPlayers !== undefined && rawSellerPlayers !== null && !Array.isArray(rawSellerPlayers)) {
-          throw new Error('AUCTION_SELLER_ROSTER_INVALID');
+        // Seller data is validated first because a verified seller reservation
+        // may be safely released even when a recreated bidder's profile is corrupt.
+        if (Array.isArray(rawSellerPlayers) &&
+            rawSellerPlayers.filter((player: any) => String(player?.id) === playerId).length > 1) {
+          throw new Error('AUCTION_SELLER_PLAYER_DUPLICATE');
         }
-        if (buyerSnap?.exists && rawBuyerPlayers !== undefined && rawBuyerPlayers !== null && !Array.isArray(rawBuyerPlayers)) {
-          throw new Error('AUCTION_BUYER_ROSTER_INVALID');
-        }
-        if (sellerSnap?.exists && rawSellerOtherPlayers !== undefined && rawSellerOtherPlayers !== null && !Array.isArray(rawSellerOtherPlayers)) {
-          throw new Error('AUCTION_SELLER_ROSTER_INVALID');
-        }
-        if (buyerSnap?.exists && rawBuyerOtherPlayers !== undefined && rawBuyerOtherPlayers !== null && !Array.isArray(rawBuyerOtherPlayers)) {
-          throw new Error('AUCTION_BUYER_ROSTER_INVALID');
-        }
-        const sellerPlayers: any[] = lot.isYouth === true
-          ? readFoundationRoster(rawSellerPlayers ?? [])
-          : Array.isArray(rawSellerPlayers) ? [...rawSellerPlayers] : [];
-        const buyerOtherPlayers: any[] = buyerSnap?.exists
-          ? readFoundationRoster(rawBuyerOtherPlayers ?? [])
-          : [];
-        const sellerOtherPlayers: any[] = sellerSnap?.exists
-          ? readFoundationRoster(rawSellerOtherPlayers ?? [])
-          : [];
+        const sellerPlayers = readAuctionSettlementRoster(rawSellerPlayers, 'AUCTION_SELLER_ROSTER_INVALID');
+        const sellerOtherPlayers = readAuctionSettlementRoster(rawSellerOtherPlayers, 'AUCTION_SELLER_ROSTER_INVALID');
         const sellerMatches = sellerPlayers.filter((player: any) => String(player?.id) === playerId).length;
         if (sellerMatches > 1) throw new Error('AUCTION_SELLER_PLAYER_DUPLICATE');
         const sellerHasCrossRosterDuplicate = sellerOtherPlayers.some((player: any) => String(player?.id) === playerId);
-        const buyerHasCrossRosterDuplicate = buyerOtherPlayers.some((player: any) => String(player?.id) === playerId);
         const sellerIndex = sellerPlayers.findIndex((player: any) => String(player?.id) === playerId);
         // A stale lot must not sell or unlock a player already reserved by a
         // newer listing. Only non-youth legacy lots may omit their lock ID.
@@ -311,12 +305,12 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           }
         }
 
-        if (buyerSnap?.exists && rawBuyerPlayers !== undefined && rawBuyerPlayers !== null && !Array.isArray(rawBuyerPlayers)) {
-          throw new Error('AUCTION_BUYER_ROSTER_INVALID');
-        }
-        const buyerPlayers: any[] = lot.isYouth === true
-          ? readFoundationRoster(rawBuyerPlayers ?? [])
-          : Array.isArray(rawBuyerPlayers) ? [...rawBuyerPlayers] : [];
+        // Do not inspect a replacement bidder's roster until the generation
+        // fence above can quarantine old escrow and safely release the seller's
+        // exact, still-owned reservation.
+        const buyerPlayers = readAuctionSettlementRoster(rawBuyerPlayers, 'AUCTION_BUYER_ROSTER_INVALID');
+        const buyerOtherPlayers = readAuctionSettlementRoster(rawBuyerOtherPlayers, 'AUCTION_BUYER_ROSTER_INVALID');
+        const buyerHasCrossRosterDuplicate = buyerOtherPlayers.some((player: any) => String(player?.id) === playerId);
         const buyerYouthCapacityAvailable = lot.isYouth !== true ||
           canAcceptYouthAuctionPurchase(buyerPlayers, buyer.academy, playerId);
         const buyerDoesNotAlreadyOwnPlayer = !buyerHasCrossRosterDuplicate;
