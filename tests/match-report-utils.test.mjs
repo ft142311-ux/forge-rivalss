@@ -171,9 +171,23 @@ test('report list and offline Match Player fallback enforce Cup participant gene
   assert.match(matchPage, /isMatchParticipantGenerationCurrent\(localCandidate, String\(user\?\.uid \|\| ''\), profile\.createdAt\)/);
 });
 
-test('server report reads and acknowledgements enforce Cup participant generation', () => {
+test('server report reads, acknowledgements and league queue enforce participant generation', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  assert.equal((action.match(/isMatchParticipantGenerationCurrent\(/g) || []).length, 2);
+  assert.equal((action.match(/isMatchParticipantGenerationCurrent\(/g) || []).length, 3);
+});
+
+test('server league report queue rejects a stale generation before serializing report data', () => {
+  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
+  const start = action.indexOf('export async function getMyLeagueMatchReportsAction');
+  const end = action.indexOf('export async function getMyUnreadMatchReportsCountAction', start);
+  const queue = action.slice(start, end);
+  assert.match(queue, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
+  assert.match(queue, /isMatchParticipantGenerationCurrent\(raw, uid, profile\.createdAt\)/);
+  assert.ok(
+    queue.indexOf('isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt)') <
+      queue.indexOf('serializeMatchReport({ ...raw'),
+    'generation authorization must run before report serialization',
+  );
 });
 
 test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot reports', () => {
