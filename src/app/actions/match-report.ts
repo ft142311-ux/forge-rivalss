@@ -9,20 +9,10 @@ import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchRepo
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { dedupeMatchReportQueueRecords } from '@/app/lib/match-report-queue';
 import { getReportTimestamp } from '@/app/lib/report-unread-cutoff';
+import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';
 import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
 
-function serializeMatchReport(value: any): any {
-  if (value == null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(serializeMatchReport);
-  if (typeof value?.toDate === 'function') return value.toDate().toISOString();
-  if (typeof value === 'object') {
-    const output: Record<string, any> = {};
-    for (const [key, child] of Object.entries(value)) output[key] = serializeMatchReport(child);
-    return output;
-  }
-  return value;
-}
+
 
 /** Securely loads a match report from its mode-specific collection. */
 export async function getMatchReportAction(idToken: string, matchId: string, requestedCollectionName?: string | null) {
@@ -77,7 +67,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
   const selected = authorized[0];
   return {
     success: true,
-    match: serializeMatchReport(selected.match),
+    match: serializeMatchReportValue(selected.match),
     collection: selected.collectionName,
   };
 }
