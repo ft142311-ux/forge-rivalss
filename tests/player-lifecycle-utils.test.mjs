@@ -8,6 +8,7 @@ import {
 } from '../src/app/lib/player-lifecycle-utils.ts';
 
 const action = readFileSync(new URL('../src/app/actions/player-lifecycle.ts', import.meta.url), 'utf8');
+const maintenance = readFileSync(new URL('../src/app/lib/player-profile-maintenance.ts', import.meta.url), 'utf8');
 const nowMs = Date.parse('2026-11-27T00:00:00.000Z');
 
 test('current-version players retain a valid persisted birth date', () => {
@@ -46,8 +47,10 @@ test('age calculation fails closed for invalid or future dates', () => {
   assert.throws(() => ageFromBirthDate('2027-01-01T00:00:00.000Z', nowMs), /INVALID_PLAYER_BIRTH_DATE/);
 });
 
-test('player lifecycle action repairs malformed birth dates before computing age', () => {
-  assert.match(action, /resolvePlayerBirthDate\(player, currentAge, nowMs, needsMigration\)/);
-  assert.match(action, /birthDate !== player\.birthDate/);
-  assert.match(action, /ageFromBirthDate\(birthDate, nowMs\)/);
+test('player lifecycle action delegates to the guarded maintenance transaction that repairs birth dates', () => {
+  assert.match(action, /syncPlayerLifecycleWithDb\(getAdminDb\(\), uid\)/);
+  assert.match(maintenance, /resolvePlayerBirthDate\(player, currentAge, nowMs, needsMigration\)/);
+  assert.match(maintenance, /birthDate !== player\.birthDate/);
+  assert.match(maintenance, /ageFromBirthDate\(birthDate, nowMs\)/);
+  assert.match(maintenance, /readManagerPlayerRosters\(snap\.data\(\) \|\| \{\}\)/);
 });
