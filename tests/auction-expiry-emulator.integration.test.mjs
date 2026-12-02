@@ -4,6 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { runTransferMarketExpirySweepWithDb } from '../src/app/lib/auction-expiry-sweep.ts';
+import {
+  buyMarketPlayerWithDb,
+  promoteYouthPlayerWithDb,
+  releaseOwnedPlayerWithDb,
+  releaseYouthPlayerWithDb,
+} from '../src/app/lib/player-roster-transitions.ts';
 import { placeSpecialMarketBidWithDb, placeStandardMarketBidWithDb } from '../src/app/lib/auction-bid.ts';
 import { createStandardMarketListingWithDb, createYouthMarketListingWithDb } from '../src/app/lib/market-listing.ts';
 import { canPruneUnbidSystemAuctionLot, normalizeAuctionUserId, resolveAuctionBidderId } from '../src/app/lib/auction-settlement.ts';
@@ -3665,4 +3671,253 @@ test('Firestore Emulator quarantines malformed seller and buyer rosters without 
   assert.equal(sellerForBuyerInvalid.get('ownedPlayers')[0].onTransferUntil, null);
   assert.equal((await db.collection('economy_transactions').get()).size, 0);
   assert.equal((await db.collection('transfer_history').get()).size, 0);
+});
+
+
+test('Firestore Emulator settles only an unbid standard buy-now lot with generation, roster and ledger fences', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const generation = '2026-01-01T00:00:00.000Z';
+  const generationMs = Date.parse(generation);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('direct-buy-seller');
+  const buyerRef = db.collection('players_v14').doc('direct-buy-buyer');
+  const lotRef = db.collection('market_v7').doc('direct-buy-lot');
+  const player = {
+    id: 'direct-buy-player',
+    name: 'Direct Buy Player',
+    overallRating: 50,
+    proStats: {},
+    transferMarketId: lotRef.id,
+    onTransferUntil: expiresAt,
+  };
+
+  await sellerRef.set({
+    createdAt: generation,
+    credits: 500,
+    ownedPlayers: [player],
+    youthAcademyPlayers: [],
+  });
+  await buyerRef.set({
+    createdAt: generation,
+    credits: 5000,
+    ownedPlayers: [],
+    youthAcademyPlayers: [],
+  });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: generationMs,
+    currentBid: 1000,
+    startingPrice: 1000,
+    currency: 'credits',
+    expiresAt,
+    highestBidderId: null,
+    bidders: [],
+    heroData: { id: player.id, name: player.name },
+  });
+
+  const result = await buyMarketPlayerWithDb(db, buyerRef.id, lotRef.id, now);
+  assert.equal(result.success, true);
+  assert.equal(result.price, 1000);
+  assert.equal(result.commission, 50);
+  assert.equal(result.sellerIncome, 950);
+  assert.equal((await buyerRef.get()).get('credits'), 4000);
+  assert.equal((await sellerRef.get()).get('credits'), 1450);
+  assert.equal((await buyerRef.get()).get('ownedPlayers').length, 1);
+  assert.equal((await buyerRef.get()).get('ownedPlayers')[0].transferMarketId, null);
+  assert.equal((await sellerRef.get()).get('ownedPlayers').length, 0);
+  assert.equal((await lotRef.get()).exists, false);
+  assert.equal((await db.collection('economy_transactions').get()).size, 2);
+  assert.equal((await db.collection('transfer_history').get()).size, 1);
+});
+
+test('Firestore Emulator prevents legacy buy-now from bypassing a bidder escrow or cross-roster ownership', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const generation = '2026-01-01T00:00:00.000Z';
+  const generationMs = Date.parse(generation);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('guarded-buy-seller');
+  const buyerRef = db.collection('players_v14').doc('guarded-buy-buyer');
+  const lotRef = db.collection('market_v7').doc('guarded-buy-lot');
+  const player = {
+    id: 'guarded-buy-player',
+    name: 'Guarded Player',
+    overallRating: 50,
+    proStats: {},
+    transferMarketId: lotRef.id,
+    onTransferUntil: expiresAt,
+  };
+
+  await sellerRef.set({
+    createdAt: generation,
+    credits: 500,
+    ownedPlayers: [player],
+    youthAcademyPlayers: [],
+  });
+  await buyerRef.set({
+    createdAt: generation,
+    credits: 5000,
+    ownedPlayers: [],
+    youthAcademyPlayers: [],
+  });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: generationMs,
+    currentBid: 1000,
+    startingPrice: 1000,
+    currency: 'credits',
+    expiresAt,
+    highestBidderId: 'previous-bidder',
+    highestBidderClubCreatedAtMs: generationMs,
+    escrowedAmount: 1000,
+    escrowCurrency: 'credits',
+    bidders: ['previous-bidder'],
+    heroData: { id: player.id, name: player.name },
+  });
+
+  await assert.rejects(
+    buyMarketPlayerWithDb(db, buyerRef.id, lotRef.id, now),
+    /MARKET_AUCTION_ALREADY_HAS_BID/,
+  );
+  assert.equal((await buyerRef.get()).get('credits'), 5000);
+  assert.equal((await sellerRef.get()).get('credits'), 500);
+  assert.equal((await lotRef.get()).get('highestBidderId'), 'previous-bidder');
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+
+  await lotRef.update({ highestBidderId: null, highestBidderClubCreatedAtMs: null, escrowedAmount: 0, escrowCurrency: null, bidders: [] });
+  await buyerRef.update({
+    youthAcademyPlayers: [{ id: player.id, name: 'Already owned youth', overallRating: 40, proStats: {} }],
+  });
+  await assert.rejects(
+    buyMarketPlayerWithDb(db, buyerRef.id, lotRef.id, now),
+    /PLAYER_ALREADY_OWNED/,
+  );
+  assert.equal((await buyerRef.get()).get('credits'), 5000);
+  assert.equal((await sellerRef.get()).get('credits'), 500);
+  assert.equal((await lotRef.get()).exists, true);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator promotes youth atomically and refuses duplicate, market-locked or training youth players', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const generation = '2026-01-01T00:00:00.000Z';
+  const eligibleRef = db.collection('players_v14').doc('eligible-youth-manager');
+  const eligiblePlayer = { id: 'eligible-youth', name: 'Eligible Youth', age: 18, overallRating: 50, proStats: {} };
+  await eligibleRef.set({
+    createdAt: generation,
+    ownedPlayers: [],
+    youthAcademyPlayers: [eligiblePlayer],
+  });
+
+  const promoted = await promoteYouthPlayerWithDb(db, eligibleRef.id, eligiblePlayer.id, now);
+  assert.equal(promoted.success, true);
+  assert.equal((await eligibleRef.get()).get('youthAcademyPlayers').length, 0);
+  assert.equal((await eligibleRef.get()).get('ownedPlayers').length, 1);
+  assert.equal((await eligibleRef.get()).get('ownedPlayers')[0].isYouth, false);
+
+  const duplicateRef = db.collection('players_v14').doc('duplicate-youth-manager');
+  const duplicate = { id: 'duplicate-youth', name: 'Duplicate Youth', age: 18, overallRating: 50, proStats: {} };
+  await duplicateRef.set({
+    createdAt: generation,
+    ownedPlayers: [duplicate],
+    youthAcademyPlayers: [duplicate],
+  });
+  await assert.rejects(
+    promoteYouthPlayerWithDb(db, duplicateRef.id, duplicate.id, now),
+    /PLAYER_OWNERSHIP_AMBIGUOUS/,
+  );
+  assert.equal((await duplicateRef.get()).get('ownedPlayers').length, 1);
+  assert.equal((await duplicateRef.get()).get('youthAcademyPlayers').length, 1);
+
+  const lockedRef = db.collection('players_v14').doc('locked-youth-manager');
+  const locked = {
+    id: 'locked-youth',
+    name: 'Locked Youth',
+    age: 18,
+    overallRating: 50,
+    proStats: {},
+    transferMarketId: 'locked-youth-lot',
+    onTransferUntil: new Date(now + 60 * 60 * 1000).toISOString(),
+  };
+  await lockedRef.set({
+    createdAt: generation,
+    ownedPlayers: [],
+    youthAcademyPlayers: [locked],
+  });
+  await assert.rejects(
+    promoteYouthPlayerWithDb(db, lockedRef.id, locked.id, now),
+    /YOUTH_PLAYER_ON_MARKET/,
+  );
+  await assert.rejects(
+    releaseYouthPlayerWithDb(db, lockedRef.id, locked.id, now),
+    /YOUTH_PLAYER_ON_MARKET/,
+  );
+  assert.equal((await lockedRef.get()).get('youthAcademyPlayers').length, 1);
+
+  const trainingRef = db.collection('players_v14').doc('training-youth-manager');
+  await trainingRef.set({
+    createdAt: generation,
+    ownedPlayers: [],
+    youthAcademyPlayers: [{
+      id: 'training-youth',
+      name: 'Training Youth',
+      age: 18,
+      overallRating: 50,
+      proStats: {},
+      dailyTrainingFinishTime: new Date(now + 60 * 60 * 1000).toISOString(),
+    }],
+  });
+  await assert.rejects(
+    releaseYouthPlayerWithDb(db, trainingRef.id, 'training-youth', now),
+    /YOUTH_TRAINING_IN_PROGRESS/,
+  );
+  assert.equal((await trainingRef.get()).get('youthAcademyPlayers').length, 1);
+});
+
+test('Firestore Emulator refuses to release a first-team player with a market lock or duplicate youth ownership', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const generation = '2026-01-01T00:00:00.000Z';
+  const lockedRef = db.collection('players_v14').doc('locked-owned-manager');
+  await lockedRef.set({
+    createdAt: generation,
+    ownedPlayers: [{
+      id: 'locked-owned-player',
+      name: 'Locked Owned Player',
+      overallRating: 50,
+      proStats: {},
+      transferMarketId: 'owned-player-lot',
+      onTransferUntil: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    }],
+    youthAcademyPlayers: [],
+  });
+  await assert.rejects(
+    releaseOwnedPlayerWithDb(db, lockedRef.id, 'locked-owned-player'),
+    /PLAYER_ON_MARKET/,
+  );
+  assert.equal((await lockedRef.get()).get('ownedPlayers').length, 1);
+
+  const duplicateRef = db.collection('players_v14').doc('duplicate-owned-manager');
+  const duplicate = { id: 'duplicate-owned-player', name: 'Duplicate Owned', overallRating: 50, proStats: {} };
+  await duplicateRef.set({
+    createdAt: generation,
+    ownedPlayers: [duplicate],
+    youthAcademyPlayers: [duplicate],
+  });
+  await assert.rejects(
+    releaseOwnedPlayerWithDb(db, duplicateRef.id, duplicate.id),
+    /PLAYER_OWNERSHIP_AMBIGUOUS/,
+  );
+  assert.equal((await duplicateRef.get()).get('ownedPlayers').length, 1);
+  assert.equal((await duplicateRef.get()).get('youthAcademyPlayers').length, 1);
 });

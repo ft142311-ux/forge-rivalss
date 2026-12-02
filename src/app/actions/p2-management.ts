@@ -4,14 +4,19 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
-import { calculatePlayerMarketValue, Player, StaffMember, StaffRole, generateScoutedPlayer, generateStaffMember } from '@/app/lib/moba-data';
+import { calculatePlayerMarketValue, StaffRole, generateScoutedPlayer, generateStaffMember } from '@/app/lib/moba-data';
 import { isFoundationSkill } from '@/game/foundation/skills';
-
-const COMMISSION_RATE = 0.05;
+import { readFoundationRoster } from '@/game/foundation/guards';
+import {
+  assertPlayerNotMarketLocked,
+  buyMarketPlayerWithDb,
+  promoteYouthPlayerWithDb,
+  releaseOwnedPlayerWithDb,
+  releaseYouthPlayerWithDb,
+} from '@/app/lib/player-roster-transitions';
 
 function err(e: any) { return e instanceof Error ? e.message : String(e || 'P2_ACTION_FAILED'); }
 function money(n: any) { return Math.max(0, Math.floor(Number(n) || 0)); }
-function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
 
 /** Rebuilds market values from authoritative player skills. */
 export async function syncPlayerMarketValuesAction(idToken: string) {
@@ -33,83 +38,14 @@ export async function syncPlayerMarketValuesAction(idToken: string) {
   } catch (e) { return { success: false, error: err(e) }; }
 }
 
-/** Buys an active transfer-market lot atomically. */
+/** Buys an unbid standard transfer-market lot atomically. */
 export async function buyMarketPlayerAction(idToken: string, marketId: string) {
   try {
     const { uid: buyerId } = await requireServerActor(idToken);
-    const db = getAdminDb();
-    if (!marketId) throw new Error('INVALID_MARKET_LOT');
-    return await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const marketRef = db.collection('market_v7').doc(marketId);
-      const lotSnap = await t.get(marketRef);
-      if (!lotSnap.exists) throw new Error('LOT_NOT_FOUND');
-      const lot = lotSnap.data() || {};
-      const sellerId = String(lot.sellerId || '');
-      if (!sellerId || sellerId === buyerId) throw new Error('INVALID_BUYER');
-      if (lot.expiresAt && new Date(String(lot.expiresAt)).getTime() <= Date.now()) throw new Error('LOT_EXPIRED');
-      const price = money(lot.currentBid || lot.startingPrice || lot.price);
-      if (price <= 0) throw new Error('INVALID_PRICE');
-
-      const buyerRef = db.collection('players_v14').doc(buyerId);
-      const sellerRef = db.collection('players_v14').doc(sellerId);
-      const [buyerSnap, sellerSnap] = await Promise.all([t.get(buyerRef), t.get(sellerRef)]);
-      if (!buyerSnap.exists || !sellerSnap.exists) throw new Error('MANAGER_NOT_FOUND');
-      const buyer = buyerSnap.data() || {};
-      const seller = sellerSnap.data() || {};
-      const balance = money(buyer.credits);
-      if (balance < price) throw new Error('INSUFFICIENT_FUNDS');
-
-      const player = clone(lot.heroData || {});
-      if (!player.id) throw new Error('PLAYER_DATA_MISSING');
-      const sellerPlayers: Player[] = Array.isArray(seller.ownedPlayers) ? seller.ownedPlayers : [];
-      const sellerIndex = sellerPlayers.findIndex(p => p.id === player.id);
-      if (sellerIndex < 0) throw new Error('PLAYER_NO_LONGER_OWNED');
-      const buyerPlayers: Player[] = Array.isArray(buyer.ownedPlayers) ? buyer.ownedPlayers : [];
-      if (buyerPlayers.some(p => p.id === player.id)) throw new Error('PLAYER_ALREADY_OWNED');
-
-      const soldPlayer = { ...player, onTransferUntil: null, transferMarketId: null, marketValue: calculatePlayerMarketValue(player), price: calculatePlayerMarketValue(player), hiredAt: player.hiredAt || new Date().toISOString() };
-      sellerPlayers.splice(sellerIndex, 1);
-      buyerPlayers.push(soldPlayer);
-      const commission = Math.floor(price * COMMISSION_RATE);
-      const sellerIncome = price - commission;
-
-      const buyerAfter = balance - price;
-      const sellerBefore = money(seller.credits);
-      const sellerAfter = sellerBefore + sellerIncome;
-      t.update(buyerRef, { credits: buyerAfter, ownedPlayers: buyerPlayers, updatedAt: FieldValue.serverTimestamp() });
-      t.update(sellerRef, { credits: sellerAfter, ownedPlayers: sellerPlayers, updatedAt: FieldValue.serverTimestamp() });
-      t.delete(marketRef);
-
-      t.create(db.collection('economy_transactions').doc(`market_${marketId}_buyer`), {
-        userId: buyerId,
-        amount: -price,
-        currency: 'credits',
-        type: 'TRANSFER_MARKET_PURCHASE',
-        referenceId: marketId,
-        description: `Purchase player ${String(player.name || player.id)}`,
-        balanceBefore: balance,
-        balanceAfter: buyerAfter,
-        timestamp: FieldValue.serverTimestamp(),
-      });
-      t.create(db.collection('economy_transactions').doc(`market_${marketId}_seller`), {
-        userId: sellerId,
-        amount: sellerIncome,
-        currency: 'credits',
-        type: 'TRANSFER_MARKET_SALE',
-        referenceId: marketId,
-        description: `Sale proceeds after ${commission} credits commission`,
-        commission,
-        balanceBefore: sellerBefore,
-        balanceAfter: sellerAfter,
-        timestamp: FieldValue.serverTimestamp(),
-      });
-
-      const transferRef = db.collection('transfer_history').doc();
-      t.set(transferRef, { playerId: player.id, playerName: player.name, buyerId, sellerId, price, commission, sellerIncome, marketId, createdAt: FieldValue.serverTimestamp() });
-      return { success: true, player: soldPlayer, price, commission, sellerIncome };
-    });
-  } catch (e) { return { success: false, error: err(e) }; }
+    return await buyMarketPlayerWithDb(getAdminDb(), buyerId, marketId);
+  } catch (e) {
+    return { success: false, error: err(e) };
+  }
 }
 
 /** Completes a daily training session and awards XP/form/fatigue changes. */
@@ -121,9 +57,14 @@ export async function completeDailyTrainingAction(idToken: string, playerId: str
     await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref); if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
-      const p = snap.data() || {}; const players: any[] = Array.isArray(p.ownedPlayers) ? p.ownedPlayers : [];
-      const i = players.findIndex(x => x.id === playerId); if (i < 0) throw new Error('UNIT_NOT_FOUND');
+      const p = snap.data() || {};
+      const players = readFoundationRoster(p.ownedPlayers ?? []);
+      const youth = readFoundationRoster(p.youthAcademyPlayers ?? []);
+      const i = players.findIndex(x => x.id === playerId);
+      if (i < 0) throw new Error('UNIT_NOT_FOUND');
+      if (youth.some(x => x.id === playerId)) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
       const player = players[i];
+      assertPlayerNotMarketLocked(player);
       if (!player.dailyTrainingFinishTime || new Date(String(player.dailyTrainingFinishTime)).getTime() > Date.now()) throw new Error('TRAINING_NOT_FINISHED');
       const focus = String(player.dailyTrainingFocus || 'lastHitting');
       if (!isFoundationSkill(focus)) throw new Error('INVALID_TRAINING_FOCUS');
@@ -147,21 +88,20 @@ export async function completeDailyTrainingAction(idToken: string, playerId: str
 /** Promotes a youth player to the first team without any contract layer. */
 export async function promoteYouthPlayerAction(idToken: string, playerId: string) {
   try {
-    const { uid } = await requireServerActor(idToken); const db = getAdminDb(); const ref = db.collection('players_v14').doc(uid);
-    await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const snap = await t.get(ref); if (!snap.exists) throw new Error('PLAYER_NOT_FOUND'); const p = snap.data() || {};
-      const youth: any[] = Array.isArray(p.youthAcademyPlayers) ? p.youthAcademyPlayers : []; const i = youth.findIndex(x => x.id === playerId); if (i < 0) throw new Error('YOUTH_NOT_FOUND');
-      const y = youth[i]; if (Number(y.age || 0) < 18) throw new Error('YOUTH_TOO_YOUNG');
-      youth.splice(i, 1); const promoted = { ...y, isYouth: false, marketValue: calculatePlayerMarketValue(y), price: calculatePlayerMarketValue(y) };
-      const owned = Array.isArray(p.ownedPlayers) ? p.ownedPlayers : []; owned.push(promoted); t.update(ref, { youthAcademyPlayers: youth, ownedPlayers: owned, updatedAt: FieldValue.serverTimestamp() });
-    }); return { success: true };
-  } catch (e) { return { success: false, error: err(e) }; }
+    const { uid } = await requireServerActor(idToken);
+    return await promoteYouthPlayerWithDb(getAdminDb(), uid, playerId);
+  } catch (e) {
+    return { success: false, error: err(e) };
+  }
 }
 
 export async function releaseYouthPlayerAction(idToken: string, playerId: string) {
-  try { const { uid } = await requireServerActor(idToken); const db = getAdminDb(); const ref = db.collection('players_v14').doc(uid); await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db); const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const y=Array.isArray(p.youthAcademyPlayers)?p.youthAcademyPlayers:[]; if(!y.some((x:any)=>x.id===playerId)) throw new Error('YOUTH_NOT_FOUND'); t.update(ref,{youthAcademyPlayers:y.filter((x:any)=>x.id!==playerId),updatedAt:FieldValue.serverTimestamp()}); }); return {success:true}; } catch(e){return {success:false,error:err(e)}}
+  try {
+    const { uid } = await requireServerActor(idToken);
+    return await releaseYouthPlayerWithDb(getAdminDb(), uid, playerId);
+  } catch (e) {
+    return { success: false, error: err(e) };
+  }
 }
 
 export async function scoutYouthPlayerAction(idToken: string) {
@@ -202,9 +142,12 @@ async function mutateOwnedPlayer(
     const snap = await t.get(ref);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const manager = snap.data() || {};
-    const players: any[] = Array.isArray(manager.ownedPlayers) ? [...manager.ownedPlayers] : [];
+    const players: any[] = [...readFoundationRoster(manager.ownedPlayers ?? [])];
+    const youth = readFoundationRoster(manager.youthAcademyPlayers ?? []);
     const index = players.findIndex(x => x.id === playerId);
     if (index < 0) throw new Error('UNIT_NOT_OWNED');
+    if (youth.some(x => x.id === playerId)) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
+    assertPlayerNotMarketLocked(players[index]);
     const result = mutation(players[index], manager);
     if (result.player) players[index] = result.player;
     const managerUpdates = result.manager || {};
@@ -290,25 +233,14 @@ export async function healPlayerAction(idToken: string, playerId: string) {
   } catch (e) { return { success: false, error: err(e) }; }
 }
 
-/** Permanently releases one owned player. No contract or release payment exists. */
+/** Permanently releases one owned player only when it is not reserved on the market. */
 export async function releaseOwnedPlayerAction(idToken: string, playerId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
-    const db = getAdminDb();
-    const ref = db.collection('players_v14').doc(uid);
-    await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const snap = await t.get(ref);
-      if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
-      const manager = snap.data() || {};
-      const players: any[] = Array.isArray(manager.ownedPlayers) ? manager.ownedPlayers : [];
-      const player = players.find(x => x.id === playerId);
-      if (!player) throw new Error('UNIT_NOT_OWNED');
-      if (player.onTransferUntil) throw new Error('PLAYER_ON_MARKET');
-      t.update(ref, { ownedPlayers: players.filter(x => x.id !== playerId), updatedAt: FieldValue.serverTimestamp() });
-    });
-    return { success: true };
-  } catch (e) { return { success: false, error: err(e) }; }
+    return await releaseOwnedPlayerWithDb(getAdminDb(), uid, playerId);
+  } catch (e) {
+    return { success: false, error: err(e) };
+  }
 }
 
 export async function getP2ManagementSummaryAction(idToken: string) {
