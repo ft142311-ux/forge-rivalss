@@ -857,7 +857,7 @@ export async function GET(request: NextRequest) {
       cup &&
       Number(cup.season) === 1 &&
       validCupStatus &&
-      currentRound >= 1 && currentRound <= 7 &&
+      Number.isInteger(currentRound) && currentRound >= 1 && currentRound <= 7 &&
       Number(cup.formatVersion) === 4 &&
       cup.format === 'D1_REST_OPENING_ROUND' &&
       Number(cup.totalParticipants) === EXPECTED_CUP_PARTICIPANTS &&
