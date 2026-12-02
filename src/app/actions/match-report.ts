@@ -2,56 +2,12 @@
 
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
-import { FieldValue } from 'firebase-admin/firestore';
-import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
+import { getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
+import { isCanonicalMatchReportCopy, isMatchReportParticipant, isRankBasedLeagueParticipant } from '@/app/lib/match-report-authorization';
+import { markMatchViewedWithDb } from '@/app/lib/match-report-acknowledgement';
 import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
-
-/** A match may carry both legacy club IDs and explicit manager UID fields. */
-function isMatchReportParticipant(match: any, uid: string): boolean {
-  const managerId = String(uid || '').trim();
-  if (!managerId) return false;
-  return [
-    match?.homeId, match?.awayId, match?.homeUid, match?.awayUid,
-    match?.hostId, match?.challengerId,
-  ].some(value => String(value || '').trim() === managerId);
-}
-
-function isCanonicalMatchReportCopy(collectionName: string, match: any): boolean {
-  const explicitMode = String(match?.matchType ?? '').trim() || String(match?.type ?? '').trim();
-  const hasExplicitMode = Boolean(explicitMode);
-  const hasDeclaredCollection = Boolean(String(match?.reportCollection ?? '').trim());
-  if (!hasExplicitMode && !hasDeclaredCollection) return true;
-  return getCanonicalMatchReportCollection(match) === collectionName;
-}
-
-/**
- * Legacy league fixtures may identify participants by their league rank rather
- * than UID. Rank alone is not an identity: it repeats across every group.
- * Require the full canonical league coordinates to match the authenticated
- * profile before allowing this compatibility path.
- */
-async function isRankBasedLeagueParticipant(db: any, uid: string, match: any, collectionName: string, profileOverride?: any) {
-  if (collectionName !== MATCH_COLLECTIONS.league) return false;
-
-  const leagueId = String(match.leagueId || '').trim();
-  const groupId = String(match.groupId || '').trim();
-  const level = Number(match.level);
-  const homeRank = Number(match.homeRank);
-  const awayRank = Number(match.awayRank);
-  if (!leagueId || !groupId || !Number.isInteger(level) ||
-      !Number.isInteger(homeRank) || !Number.isInteger(awayRank)) return false;
-
-  const profile = profileOverride === undefined
-    ? await db.collection('players_v14').doc(uid).get().then((snap: any) => snap.exists ? snap.data() || {} : null)
-    : profileOverride;
-  if (!profile) return false;
-  return String(profile.selectedLeagueId || '') === leagueId &&
-    String(profile.groupId || '') === groupId &&
-    Number(profile.leagueLevel) === level &&
-    [homeRank, awayRank].includes(Number(profile.rank));
-}
 
 function serializeMatchReport(value: any): any {
   if (value == null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
@@ -132,111 +88,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
 export async function markMatchViewedAction(idToken: string, matchId: string, requestedCollectionName?: string | null) {
   try {
     const { uid } = await requireServerActor(idToken);
-    const id = String(matchId || '').trim();
-    if (!id) return { success: false, error: 'INVALID_MATCH_ID' };
-
-    const requestedCollection = requestedCollectionName == null || String(requestedCollectionName).trim() === '' ? null : String(requestedCollectionName).trim();
-    if (requestedCollection && !isMatchReportCollectionName(requestedCollection)) return { success: false, error: 'INVALID_MATCH_COLLECTION' };
-    const db = getAdminDb();
-    const candidates = MATCH_REPORT_COLLECTIONS.map(collectionName => ({
-      collectionName,
-      ref: db.collection(collectionName).doc(id),
-    }));
-    const profileRef = db.collection('players_v14').doc(uid);
-    const configRef = db.collection('system_v1').doc('season_config');
-
-    return await db.runTransaction(async (tx: any) => {
-      // Read every possible mode-specific copy before writing anything. A
-      // shared route ID can exist in more than one collection after a legacy
-      // mirror, so acknowledging only the first copy leaves the queue stuck.
-      const [profileSnap, configSnap, ...matchSnaps] = await Promise.all([
-        tx.get(profileRef),
-        tx.get(configRef),
-        ...candidates.map(candidate => tx.get(candidate.ref)),
-      ]);
-
-      // The report acknowledgement and reset claim now contend on the same
-      // config document. A reset cannot archive a stale unread state while a
-      // concurrent acknowledgement silently lands after its archive snapshot.
-      const resetState = configSnap.exists ? configSnap.data() || {} : {};
-      if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
-        return { success: false, error: 'STAGING_SEASON_ONE_RESET_IN_PROGRESS' };
-      }
-
-      const found = matchSnaps.some((snap: any) => snap.exists);
-      if (!found) return { success: false, error: 'MATCH_NOT_FOUND' };
-
-      const profile = profileSnap.exists ? profileSnap.data() || {} : null;
-      if (!profile) return { success: false, error: 'MATCH_ACCESS_DENIED' };
-
-      const acknowledged = [];
-      let unfinishedParticipantFound = false;
-      for (let index = 0; index < candidates.length; index += 1) {
-        const snap = matchSnaps[index];
-        if (!snap?.exists) continue;
-        const match = snap.data() || {};
-        if (getMatchReportCopyKey(candidates[index].collectionName, id, match) === null) continue;
-        if (!isMatchWithinClubLifetime(match, profile.createdAt)) continue;
-
-        const participant = isMatchReportParticipant(match, uid);
-        const rankParticipant = !participant && hasValidClubCreatedAt(profile.createdAt)
-          ? await isRankBasedLeagueParticipant(db, uid, match, candidates[index].collectionName, profile)
-          : false;
-        if (!participant && !rankParticipant) continue;
-        if (!isMatchParticipantGenerationCurrent(match, uid, profile.createdAt)) continue;
-        if (!isMatchReportFinished(match)) {
-          unfinishedParticipantFound = true;
-          continue;
-        }
-        acknowledged.push({ ...candidates[index], match });
-      }
-
-      if (!acknowledged.length) {
-        return {
-          success: false,
-          error: unfinishedParticipantFound ? 'MATCH_NOT_FINISHED' : 'MATCH_ACCESS_DENIED',
-        };
-      }
-
-      let copiesToAcknowledge = acknowledged;
-      if (requestedCollection) {
-        const selected = acknowledged.find(copy => copy.collectionName === requestedCollection);
-        if (!selected) {
-          const selectedExists = candidates.some((candidate, index) => candidate.collectionName === requestedCollection && matchSnaps[index]?.exists);
-          return { success: false, error: selectedExists && unfinishedParticipantFound ? 'MATCH_NOT_FINISHED' : selectedExists ? 'MATCH_ACCESS_DENIED' : 'MATCH_NOT_FOUND' };
-        }
-        const selectedKey = getMatchReportCopyKey(selected.collectionName, id, selected.match);
-        copiesToAcknowledge = selectedKey ? acknowledged.filter(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match) === selectedKey) : [selected];
-      } else if (acknowledged.length > 1) {
-        const reportKeys = new Set(acknowledged.map(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match)).filter((key): key is string => Boolean(key)));
-        if (reportKeys.size > 1) return { success: false, error: 'MATCH_COLLECTION_REQUIRED' };
-        const ordered = [...acknowledged].sort((left, right) =>
-          Number(isMatchReportFinished(right.match)) - Number(isMatchReportFinished(left.match)) ||
-          Number(isCanonicalMatchReportCopy(right.collectionName, right.match)) - Number(isCanonicalMatchReportCopy(left.collectionName, left.match)) ||
-          MATCH_REPORT_COLLECTIONS.indexOf(left.collectionName as any) - MATCH_REPORT_COLLECTIONS.indexOf(right.collectionName as any)
-        );
-        const primary = ordered[0];
-        const primaryKey = getMatchReportCopyKey(primary.collectionName, id, primary.match);
-        copiesToAcknowledge = primaryKey ? acknowledged.filter(copy => getMatchReportCopyKey(copy.collectionName, id, copy.match) === primaryKey) : [primary];
-      }
-
-      // update is non-creating: the transaction never recreates a report that
-      // was deleted between the collection lookup and this acknowledgement.
-      const viewedAt = FieldValue.serverTimestamp();
-      for (const candidate of copiesToAcknowledge) {
-        tx.update(candidate.ref, {
-          seen: true,
-          reportStatus: 'viewed',
-          viewedAt,
-        });
-      }
-      return {
-        success: true,
-        persisted: true,
-        collections: copiesToAcknowledge.map(candidate => candidate.collectionName),
-        updatedCopies: copiesToAcknowledge.length,
-      };
-    });
+    return await markMatchViewedWithDb(getAdminDb(), uid, matchId, requestedCollectionName);
   } catch (error: any) {
     console.warn('[MATCH REPORT] mark viewed failed:', error);
     return { success: false, error: error?.message || 'MATCH_VIEW_MARK_FAILED' };
