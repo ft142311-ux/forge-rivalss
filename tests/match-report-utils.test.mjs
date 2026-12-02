@@ -310,6 +310,7 @@ test('view acknowledgement discovers bounded matchInstanceId mirrors and updates
   assert.match(acknowledgement, /documents: Array<\{ id: string; collectionName: string \}>/);
   const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
   assert.match(store, /result\.documents/);
+  assert.match(store, /'error' in result/);
   assert.match(store, /acknowledgedScopedIds\.has\(scopedId\)/);
   assert.match(store, /rememberViewedMatchId\(document\.id, document\.collectionName\)/);
   assert.match(acknowledgement, /copiesToAcknowledge/);

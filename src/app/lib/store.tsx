@@ -572,8 +572,9 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     try {
       const idToken = await user.getIdToken(true);
       const result = await markMatchViewedAction(idToken, matchId, reportCollection);
-      if (!result?.success || !('persisted' in result) || result.persisted !== true) {
-        console.warn('[MATCH REPORT] Server acknowledgement failed:', result?.error || 'ACKNOWLEDGEMENT_NOT_PERSISTED');
+      if (!result || result.success !== true || result.persisted !== true) {
+        const error = result && 'error' in result ? result.error : 'ACKNOWLEDGEMENT_NOT_PERSISTED';
+        console.warn('[MATCH REPORT] Server acknowledgement failed:', error);
         return false;
       }
 
