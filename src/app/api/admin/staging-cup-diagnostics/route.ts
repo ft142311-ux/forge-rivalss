@@ -666,7 +666,6 @@ async function readSeasonDiagnostics(db: any, config: Record<string, any>) {
       pyramidCupFixtureMetadataValid: preparedCupDiagnostics.fixtureMetadataValid,
       pyramidCupFixtureSnapshotsValid: preparedCupDiagnostics.fixtureSnapshotsValid,
       pyramidCupFixtureGenerationValid: preparedCupDiagnostics.fixtureGenerationValid,
-      pyramidCupFixtureCollectionsUnambiguous: preparedCupDiagnostics.fixtureCollectionsUnambiguous,
       seasonStart: preparedSeasonStart?.toISOString() || null,
       nextSeasonStart: preparedNextSeasonStart?.toISOString() || null,
     },
