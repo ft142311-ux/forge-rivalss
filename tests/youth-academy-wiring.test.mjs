@@ -68,7 +68,7 @@ test('youth auctions require an exact seller lock and a valid buyer academy capa
   assert.ok(auction.includes('canAcceptYouthAuctionPurchase'));
   assert.ok(auction.includes('buyerYouthCapacityAvailable'));
   assert.ok(auction.includes('sellerHasCrossRosterDuplicate'));
-  assert.ok(auction.includes('buyerDoesNotAlreadyOwnYouth'));
+  assert.ok(auction.includes('buyerDoesNotAlreadyOwnPlayer'));
   assert.ok(listing.includes('PLAYER_OWNERSHIP_AMBIGUOUS'));
   assert.ok(listing.includes('player.transferMarketId'));
 });
