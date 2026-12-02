@@ -22,6 +22,14 @@ function hasValidReportTimestamp(value: any): boolean {
   }
 }
 
+function hasAnyValidReportTimestamp(match: any): boolean {
+  return [
+    match?.playedAt,
+    match?.resolvedAt,
+    match?.finishedAt,
+  ].some(hasValidReportTimestamp);
+}
+
 function reportCompletenessScore(match: any): number {
   return [
     match?.simulation != null,
@@ -33,9 +41,10 @@ function reportCompletenessScore(match: any): number {
     Array.isArray(match?.timeline) && match.timeline.length > 0,
     match?.homeTeam != null,
     match?.awayTeam != null,
-    hasValidReportTimestamp(match?.playedAt),
-    hasValidReportTimestamp(match?.resolvedAt),
-    hasValidReportTimestamp(match?.finishedAt),
+    // These are alternative timestamps for one report event, not independent
+    // completeness signals. Counting each field separately can make an older
+    // mirror outrank a newer copy that only has a valid fallback timestamp.
+    hasAnyValidReportTimestamp(match),
     match?.report != null,
   ].filter(Boolean).length;
 }
