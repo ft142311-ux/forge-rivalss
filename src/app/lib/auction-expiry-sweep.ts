@@ -163,19 +163,34 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const playerArrayKey = lot.isYouth === true ? 'youthAcademyPlayers' : 'ownedPlayers';
         const rawSellerPlayers = seller[playerArrayKey];
         const rawBuyerPlayers = buyer[playerArrayKey];
+        const otherPlayerArrayKey = lot.isYouth === true ? 'ownedPlayers' : 'youthAcademyPlayers';
+        const rawSellerOtherPlayers = seller[otherPlayerArrayKey];
+        const rawBuyerOtherPlayers = buyer[otherPlayerArrayKey];
         if (sellerSnap?.exists && rawSellerPlayers !== undefined && rawSellerPlayers !== null && !Array.isArray(rawSellerPlayers)) {
           throw new Error('AUCTION_SELLER_ROSTER_INVALID');
+        }
+        if (buyerSnap?.exists && rawBuyerPlayers !== undefined && rawBuyerPlayers !== null && !Array.isArray(rawBuyerPlayers)) {
+          throw new Error('AUCTION_BUYER_ROSTER_INVALID');
+        }
+        if (sellerSnap?.exists && rawSellerOtherPlayers !== undefined && rawSellerOtherPlayers !== null && !Array.isArray(rawSellerOtherPlayers)) {
+          throw new Error('AUCTION_SELLER_ROSTER_INVALID');
+        }
+        if (buyerSnap?.exists && rawBuyerOtherPlayers !== undefined && rawBuyerOtherPlayers !== null && !Array.isArray(rawBuyerOtherPlayers)) {
+          throw new Error('AUCTION_BUYER_ROSTER_INVALID');
         }
         const sellerPlayers: any[] = lot.isYouth === true
           ? readFoundationRoster(rawSellerPlayers ?? [])
           : Array.isArray(rawSellerPlayers) ? [...rawSellerPlayers] : [];
+        const buyerOtherPlayers: any[] = buyerSnap?.exists
+          ? readFoundationRoster(rawBuyerOtherPlayers ?? [])
+          : [];
+        const sellerOtherPlayers: any[] = sellerSnap?.exists
+          ? readFoundationRoster(rawSellerOtherPlayers ?? [])
+          : [];
         const sellerMatches = sellerPlayers.filter((player: any) => String(player?.id) === playerId).length;
         if (sellerMatches > 1) throw new Error('AUCTION_SELLER_PLAYER_DUPLICATE');
-        const sellerOwnedPlayers: any[] = lot.isYouth === true && sellerSnap?.exists
-          ? readFoundationRoster(seller.ownedPlayers ?? [])
-          : [];
-        const sellerHasCrossRosterDuplicate = lot.isYouth === true &&
-          sellerOwnedPlayers.some((player: any) => String(player?.id) === playerId);
+        const sellerHasCrossRosterDuplicate = sellerOtherPlayers.some((player: any) => String(player?.id) === playerId);
+        const buyerHasCrossRosterDuplicate = buyerOtherPlayers.some((player: any) => String(player?.id) === playerId);
         const sellerIndex = sellerPlayers.findIndex((player: any) => String(player?.id) === playerId);
         // A stale lot must not sell or unlock a player already reserved by a
         // newer listing. Only non-youth legacy lots may omit their lock ID.
@@ -203,7 +218,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const canUnlockSellerPlayer = Boolean(
           sellerRef && sellerSnap?.exists && sellerIndex >= 0 &&
           sellerPlayerLockIdMatchesLot &&
-          (sellerGenerationVerified || (!sellerHasCrossRosterDuplicate && sellerLockUntilMs === expiryMs))
+          !sellerHasCrossRosterDuplicate && (sellerGenerationVerified || sellerLockUntilMs === expiryMs)
         );
         const quarantine = (reason: string, escrowAmount: number | null, recoveryCurrency: string | null, allowSellerUnlock = true) => {
           if (allowSellerUnlock && canUnlockSellerPlayer) {
@@ -264,6 +279,15 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           return quarantine(recoveryReason, recordedEscrowAmount > 0 ? recordedEscrowAmount : null, currency);
         }
 
+        if (sellerHasCrossRosterDuplicate) {
+          return quarantine(
+            'AUCTION_SELLER_CROSS_ROSTER_DUPLICATE',
+            recordedEscrowAmount > 0 ? recordedEscrowAmount : null,
+            currency,
+            false,
+          );
+        }
+
         if (recordedEscrowAmount > 0) {
           if (lot.escrowCurrency !== currency) {
             return quarantine('AUCTION_ESCROW_CURRENCY_MISMATCH', recordedEscrowAmount, currency);
@@ -295,11 +319,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           : Array.isArray(rawBuyerPlayers) ? [...rawBuyerPlayers] : [];
         const buyerYouthCapacityAvailable = lot.isYouth !== true ||
           canAcceptYouthAuctionPurchase(buyerPlayers, buyer.academy, playerId);
-        const buyerOwnedPlayers: any[] = lot.isYouth === true && buyerSnap?.exists
-          ? readFoundationRoster(buyer.ownedPlayers ?? [])
-          : [];
-        const buyerDoesNotAlreadyOwnYouth = lot.isYouth !== true ||
-          !buyerOwnedPlayers.some((player: any) => String(player?.id) === playerId);
+        const buyerDoesNotAlreadyOwnPlayer = !buyerHasCrossRosterDuplicate;
         const buyerBalance = normalizeAuctionBalance(buyer[currency]);
 
         const escrow = resolveAuctionEscrow({
@@ -318,7 +338,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
           : Boolean(sellerSnap?.exists && sellerGenerationVerified && sellerMatches === 1 && sellerPlayerLockMatchesLot && !sellerHasCrossRosterDuplicate);
         const validSale = Boolean(
           sellerExists && buyerSnap?.exists && buyerRef && buyerGenerationVerified && bidderId !== sellerId && price > 0 &&
-          (hasValidEscrow || buyerBalance >= price) && buyerYouthCapacityAvailable && buyerDoesNotAlreadyOwnYouth &&
+          (hasValidEscrow || buyerBalance >= price) && buyerYouthCapacityAvailable && buyerDoesNotAlreadyOwnPlayer &&
           !buyerPlayers.some((player: any) => String(player?.id) === playerId)
         );
 

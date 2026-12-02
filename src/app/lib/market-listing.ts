@@ -78,6 +78,10 @@ export async function createStandardMarketListingWithDb(
       throw new Error('PLAYER_ROSTER_INVALID');
     }
     const players: any[] = Array.isArray(profile.ownedPlayers) ? [...profile.ownedPlayers] : [];
+    const youthPlayers: any[] = readFoundationRoster(profile.youthAcademyPlayers ?? []);
+    if (youthPlayers.some((player: any) => player.id === playerId)) {
+      throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
+    }
     const matches = players.filter((player: any) => String(player?.id || '') === playerId);
     if (matches.length === 0) throw new Error('UNIT_NOT_FOUND');
     if (matches.length !== 1) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');

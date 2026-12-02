@@ -3,9 +3,29 @@ import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionB
 import { hasValidMarketClubGenerationMarker, isMarketClubGenerationCurrent, isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
 import { resolveClubEntitlements } from './club-entitlements';
 import { resolveClubGeneration } from './club-generation';
+import { readFoundationRoster } from '@/game/foundation/guards';
 
 function money(value: unknown) {
   return normalizeAuctionBalance(value);
+}
+
+function readMarketRoster(value: unknown, errorCode: string): any[] {
+  try {
+    return readFoundationRoster(value ?? []);
+  } catch {
+    throw new Error(errorCode);
+  }
+}
+
+function assertBidderDoesNotAlreadyOwnMarketPlayer(bidder: any, playerId: string): void {
+  const ownedPlayers = readMarketRoster(bidder.ownedPlayers, 'MARKET_BIDDER_ROSTER_INVALID');
+  const youthPlayers = readMarketRoster(bidder.youthAcademyPlayers, 'MARKET_BIDDER_ROSTER_INVALID');
+  if (
+    ownedPlayers.some(player => player.id === playerId) ||
+    youthPlayers.some(player => player.id === playerId)
+  ) {
+    throw new Error('MARKET_BIDDER_ALREADY_OWNS_PLAYER');
+  }
 }
 
 async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, marketId: string, now: number, lotExpiryMs: number) {
@@ -18,6 +38,10 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
+  const youthPlayers = readMarketRoster(seller.youthAcademyPlayers, 'MARKET_SELLER_ROSTER_INVALID');
+  if (youthPlayers.some(player => player.id === playerId)) {
+    throw new Error('MARKET_SELLER_CROSS_ROSTER_DUPLICATE');
+  }
   if (!hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs')) {
     throw new Error('MARKET_SELLER_GENERATION_UNVERIFIABLE');
   }
@@ -51,6 +75,10 @@ async function assertYouthMarketSellerListing(tx: any, db: any, lot: any, market
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
+  const ownedPlayers = readMarketRoster(seller.ownedPlayers, 'MARKET_SELLER_ROSTER_INVALID');
+  if (ownedPlayers.some(player => player.id === playerId)) {
+    throw new Error('MARKET_SELLER_CROSS_ROSTER_DUPLICATE');
+  }
   if (!hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs')) {
     throw new Error('MARKET_SELLER_GENERATION_UNVERIFIABLE');
   }
@@ -117,6 +145,9 @@ export async function placeSpecialMarketBidWithDb(
       ? lot.isPro === true && lot.currency === 'crystals'
       : lot.isYouth === true && (lot.currency === undefined || lot.currency === null || lot.currency === '' || lot.currency === 'credits');
     if (!isExpectedLot) throw new Error('INVALID_MARKET_LOT_TYPE');
+    const playerId = String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim();
+    if (!playerId) throw new Error('MARKET_PLAYER_UNAVAILABLE');
+    assertBidderDoesNotAlreadyOwnMarketPlayer(bidder, playerId);
     const sellerId = normalizeAuctionUserId(lot.sellerId);
     if (sellerId === bidderId) throw new Error('SELLER_CANNOT_BID');
 
@@ -332,6 +363,9 @@ export async function placeStandardMarketBidWithDb(
     const bidderData: any = bidderSnap.data() || {};
     const bidderClubCreatedAtMs = resolveClubGeneration(bidderData.createdAt);
     if (bidderClubCreatedAtMs === null) throw new Error('MARKET_BIDDER_GENERATION_MISSING');
+    const playerId = String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim();
+    if (!playerId) throw new Error('MARKET_PLAYER_UNAVAILABLE');
+    assertBidderDoesNotAlreadyOwnMarketPlayer(bidderData, playerId);
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
     const minimumBid = Math.ceil(currentBid * 1.03);

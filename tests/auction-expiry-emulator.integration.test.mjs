@@ -3164,3 +3164,274 @@ test('Firestore Emulator quarantines replayed auction lots when settlement ledge
   assert.equal((await db.collection('economy_transactions').get()).size, 5);
   assert.equal((await db.collection('transfer_history').get()).size, 2);
 });
+
+
+test('Firestore Emulator rejects standard listings and bids when the seller has a cross-roster duplicate', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('cross-roster-standard-seller');
+  const buyerRef = db.collection('players_v14').doc('cross-roster-standard-buyer');
+  const playerId = 'cross-roster-standard-player';
+  const player = { id: playerId, name: 'Cross Roster Player' };
+
+  await sellerRef.set({
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ownedPlayers: [player],
+    youthAcademyPlayers: [{ ...player }],
+  });
+  await assert.rejects(
+    createStandardMarketListingWithDb(db, sellerRef.id, playerId, now),
+    /PLAYER_OWNERSHIP_AMBIGUOUS/,
+  );
+  assert.equal((await db.collection('market_v7').get()).size, 0);
+
+  const lotRef = db.collection('market_v7').doc('cross-roster-standard-lot');
+  await sellerRef.set({
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ownedPlayers: [{ ...player, onTransferUntil: expiresAt, transferMarketId: lotRef.id }],
+    youthAcademyPlayers: [{ ...player }],
+  });
+  await buyerRef.set({
+    createdAt: '2026-01-02T00:00:00.000Z',
+    credits: 1000,
+    ownedPlayers: [],
+    youthAcademyPlayers: [],
+  });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
+    highestBidderId: null,
+    currentBid: 200,
+    startingPrice: 200,
+    currency: 'credits',
+    expiresAt,
+    heroData: player,
+    isPro: false,
+    isYouth: false,
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, buyerRef.id, lotRef.id, 300),
+    /MARKET_SELLER_CROSS_ROSTER_DUPLICATE/,
+  );
+  assert.equal((await buyerRef.get()).get('credits'), 1000);
+  assert.equal((await lotRef.get()).get('highestBidderId'), null);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator rejects youth bids when the seller also stores the player in the senior roster', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  const sellerRef = db.collection('players_v14').doc('cross-roster-youth-seller');
+  const buyerRef = db.collection('players_v14').doc('cross-roster-youth-buyer');
+  const lotRef = db.collection('market_v7').doc('cross-roster-youth-lot');
+  const player = {
+    id: 'cross-roster-youth-player',
+    name: 'Cross Roster Youth Player',
+    isYouth: true,
+    onTransferUntil: expiresAt,
+    transferMarketId: lotRef.id,
+  };
+
+  await sellerRef.set({
+    createdAt: '2026-01-01T00:00:00.000Z',
+    credits: 0,
+    ownedPlayers: [{ id: player.id, name: player.name }],
+    youthAcademyPlayers: [player],
+  });
+  await buyerRef.set({
+    createdAt: '2026-01-02T00:00:00.000Z',
+    credits: 1000,
+    ownedPlayers: [],
+    youthAcademyPlayers: [],
+  });
+  await lotRef.set({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
+    highestBidderId: null,
+    currentBid: 200,
+    startingPrice: 200,
+    currency: 'credits',
+    isYouth: true,
+    expiresAt,
+    heroData: player,
+  });
+
+  await assert.rejects(
+    placeSpecialMarketBidWithDb(db, buyerRef.id, lotRef.id, 300, 'youth', now),
+    /MARKET_SELLER_CROSS_ROSTER_DUPLICATE/,
+  );
+  assert.equal((await buyerRef.get()).get('credits'), 1000);
+  assert.equal((await lotRef.get()).get('highestBidderId'), null);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator rejects standard and PRO bids when the bidder already owns the target player in either roster', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+
+  const standardSellerRef = db.collection('players_v14').doc('already-own-standard-seller');
+  const standardBuyerRef = db.collection('players_v14').doc('already-own-standard-buyer');
+  const standardLotRef = db.collection('market_v7').doc('already-own-standard-lot');
+  await standardSellerRef.set({
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ownedPlayers: [{
+      id: 'already-owned-standard-player',
+      name: 'Standard Player',
+      onTransferUntil: expiresAt,
+      transferMarketId: standardLotRef.id,
+    }],
+    youthAcademyPlayers: [],
+  });
+  await standardBuyerRef.set({
+    createdAt: '2026-01-02T00:00:00.000Z',
+    credits: 1000,
+    ownedPlayers: [],
+    youthAcademyPlayers: [{ id: 'already-owned-standard-player', name: 'Existing Youth Copy' }],
+  });
+  await standardLotRef.set({
+    sellerId: standardSellerRef.id,
+    sellerClubCreatedAtMs: Date.parse('2026-01-01T00:00:00.000Z'),
+    highestBidderId: null,
+    currentBid: 200,
+    startingPrice: 200,
+    currency: 'credits',
+    expiresAt,
+    heroData: { id: 'already-owned-standard-player', name: 'Standard Player' },
+    isPro: false,
+    isYouth: false,
+  });
+
+  const proBuyerRef = db.collection('players_v14').doc('already-own-pro-buyer');
+  const proLotRef = db.collection('market_v7').doc('already-own-pro-lot');
+  await proBuyerRef.set({
+    createdAt: '2026-01-02T00:00:00.000Z',
+    crystals: 1000,
+    ownedPlayers: [{ id: 'already-owned-pro-player', name: 'Existing Senior Copy' }],
+    youthAcademyPlayers: [],
+  });
+  await proLotRef.set({
+    sellerId: 'system',
+    isSystem: true,
+    isPro: true,
+    currency: 'crystals',
+    currentBid: 200,
+    startingPrice: 200,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'already-owned-pro-player', name: 'PRO Player' },
+  });
+
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, standardBuyerRef.id, standardLotRef.id, 300),
+    /MARKET_BIDDER_ALREADY_OWNS_PLAYER/,
+  );
+  await assert.rejects(
+    placeSpecialMarketBidWithDb(db, proBuyerRef.id, proLotRef.id, 300, 'pro', now),
+    /MARKET_BIDDER_ALREADY_OWNS_PLAYER/,
+  );
+  assert.equal((await standardBuyerRef.get()).get('credits'), 1000);
+  assert.equal((await proBuyerRef.get()).get('crystals'), 1000);
+  assert.equal((await standardLotRef.get()).get('highestBidderId'), null);
+  assert.equal((await proLotRef.get()).get('highestBidderId'), null);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+});
+
+test('Firestore Emulator quarantines a seller cross-roster duplicate and safely refunds a buyer who already owns the player', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const now = Date.now();
+  const expiredAt = new Date(now - 60_000).toISOString();
+  const sellerGeneration = '2026-01-01T00:00:00.000Z';
+  const buyerGeneration = '2026-01-02T00:00:00.000Z';
+
+  const quarantinedSellerRef = db.collection('players_v14').doc('settlement-cross-roster-seller');
+  const quarantinedBuyerRef = db.collection('players_v14').doc('settlement-cross-roster-buyer');
+  const quarantinedLotRef = db.collection('market_v7').doc('settlement-cross-roster-lot');
+  const quarantinedPlayer = {
+    id: 'settlement-cross-roster-player',
+    name: 'Ambiguous Seller Player',
+    onTransferUntil: expiredAt,
+    transferMarketId: quarantinedLotRef.id,
+  };
+  await quarantinedSellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 0,
+    ownedPlayers: [quarantinedPlayer],
+    youthAcademyPlayers: [{ id: quarantinedPlayer.id, name: quarantinedPlayer.name }],
+  });
+  await quarantinedBuyerRef.set({
+    createdAt: buyerGeneration,
+    credits: 700,
+    ownedPlayers: [],
+    youthAcademyPlayers: [],
+  });
+  await quarantinedLotRef.set(expiredLot({
+    sellerId: quarantinedSellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: quarantinedBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    expiresAt: expiredAt,
+    heroData: { id: quarantinedPlayer.id, name: quarantinedPlayer.name },
+  }));
+
+  const refundSellerRef = db.collection('players_v14').doc('settlement-duplicate-buyer-seller');
+  const refundBuyerRef = db.collection('players_v14').doc('settlement-duplicate-buyer');
+  const refundLotRef = db.collection('market_v7').doc('settlement-duplicate-buyer-lot');
+  const refundPlayer = {
+    id: 'settlement-duplicate-buyer-player',
+    name: 'Already Owned Player',
+    onTransferUntil: expiredAt,
+    transferMarketId: refundLotRef.id,
+  };
+  await refundSellerRef.set({
+    createdAt: sellerGeneration,
+    credits: 25,
+    ownedPlayers: [refundPlayer],
+    youthAcademyPlayers: [],
+  });
+  await refundBuyerRef.set({
+    createdAt: buyerGeneration,
+    credits: 700,
+    ownedPlayers: [],
+    youthAcademyPlayers: [{ id: refundPlayer.id, name: 'Existing Youth Copy' }],
+  });
+  await refundLotRef.set(expiredLot({
+    sellerId: refundSellerRef.id,
+    sellerClubCreatedAtMs: Date.parse(sellerGeneration),
+    highestBidderId: refundBuyerRef.id,
+    highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
+    expiresAt: expiredAt,
+    heroData: { id: refundPlayer.id, name: refundPlayer.name },
+  }));
+
+  const result = await runTransferMarketExpirySweepWithDb(db, { now: () => now });
+  assert.equal(result.success, false);
+  assert.equal(result.recoveryRequired, 1);
+  assert.equal(result.expiredWithoutSale, 1);
+
+  const quarantinedLot = await quarantinedLotRef.get();
+  assert.equal(quarantinedLot.get('status'), 'recovery_required');
+  assert.equal(quarantinedLot.get('recoveryReason'), 'AUCTION_SELLER_CROSS_ROSTER_DUPLICATE');
+  assert.equal((await quarantinedSellerRef.get()).get('ownedPlayers')[0].transferMarketId, quarantinedLotRef.id);
+  assert.equal((await quarantinedBuyerRef.get()).get('credits'), 700);
+
+  assert.equal((await refundLotRef.get()).exists, false);
+  assert.equal((await refundBuyerRef.get()).get('credits'), 1000);
+  assert.deepEqual((await refundBuyerRef.get()).get('youthAcademyPlayers').map(player => player.id), [refundPlayer.id]);
+  assert.equal((await refundSellerRef.get()).get('credits'), 25);
+  assert.equal((await refundSellerRef.get()).get('ownedPlayers')[0].transferMarketId, null);
+  assert.equal((await db.collection('economy_transactions').get()).size, 1);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+});
