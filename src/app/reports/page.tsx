@@ -19,7 +19,8 @@ import { cn } from '@/lib/utils';
 import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
 import { isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
-import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from '@/app/lib/match-storage';
+import { getCanonicalMatchReportCollection, getMatchReportScopedId, MATCH_COLLECTIONS } from '@/app/lib/match-storage';
+import { dedupeMatchReportQueueRecords } from '@/app/lib/match-report-queue';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
 export default function ReportsPage() {
@@ -197,18 +198,16 @@ export default function ReportsPage() {
       .filter((m: any) => (m?.type === 'training' || m?.matchType === 'training') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'training', isUnread: true }));
 
-    const unique = new Map<string, any>();
-    [...history, ...league, ...cup, ...friendly, ...association, ...tournament, ...trial, ...training].forEach(m => {
-      if (!m?.id) return;
-      const collectionName = String(m.reportCollection || getCanonicalMatchReportCollection(m) || MATCH_COLLECTIONS.league);
-      const copyKey = getMatchReportCopyKey(collectionName, String(m.id), m);
-      if (copyKey && !unique.has(copyKey)) unique.set(copyKey, { ...m, reportCollection: collectionName });
-    });
-    return [...unique.values()].sort((a, b) => {
-      const ta = new Date(a.playedAt || a.resolvedAt || a.startTime || 0).getTime();
-      const tb = new Date(b.playedAt || b.resolvedAt || b.startTime || 0).getTime();
-      return tb - ta;
-    });
+    const queueCandidates = [...history, ...league, ...cup, ...friendly, ...association, ...tournament, ...trial, ...training]
+      .flatMap((match: any) => {
+        const id = String(match?.id || '').trim();
+        if (!id) return [];
+        const collectionName = String(match.reportCollection || getCanonicalMatchReportCollection(match) || MATCH_COLLECTIONS.league);
+        return [{ id, collectionName, match }];
+      });
+    const deduplicated = dedupeMatchReportQueueRecords(queueCandidates)
+      .map(({ match, collectionName }) => ({ ...match, reportCollection: collectionName }));
+    return deduplicated.sort((a, b) => getReportTimestamp(b) - getReportTimestamp(a));
   }, [user, rank, profile, unreadCutoff, matchHistory, allSeasonMatches, nameMap, leagueLevel, groupId, officialLeagueReports, personalReports, cupReports, tournamentReports, trainingReports, associationReports, friendlyReports]);
 
   // «Обзор матча» — это вход непосредственно в просмотр.
