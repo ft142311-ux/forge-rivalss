@@ -307,6 +307,11 @@ test('view acknowledgement discovers bounded matchInstanceId mirrors and updates
   assert.match(acknowledgement, /MATCH_REPORT_MIRROR_SET_TOO_LARGE/);
   assert.match(acknowledgement, /export type MatchReportAcknowledgementResult/);
   assert.match(acknowledgement, /collections: string\[\]/);
+  assert.match(acknowledgement, /documents: Array<\{ id: string; collectionName: string \}>/);
+  const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
+  assert.match(store, /result\.documents/);
+  assert.match(store, /acknowledgedScopedIds\.has\(scopedId\)/);
+  assert.match(store, /rememberViewedMatchId\(document\.id, document\.collectionName\)/);
   assert.match(acknowledgement, /copiesToAcknowledge/);
   assert.match(acknowledgement, /tx\.update\(candidate\.ref, \{\s*seen: true/);
   assert.match(acknowledgement, /persisted: true/);

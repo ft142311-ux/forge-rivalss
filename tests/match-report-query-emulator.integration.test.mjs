@@ -182,6 +182,7 @@ test('Firestore Emulator acknowledges every authorized report mirror by matchIns
     const result = await markMatchViewedWithDb(db, uid, primary.id);
     assert.equal(result.success, true, JSON.stringify(result));
     assert.equal(result.updatedCopies, 3);
+    assert.deepEqual(new Set(result.documents.map(document => document.id)), new Set([primary.id, sameCollectionMirror.id, cupMirror.id]));
 
     const [primaryAfter, mirrorAfter, cupAfter, foreignAfter, staleAfter, unfinishedAfter] = await Promise.all([
       primary.get(),
@@ -275,6 +276,7 @@ test('Firestore Emulator preserves collection ambiguity and acknowledges only th
     const selected = await markMatchViewedWithDb(db, uid, sharedId, 'matches_v2');
     assert.equal(selected.success, true, JSON.stringify(selected));
     assert.equal(selected.updatedCopies, 2);
+    assert.deepEqual(new Set(selected.documents.map(document => document.id)), new Set([leagueAnchor.id, leagueMirror.id]));
     assert.equal((await leagueAnchor.get()).get('seen'), true);
     assert.equal((await leagueMirror.get()).get('seen'), true);
     assert.equal((await cupAnchor.get()).get('seen'), false);

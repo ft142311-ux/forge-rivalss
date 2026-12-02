@@ -34,7 +34,7 @@ type MatchReportCandidate = {
  */
 export type MatchReportAcknowledgementResult =
   | { success: false; error: string }
-  | { success: true; persisted: true; collections: string[]; updatedCopies: number };
+  | { success: true; persisted: true; collections: string[]; updatedCopies: number; documents: Array<{ id: string; collectionName: string }> };
 
 export async function markMatchViewedWithDb(
   db: any,
@@ -201,6 +201,10 @@ export async function markMatchViewedWithDb(
       persisted: true,
       collections: copiesToAcknowledge.map(candidate => candidate.collectionName),
       updatedCopies: copiesToAcknowledge.length,
+      documents: copiesToAcknowledge.map(candidate => ({
+        id: candidate.id,
+        collectionName: candidate.collectionName,
+      })),
     };
   });
 }

@@ -4,7 +4,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
 import { isCanonicalMatchReportCopy, isMatchReportParticipant, isRankBasedLeagueParticipant } from '@/app/lib/match-report-authorization';
-import { markMatchViewedWithDb } from '@/app/lib/match-report-acknowledgement';
+import { markMatchViewedWithDb, type MatchReportAcknowledgementResult } from '@/app/lib/match-report-acknowledgement';
 import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
@@ -85,7 +85,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
  * Client writes to all match-mode collections are forbidden by firestore.rules,
  * so viewed state must be persisted through Admin SDK.
  */
-export async function markMatchViewedAction(idToken: string, matchId: string, requestedCollectionName?: string | null) {
+export async function markMatchViewedAction(idToken: string, matchId: string, requestedCollectionName?: string | null): Promise<MatchReportAcknowledgementResult> {
   try {
     const { uid } = await requireServerActor(idToken);
     return await markMatchViewedWithDb(getAdminDb(), uid, matchId, requestedCollectionName);

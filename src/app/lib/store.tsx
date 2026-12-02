@@ -589,20 +589,35 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         console.warn('[MATCH REPORT] Server acknowledgement omitted its collection identity.');
         return false;
       }
-      const acknowledgedCollectionSet = new Set(acknowledgedCollections);
+      const acknowledgedDocuments = Array.isArray(result.documents)
+        ? result.documents.filter(document =>
+            document && typeof document.id === 'string' && document.id.length > 0 &&
+            isMatchReportCollectionName(document.collectionName)
+          )
+        : [];
+      if (acknowledgedDocuments.length === 0) {
+        console.warn('[MATCH REPORT] Server acknowledgement omitted its document identities.');
+        return false;
+      }
+      const acknowledgedScopedIds = new Set(
+        acknowledgedDocuments.map(document => getMatchReportScopedId(document.collectionName, document.id)),
+      );
       const viewedAt = new Date().toISOString();
       const markSeen = (m: any) => {
-        if (!m || String(m.id || '') !== matchId) return m;
+        if (!m) return m;
+        const candidateId = String(m.id || '').trim();
+        if (!candidateId) return m;
         const candidateCollection = String(m.reportCollection || getCanonicalMatchReportCollection(m) || '');
-        if (!acknowledgedCollectionSet.has(candidateCollection)) return m;
-        if (!getMatchReportCopyKey(candidateCollection, matchId, m)) return m;
+        const scopedId = getMatchReportScopedId(candidateCollection, candidateId);
+        if (!acknowledgedScopedIds.has(scopedId)) return m;
+        if (!getMatchReportCopyKey(candidateCollection, candidateId, m)) return m;
         return { ...m, seen: true, reportStatus: 'viewed', viewedAt };
       };
 
-      // Only the exact collection copies acknowledged by the server may leave
-      // the local unread queue. Never write an unscoped bare ID on ambiguity.
-      for (const collection of acknowledgedCollections) {
-        rememberViewedMatchId(matchId, collection);
+      // Persist every server-confirmed mirror in local history as well. Mirrors
+      // can use different Firestore IDs, so the route ID alone is insufficient.
+      for (const document of acknowledgedDocuments) {
+        rememberViewedMatchId(document.id, document.collectionName);
       }
       setState(prev => {
         const nextState = {
