@@ -73,6 +73,7 @@ test('Beta preflight diagnoses current league, rollover, archive retention and p
   assert.match(route, /expectedCupKickoffMillis\(seasonStart, round\)/);
   assert.match(route, /preparedCupScheduleValid/);
   assert.match(route, /cupFixtureScheduleValid/);
+  assert.match(route, /Number\.isInteger\(currentRound\) && currentRound >= 1 && currentRound <= 7/);
   assert.match(route, /fixtureCollectionsUnambiguous = false/);
   assert.match(route, /allFixtureDocs\.length === expectedFixtureDocuments/);
   assert.match(route, /allFixtureDocs\.length === expectedCupFixtureDocuments/);
