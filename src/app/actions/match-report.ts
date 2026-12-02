@@ -148,7 +148,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
   // player-facing queue on the same identity boundary so mirrored documents
   // never create duplicate cards for one official league match.
   const matches = dedupeMatchReportQueueRecords(queueCandidates)
-    .map(({ id, match }) => serializeMatchReport({
+    .map(({ id, match }) => serializeMatchReportValue({
       ...match,
       id,
       type: 'league',

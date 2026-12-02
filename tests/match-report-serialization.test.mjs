@@ -59,5 +59,5 @@ test('the authenticated report action uses the resilient serializer', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
   assert.ok(action.includes("import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';"));
   assert.ok(action.includes('match: serializeMatchReportValue(selected.match)'));
-  assert.doesNotMatch(action, /function serializeMatchReport\(/);
+  assert.doesNotMatch(action, /serializeMatchReport\(/);
 });
