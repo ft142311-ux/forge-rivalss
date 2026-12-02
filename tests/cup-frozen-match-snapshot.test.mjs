@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   isCanonicalPyramidCupMatchContract,
+  isCupFixtureParticipantMetadataCompatible,
   isValidCupParticipantMatchSnapshot,
 } from '../src/app/lib/cup-participant-integrity.ts';
 
@@ -27,6 +28,16 @@ function makeCupFixture(patch = {}) {
     leagueId: 'ALPHA',
     homeId: 'club-home',
     awayId: 'club-away',
+    homeName: 'Home Club',
+    awayName: 'Away Club',
+    homeRank: 8,
+    awayRank: 8,
+    homeLevel: 4,
+    awayLevel: 4,
+    homeGroup: 8,
+    awayGroup: 7,
+    homeSeed: 120,
+    awaySeed: 119,
     homeTeamSnapshot: makeSnapshot('club-home'),
     awayTeamSnapshot: makeSnapshot('club-away'),
     bestOf: 1,
@@ -60,6 +71,12 @@ test('canonical Pyramid Cup fixture contract pins collection identity, source, d
     { affectsLeagueStandings: true },
     { bestOf: 3 },
     { homeId: 'club-away' },
+    { homeName: ' ' },
+    { homeRank: 7 },
+    { homeLevel: 3 },
+    { homeGroup: 7 },
+    { homeSeed: 119 },
+    { awaySeed: 120 },
     { id: 'cup_S1_R1_M57' },
   ];
   for (const patch of invalidPatches) {
@@ -75,6 +92,26 @@ test('canonical Pyramid Cup fixture contract pins collection identity, source, d
   ), false);
   assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture({ matchType: undefined }), 'cup_S1_R1_M01'), false);
   assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture({ source: undefined }), 'cup_S1_R1_M01'), false);
+});
+
+test('Cup fixture participant metadata must match the canonical frozen entrants exactly', () => {
+  const fixture = makeCupFixture();
+  const expected = {
+    homeName: 'Home Club',
+    awayName: 'Away Club',
+    homeRank: 8,
+    awayRank: 8,
+    homeLevel: 4,
+    awayLevel: 4,
+    homeGroup: 8,
+    awayGroup: 7,
+    homeSeed: 120,
+    awaySeed: 119,
+  };
+  assert.equal(isCupFixtureParticipantMetadataCompatible(fixture, expected), true);
+  assert.equal(isCupFixtureParticipantMetadataCompatible({ ...fixture, homeName: 'Retitled Club' }, expected), false);
+  assert.equal(isCupFixtureParticipantMetadataCompatible({ ...fixture, awaySeed: 120 }, expected), false);
+  assert.equal(isCupFixtureParticipantMetadataCompatible({ ...fixture, homeRank: 7 }, expected), false);
 });
 
 test('Cup frozen roster validation requires five unique player identities', () => {

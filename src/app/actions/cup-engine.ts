@@ -9,7 +9,7 @@ import { buildMatchTeamSnapshot, type MatchTeamSnapshot } from '@/app/lib/match-
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
-import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
+import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isCupFixtureParticipantMetadataCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
 import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState, type CupFinalSettlementExpectation } from '@/app/lib/cup-prize-ledger';
 import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
 
@@ -319,6 +319,7 @@ function isCupRoundFixtureCompatible(existing: any, expected: any) {
   for (const field of stringFields) {
     if (String(existing?.[field] ?? '') !== String(expected?.[field] ?? '')) return false;
   }
+  if (!isCupFixtureParticipantMetadataCompatible(existing, expected)) return false;
   const numericFields = ['season', 'cupRound', 'bestOf'];
   for (const field of numericFields) {
     const actual = Number(existing?.[field]);
@@ -775,6 +776,9 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
   const orderedParticipants = [...participants].sort(compareStrength);
   const orderedEligible = orderedParticipants.filter((team: any) => Number(team.level) !== 1);
   const restTeams = Array.isArray(cup.openingRoundRestTeams) ? cup.openingRoundRestTeams : [];
+  if (!isCanonicalPyramidCupOpeningField(participants, firstRound, restTeams)) {
+    return { success: false, reason: 'CUP_PREPARED_BRACKET_MEMBERSHIP_INVALID', cupId: ref.id };
+  }
   const restIds = new Set<string>(restTeams.map((team: any) => String(team?.id || '')));
   const d1Ids = new Set<string>(participants.filter((team: any) => Number(team?.level) === 1).map((team: any) => String(team?.id || '')));
   const bracketTeamIds = new Set<string>(firstRound.flatMap((pairing: any) =>
@@ -865,6 +869,21 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
         fixture.awayId !== pairing.away.id || fixture.type !== 'cup' ||
         scheduledAtMs !== roundDate(context.seasonStart, ROUND_DAYS[0]).getTime()) {
       return { success: false, reason: 'CUP_PREPARED_FIXTURE_IDENTITY_INVALID', matchId: fixture.id || null, cupId: ref.id };
+    }
+    const expectedParticipantMetadata = {
+      homeName: pairing.home.name,
+      awayName: pairing.away.name,
+      homeRank: pairing.home.rank,
+      awayRank: pairing.away.rank,
+      homeLevel: pairing.home.level,
+      awayLevel: pairing.away.level,
+      homeGroup: pairing.home.group,
+      awayGroup: pairing.away.group,
+      homeSeed: pairing.home.seed,
+      awaySeed: pairing.away.seed,
+    };
+    if (!isCupFixtureParticipantMetadataCompatible(fixture, expectedParticipantMetadata)) {
+      return { success: false, reason: 'CUP_PREPARED_FIXTURE_METADATA_INVALID', matchId: fixture.id || null, cupId: ref.id };
     }
     const homeSnapshot = fixture.homeTeamSnapshot;
     const awaySnapshot = fixture.awayTeamSnapshot;

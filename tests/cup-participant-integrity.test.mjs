@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isCanonicalCupParticipantField, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isValidCupParticipantMatchSnapshot, isCupParticipantMatchSnapshotCompatible, isValidPyramidCupWinner } from '../src/app/lib/cup-participant-integrity.ts';
+import { getCanonicalCupSeed, isCanonicalCupParticipantField, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isValidCupParticipantMatchSnapshot, isCupParticipantMatchSnapshotCompatible, isValidPyramidCupWinner } from '../src/app/lib/cup-participant-integrity.ts';
 
 function createParticipants() {
   const participants = [];
@@ -9,7 +9,7 @@ function createParticipants() {
     for (let group = 1; group <= Math.pow(2, level - 1); group += 1) {
       for (let rank = 1; rank <= 8; rank += 1) {
         const id = 'cup-d' + level + '-g' + group + '-r' + rank;
-        participants.push({ id, name: 'Team ' + id, level, group, rank, isBot: id.startsWith('BOT_'), seed: participants.length + 1 });
+        participants.push({ id, name: 'Team ' + id, level, group, rank, isBot: id.startsWith('BOT_'), seed: getCanonicalCupSeed(level, group, rank) });
       }
     }
   }
@@ -36,6 +36,20 @@ function createBracket() {
 
 test('canonical Cup field contains all 120 league slots exactly once', () => {
   assert.equal(isCanonicalCupParticipantField(createParticipants()), true);
+});
+
+test('Cup seeds are derived from division, rank and group rather than merely being unique', () => {
+  const participants = createParticipants();
+  assert.equal(getCanonicalCupSeed(2, 2, 1), 10);
+  assert.equal(participants.find(team => team.level === 2 && team.group === 2 && team.rank === 1).seed, 10);
+  assert.equal(getCanonicalCupSeed(4, 8, 8), 120);
+
+  const swappedSeeds = createParticipants();
+  const first = swappedSeeds.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 1);
+  const second = swappedSeeds.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 2);
+  [swappedSeeds[first].seed, swappedSeeds[second].seed] = [swappedSeeds[second].seed, swappedSeeds[first].seed];
+  assert.equal(new Set(swappedSeeds.map(team => team.seed)).size, 120);
+  assert.equal(isCanonicalCupParticipantField(swappedSeeds), false);
 });
 
 test('Cup field rejects duplicate slot coordinates, duplicate IDs and invalid ranks', () => {

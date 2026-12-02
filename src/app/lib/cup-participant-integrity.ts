@@ -1,4 +1,16 @@
-/** Validates all 120 league slots and their unique team identities. */
+const CUP_TEAMS_PER_GROUP = 8;
+
+/** Resolve the immutable 1-based Cup seed for a league slot. */
+export function getCanonicalCupSeed(level: number, group: number, rank: number): number | null {
+  if (!Number.isInteger(level) || level < 1 || level > 4 ||
+      !Number.isInteger(group) || group < 1 || group > Math.pow(2, level - 1) ||
+      !Number.isInteger(rank) || rank < 1 || rank > CUP_TEAMS_PER_GROUP) return null;
+  const groupsInDivision = Math.pow(2, level - 1);
+  const teamsBeforeDivision = (groupsInDivision - 1) * CUP_TEAMS_PER_GROUP;
+  return teamsBeforeDivision + (rank - 1) * groupsInDivision + group;
+}
+
+/** Validates all 120 league slots and their unique, slot-derived Cup seeds. */
 export function isCanonicalCupParticipantField(value: unknown): boolean {
   if (!Array.isArray(value) || value.length !== 120) return false;
   const ids = new Set<string>();
@@ -14,11 +26,12 @@ export function isCanonicalCupParticipantField(value: unknown): boolean {
     const group = Number(team.group);
     const rank = Number(team.rank);
     const seed = Number(team.seed);
+    const expectedSeed = getCanonicalCupSeed(level, group, rank);
     if (!id || !name || typeof team.isBot !== 'boolean' ||
         ids.has(id) || !Number.isInteger(level) || level < 1 || level > 4 ||
         !Number.isInteger(group) || group < 1 || group > Math.pow(2, level - 1) ||
         !Number.isInteger(rank) || rank < 1 || rank > 8 ||
-        !Number.isInteger(seed) || seed < 1 || seed > 120 || seeds.has(seed)) return false;
+        !Number.isInteger(seed) || seed !== expectedSeed || seeds.has(seed)) return false;
     const slotKey = [level, group, rank].join(':');
     if (slots.has(slotKey)) return false;
     ids.add(id);
@@ -206,6 +219,31 @@ export function isCupParticipantMatchSnapshotCompatible(
 }
 
 
+/** Compare immutable participant metadata copied onto a Cup fixture. */
+export function isCupFixtureParticipantMetadataCompatible(value: unknown, expected: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      !expected || typeof expected !== 'object' || Array.isArray(expected)) return false;
+  const actual = value as Record<string, unknown>;
+  const wanted = expected as Record<string, unknown>;
+  for (const field of ['homeName', 'awayName']) {
+    const actualName = String(actual[field] ?? '').trim();
+    const expectedName = String(wanted[field] ?? '').trim();
+    if (!actualName || !expectedName || actualName !== expectedName) return false;
+  }
+  for (const field of [
+    'homeRank', 'awayRank',
+    'homeLevel', 'awayLevel',
+    'homeGroup', 'awayGroup',
+    'homeSeed', 'awaySeed',
+  ]) {
+    const actualNumber = Number(actual[field]);
+    const expectedNumber = Number(wanted[field]);
+    if (!Number.isSafeInteger(actualNumber) || !Number.isSafeInteger(expectedNumber) ||
+        actualNumber !== expectedNumber) return false;
+  }
+  return true;
+}
+
 /** Validates the immutable Pyramid Cup match-routing and competition contract. */
 export function isCanonicalPyramidCupMatchContract(value: unknown, matchId: string): boolean {
   const id = String(matchId || '').trim();
@@ -220,6 +258,16 @@ export function isCanonicalPyramidCupMatchContract(value: unknown, matchId: stri
   const pairingCounts = [56, 32, 16, 8, 4, 2, 1];
   const homeId = String(match.homeId ?? '').trim();
   const awayId = String(match.awayId ?? '').trim();
+  const homeName = String(match.homeName ?? '').trim();
+  const awayName = String(match.awayName ?? '').trim();
+  const homeRank = Number(match.homeRank);
+  const awayRank = Number(match.awayRank);
+  const homeLevel = Number(match.homeLevel);
+  const awayLevel = Number(match.awayLevel);
+  const homeGroup = Number(match.homeGroup);
+  const awayGroup = Number(match.awayGroup);
+  const homeSeed = Number(match.homeSeed);
+  const awaySeed = Number(match.awaySeed);
 
   return Number.isSafeInteger(season) && season >= 1 &&
     Number.isInteger(index) && index >= 1 && index <= pairingCounts[round - 1] &&
@@ -232,5 +280,9 @@ export function isCanonicalPyramidCupMatchContract(value: unknown, matchId: stri
     match.cupId === `cup_s${season}_lALPHA` &&
     match.leagueId === 'ALPHA' &&
     Boolean(homeId) && Boolean(awayId) && homeId !== awayId &&
+    Boolean(homeName) && Boolean(awayName) &&
+    getCanonicalCupSeed(homeLevel, homeGroup, homeRank) === homeSeed &&
+    getCanonicalCupSeed(awayLevel, awayGroup, awayRank) === awaySeed &&
+    homeSeed !== awaySeed &&
     match.affectsLeagueStandings === false;
 }

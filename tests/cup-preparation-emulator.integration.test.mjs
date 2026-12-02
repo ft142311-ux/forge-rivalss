@@ -300,6 +300,19 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const restoredMembershipRetry = await preparePyramidCupForSeason(season);
   assert.equal(restoredMembershipRetry.success, true, JSON.stringify(restoredMembershipRetry));
 
+  // Unique seeds are insufficient: each seed must belong to its exact
+  // division/rank/group coordinate.
+  const seedCorruption = canonicalParticipants.map(team => ({ ...team }));
+  const firstSeedIndex = seedCorruption.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 1);
+  const secondSeedIndex = seedCorruption.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 2);
+  [seedCorruption[firstSeedIndex].seed, seedCorruption[secondSeedIndex].seed] =
+    [seedCorruption[secondSeedIndex].seed, seedCorruption[firstSeedIndex].seed];
+  await cupRef.update({ participants: seedCorruption });
+  const seedMismatchRetry = await preparePyramidCupForSeason(season);
+  assert.equal(seedMismatchRetry.success, false);
+  assert.equal(seedMismatchRetry.reason, 'CUP_PREPARED_BRACKET_MEMBERSHIP_INVALID');
+  await cupRef.update({ participants: canonicalParticipants });
+
   // A fixture must carry the exact frozen snapshots stored for both entrants,
   // not merely a matching team ID and five-player array.
   const snapshotIntegrityPairing = firstRound[0];
@@ -318,6 +331,14 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   assert.equal(corruptedFixtureSnapshotRetry.success, false);
   assert.equal(corruptedFixtureSnapshotRetry.reason, 'CUP_PREPARED_FIXTURE_SNAPSHOT_INVALID');
   await snapshotIntegrityFixtureRef.update({ homeTeamSnapshot: canonicalHomeSnapshot });
+
+  // The fixture's visible participant metadata is immutable and must match
+  // the exact frozen bracket entry, not only its homeId/awayId.
+  await snapshotIntegrityFixtureRef.update({ homeSeed: Number(snapshotIntegrityFixture.homeSeed) - 1 });
+  const corruptedFixtureMetadataRetry = await preparePyramidCupForSeason(season);
+  assert.equal(corruptedFixtureMetadataRetry.success, false);
+  assert.equal(corruptedFixtureMetadataRetry.reason, 'CUP_PREPARED_FIXTURE_METADATA_INVALID');
+  await snapshotIntegrityFixtureRef.update({ homeSeed: snapshotIntegrityFixture.homeSeed });
 
   // Pairing identities and indexes are canonical, not just unique. A retry
   // must reject a bracket that silently changes a deterministic pairing ID.

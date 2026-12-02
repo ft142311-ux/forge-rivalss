@@ -17,6 +17,12 @@ test('Pyramid Cup validates canonical opening membership and every prior winner 
   assert.ok(repair > failure);
 });
 
+test('Pyramid Cup recovery compares every immutable fixture participant field', () => {
+  assert.match(source, /isCupFixtureParticipantMetadataCompatible\(existing, expected\)/);
+  assert.match(source, /isCupFixtureParticipantMetadataCompatible\(fixture, expectedParticipantMetadata\)/);
+  assert.match(source, /CUP_PREPARED_FIXTURE_METADATA_INVALID/);
+});
+
 test('Pyramid Cup fixture IDs use contiguous canonical 1-based indexes in every round', () => {
   const start = source.indexOf('function assertValidCupRoundPairings');
   const end = source.indexOf('export async function runPyramidCupCycle', start);
