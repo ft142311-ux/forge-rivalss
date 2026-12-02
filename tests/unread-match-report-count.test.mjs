@@ -231,3 +231,28 @@ test('unread cutoff falls back to a valid playedAt when resolvedAt is malformed'
   ];
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [], cutoff), 1);
 });
+
+test('unread badge falls back from malformed kickoff values but rejects a valid stale kickoff', () => {
+  const records = [
+    record(MATCH_COLLECTIONS.cup, 'malformed-kickoff-fallback', {
+      awayId: uid,
+      startTime: { seconds: 'invalid' },
+      playedAt: new Date('2026-02-02T00:00:00.000Z'),
+    }),
+    record(MATCH_COLLECTIONS.cup, 'stale-kickoff-after-resolution', {
+      awayId: uid,
+      startTime: new Date('2025-12-31T23:59:59.000Z'),
+      playedAt: new Date('2026-02-03T00:00:00.000Z'),
+      resolvedAt: new Date('2026-02-03T00:01:00.000Z'),
+    }),
+    record(MATCH_COLLECTIONS.cup, 'finished-at-only-fallback', {
+      awayId: uid,
+      startTime: undefined,
+      playedAt: undefined,
+      resolvedAt: undefined,
+      finishedAt: new Date('2026-02-04T00:00:00.000Z'),
+    }),
+  ];
+
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 2);
+});

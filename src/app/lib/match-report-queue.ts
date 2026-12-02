@@ -4,12 +4,23 @@ import {
 } from './match-storage';
 import { isCanonicalMatchReportCopy } from './match-report-authorization';
 import { getReportTimestamp } from './report-unread-cutoff';
+import { timestampToMillis } from './timestamp-utils';
 
 export type MatchReportQueueCandidate = {
   id: string;
   collectionName: string;
   match: any;
 };
+
+function hasValidReportTimestamp(value: any): boolean {
+  if (value == null) return false;
+  try {
+    const millis = timestampToMillis(value);
+    return Number.isFinite(millis) && millis > 0;
+  } catch {
+    return false;
+  }
+}
 
 function reportCompletenessScore(match: any): number {
   return [
@@ -22,9 +33,9 @@ function reportCompletenessScore(match: any): number {
     Array.isArray(match?.timeline) && match.timeline.length > 0,
     match?.homeTeam != null,
     match?.awayTeam != null,
-    match?.playedAt != null,
-    match?.resolvedAt != null,
-    match?.finishedAt != null,
+    hasValidReportTimestamp(match?.playedAt),
+    hasValidReportTimestamp(match?.resolvedAt),
+    hasValidReportTimestamp(match?.finishedAt),
     match?.report != null,
   ].filter(Boolean).length;
 }

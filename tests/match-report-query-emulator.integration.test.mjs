@@ -425,3 +425,73 @@ test('Firestore Emulator league queue deduplicates mirrored documents and matche
     await deleteApp(app);
   }
 });
+
+test('Firestore Emulator falls back from malformed kickoff timestamps for unread count and acknowledgement', {
+  skip: !emulatorAvailable,
+}, async () => {
+  const app = initializeApp(
+    { projectId: process.env.GCLOUD_PROJECT || 'demo-forge-rivals' },
+    `match-report-malformed-time-${process.pid}-${randomUUID()}`,
+  );
+  const firestore = getFirestore(app);
+  const prefix = `matchReportMalformedTime_${randomUUID().replaceAll('-', '')}_`;
+  const db = {
+    collection: (name) => firestore.collection(prefix + name),
+    runTransaction: (callback, options) => firestore.runTransaction(callback, options),
+  };
+  const uid = `report-owner-${randomUUID()}`;
+  const generationMs = Date.parse('2026-11-01T10:00:00.000Z');
+  const profileRef = db.collection('players_v14').doc(uid);
+  const matchId = `malformed-kickoff-${randomUUID()}`;
+  const matchRef = db.collection('matches_v2').doc(matchId);
+
+  try {
+    await profileRef.set({ createdAt: new Date(generationMs).toISOString() });
+    await matchRef.set({
+      type: 'league',
+      reportCollection: 'matches_v2',
+      homeId: uid,
+      awayId: `opponent-${randomUUID()}`,
+      participantGenerationVersion: 1,
+      homeClubCreatedAtMs: generationMs,
+      awayClubCreatedAtMs: generationMs - 86_400_000,
+      isFinished: true,
+      status: 'finished',
+      startTime: { seconds: 'invalid' },
+      playedAt: new Date(generationMs + 60_000),
+      seen: false,
+    });
+
+    const before = await matchRef.get();
+    const record = {
+      id: matchId,
+      collectionName: 'matches_v2',
+      match: before.data() || {},
+    };
+    const league = { leagueId: 'ALPHA', level: 2, groupId: 'G1', rank: 3 };
+    assert.equal(countUnreadMatchReportRecords([record], uid, new Date(generationMs), league), 1);
+
+    const acknowledgement = await markMatchViewedWithDb(db, uid, matchId, 'matches_v2');
+    assert.equal(acknowledgement.success, true, JSON.stringify(acknowledgement));
+    assert.equal(acknowledgement.updatedCopies, 1);
+
+    const after = await matchRef.get();
+    assert.equal(after.get('seen'), true);
+    assert.equal(after.get('reportStatus'), 'viewed');
+    assert.equal(countUnreadMatchReportRecords([{
+      id: matchId,
+      collectionName: 'matches_v2',
+      match: after.data() || {},
+    }], uid, new Date(generationMs), league), 0);
+  } finally {
+    await Promise.all(['players_v14', 'system_v1', 'matches_v2', 'cup_matches', 'friendly_matches_v1', 'association_matches_v1', 'tournament_matches_v1', 'training_matches_v1'].map(async name => {
+      const snapshot = await db.collection(name).get();
+      if (!snapshot.empty) {
+        const batch = firestore.batch();
+        snapshot.docs.forEach(doc => batch.delete(doc.ref));
+        await batch.commit();
+      }
+    }));
+    await deleteApp(app);
+  }
+});

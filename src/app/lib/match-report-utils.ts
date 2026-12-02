@@ -14,19 +14,34 @@ export type MatchReportScore = { home: number; away: number };
  * creation instant onward. Prefer scheduled kickoff so a stale fixture
  * resolved after registration cannot become a new unread report.
  */
+function safeTimestampToMillis(value: any): number {
+  try {
+    return timestampToMillis(value);
+  } catch {
+    return Number.NaN;
+  }
+}
+
 export function hasValidClubCreatedAt(profileCreatedAt: any): boolean {
-  const createdAt = timestampToMillis(profileCreatedAt);
+  const createdAt = safeTimestampToMillis(profileCreatedAt);
   return Number.isFinite(createdAt) && createdAt > 0;
 }
 
 export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): boolean {
   if (!hasValidClubCreatedAt(profileCreatedAt)) return false;
-  const createdAt = timestampToMillis(profileCreatedAt);
+  const createdAt = safeTimestampToMillis(profileCreatedAt);
 
-  const matchAt = [match?.startTime, match?.playedAt, match?.resolvedAt]
-    .map(timestampToMillis)
-    .find(Number.isFinite);
-  return typeof matchAt === 'number' && matchAt >= createdAt;
+  // A valid scheduled kickoff is authoritative: a stale fixture resolved after
+  // registration must not become a report for a recycled club generation.
+  // Missing, malformed, zero, or throwing timestamp values fall through safely.
+  const candidates = [match?.startTime, match?.playedAt, match?.resolvedAt, match?.finishedAt];
+  for (const value of candidates) {
+    if (value == null) continue;
+    const matchAt = safeTimestampToMillis(value);
+    if (!Number.isFinite(matchAt) || matchAt <= 0) continue;
+    return matchAt >= createdAt;
+  }
+  return false;
 }
 
 /**
@@ -71,7 +86,7 @@ export function isMatchParticipantGenerationCurrent(
 
   const markerField = side === 'home' ? 'homeClubCreatedAtMs' : 'awayClubCreatedAtMs';
   const expectedCreatedAtMs = Number(match[markerField]);
-  const actualCreatedAtMs = timestampToMillis(profileCreatedAt);
+  const actualCreatedAtMs = safeTimestampToMillis(profileCreatedAt);
   return Number.isSafeInteger(expectedCreatedAtMs) && expectedCreatedAtMs > 0 &&
     Number.isSafeInteger(actualCreatedAtMs) && actualCreatedAtMs === expectedCreatedAtMs;
 }

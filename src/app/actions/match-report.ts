@@ -8,6 +8,7 @@ import { markMatchViewedWithDb, type MatchReportAcknowledgementResult } from '@/
 import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { dedupeMatchReportQueueRecords } from '@/app/lib/match-report-queue';
+import { getReportTimestamp } from '@/app/lib/report-unread-cutoff';
 import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
 
 function serializeMatchReport(value: any): any {
@@ -163,11 +164,9 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
       type: 'league',
       reportCollection: MATCH_COLLECTIONS.league,
     }))
-    .sort((left: any, right: any) => {
-      const leftTime = new Date(left.playedAt || left.resolvedAt || left.finishedAt || left.startTime || 0).getTime();
-      const rightTime = new Date(right.playedAt || right.resolvedAt || right.finishedAt || right.startTime || 0).getTime();
-      return rightTime - leftTime;
-    });
+    .sort((left: any, right: any) =>
+      getReportTimestamp(right) - getReportTimestamp(left)
+    );
   return { success: true, season, leagueId, level, groupId, rank, count: matches.length, matches };
 }
 

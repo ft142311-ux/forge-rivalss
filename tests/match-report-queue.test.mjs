@@ -122,3 +122,27 @@ test('queue deduplication orders copies by a valid fallback when resolvedAt is m
   assert.equal(queue.length, 1);
   assert.equal(queue[0].id, 'newer-copy');
 });
+
+test('queue completeness ignores malformed completion timestamps when selecting a mirror', () => {
+  const malformed = candidate('malformed-copy', baseMatch('timestamp-quality', {
+    resolvedAt: 'not-a-date',
+    playedAt: 'not-a-date',
+    finishedAt: 'not-a-date',
+  }));
+  const valid = candidate('valid-copy', baseMatch('timestamp-quality', {
+    resolvedAt: undefined,
+    playedAt: new Date('2026-02-02T00:00:00.000Z'),
+    finishedAt: undefined,
+  }));
+
+  const queue = dedupeMatchReportQueueRecords([malformed, valid]);
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, 'valid-copy');
+});
+
+test('server league report queue uses the shared resilient report timestamp ordering', () => {
+  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
+  assert.ok(action.includes("import { getReportTimestamp } from '@/app/lib/report-unread-cutoff';"));
+  assert.ok(action.includes('getReportTimestamp(right) - getReportTimestamp(left)'));
+  assert.doesNotMatch(action, /new Date\(left\.playedAt \|\| left\.resolvedAt/);
+});
