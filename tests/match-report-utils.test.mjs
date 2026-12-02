@@ -186,11 +186,11 @@ test('server league report queue rejects a stale generation before serializing r
   const queue = action.slice(start, end);
   assert.match(queue, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
   assert.match(queue, /isMatchParticipantGenerationCurrent\(raw, uid, profile\.createdAt\)/);
-  assert.ok(
-    queue.indexOf('isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt)') <
-      queue.indexOf('serializeMatchReport({ ...raw'),
-    'generation authorization must run before report serialization',
-  );
+  const generationGate = queue.indexOf('isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt)');
+  const deduplication = queue.indexOf('dedupeMatchReportQueueRecords(queueCandidates)');
+  const serialization = queue.indexOf('serializeMatchReport({');
+  assert.ok(generationGate >= 0 && generationGate < deduplication && deduplication < serialization,
+    'generation authorization and logical-copy deduplication must run before report serialization');
 });
 
 test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot reports', () => {

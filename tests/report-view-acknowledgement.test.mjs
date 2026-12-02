@@ -241,6 +241,7 @@ test('league report queue rejects unknown or cross-mode documents stored in matc
   const queueEnd = matchReportAction.indexOf('export async function getMyUnreadMatchReportsCountAction', queueStart);
   const queue = matchReportAction.slice(queueStart, queueEnd);
   const canonicalGate = queue.indexOf('getMatchReportCopyKey(MATCH_COLLECTIONS.league, doc.id, raw)');
-  const queueReturn = queue.indexOf('return [serializeMatchReport');
-  assert.ok(canonicalGate >= 0 && queueReturn > canonicalGate);
+  const queueCandidateReturn = queue.indexOf('return [{');
+  const deduplication = queue.indexOf('dedupeMatchReportQueueRecords(queueCandidates)');
+  assert.ok(canonicalGate >= 0 && queueCandidateReturn > canonicalGate && deduplication > queueCandidateReturn);
 });
