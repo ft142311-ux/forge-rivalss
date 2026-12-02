@@ -44,6 +44,14 @@ function resolveListingIdentity(uid: string, playerId: string) {
   }
 }
 
+function readMarketListingRoster(value: unknown, errorCode: string): any[] {
+  try {
+    return readFoundationRoster(value ?? []);
+  } catch {
+    throw new Error(errorCode);
+  }
+}
+
 function createMarketLotId(db: any, prefix: 'market' | 'youth') {
   // Allocate a random Firestore identity before the transaction callback. A
   // transaction retry therefore keeps its lot ID, and same-ms listings cannot collide.
@@ -73,12 +81,8 @@ export async function createStandardMarketListingWithDb(
     const profile = profileSnap.data() || {};
     const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
     if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
-    if (profile.ownedPlayers !== undefined && profile.ownedPlayers !== null &&
-        !Array.isArray(profile.ownedPlayers)) {
-      throw new Error('PLAYER_ROSTER_INVALID');
-    }
-    const players: any[] = Array.isArray(profile.ownedPlayers) ? [...profile.ownedPlayers] : [];
-    const youthPlayers: any[] = readFoundationRoster(profile.youthAcademyPlayers ?? []);
+    const players: any[] = readMarketListingRoster(profile.ownedPlayers, 'PLAYER_ROSTER_INVALID');
+    const youthPlayers: any[] = readMarketListingRoster(profile.youthAcademyPlayers, 'YOUTH_ROSTER_INVALID');
     if (youthPlayers.some((player: any) => player.id === playerId)) {
       throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
     }
@@ -141,11 +145,8 @@ export async function createYouthMarketListingWithDb(
     const profile = profileSnap.data() || {};
     const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
     if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
-    if (profile.youthAcademyPlayers !== undefined && profile.youthAcademyPlayers !== null && !Array.isArray(profile.youthAcademyPlayers)) {
-      throw new Error('YOUTH_ROSTER_INVALID');
-    }
-    const players: any[] = readFoundationRoster(profile.youthAcademyPlayers ?? []);
-    const ownedPlayers: any[] = readFoundationRoster(profile.ownedPlayers ?? []);
+    const players: any[] = readMarketListingRoster(profile.youthAcademyPlayers, 'YOUTH_ROSTER_INVALID');
+    const ownedPlayers: any[] = readMarketListingRoster(profile.ownedPlayers, 'PLAYER_ROSTER_INVALID');
     if (ownedPlayers.some((player: any) => String(player?.id || '') === playerId)) {
       throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
     }

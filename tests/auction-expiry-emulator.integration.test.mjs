@@ -3443,3 +3443,174 @@ test('Firestore Emulator quarantines a seller cross-roster duplicate and safely 
   assert.equal((await db.collection('economy_transactions').get()).size, 1);
   assert.equal((await db.collection('transfer_history').get()).size, 0);
 });
+
+
+test('Firestore Emulator rejects standard and youth listings plus standard bids when a seller roster is malformed', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const generation = '2026-01-01T00:00:00.000Z';
+  const generationMs = Date.parse(generation);
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const malformedPlayer = { id: 'malformed-roster-entry', proStats: 'not-a-skill-map' };
+  const standardListingSeller = db.collection('players_v14').doc('strict-standard-listing-seller');
+  const youthListingSeller = db.collection('players_v14').doc('strict-youth-listing-seller');
+  const bidSeller = db.collection('players_v14').doc('strict-bid-seller');
+  const bidder = db.collection('players_v14').doc('strict-bid-buyer');
+  const bidLot = db.collection('market_v7').doc('strict-bid-lot');
+
+  await standardListingSeller.set({
+    createdAt: generation,
+    ownedPlayers: [{ id: 'standard-listing-player' }, malformedPlayer],
+    youthAcademyPlayers: [],
+  });
+  await youthListingSeller.set({
+    createdAt: generation,
+    ownedPlayers: [malformedPlayer],
+    youthAcademyPlayers: [{ id: 'youth-listing-player', isYouth: true, overallRating: 50 }],
+  });
+  await bidSeller.set({
+    createdAt: generation,
+    ownedPlayers: [{
+      id: 'bid-player',
+      transferMarketId: bidLot.id,
+      onTransferUntil: expiresAt,
+    }, malformedPlayer],
+    youthAcademyPlayers: [],
+  });
+  await bidder.set({ createdAt: generation, credits: 1000, ownedPlayers: [], youthAcademyPlayers: [] });
+  await bidLot.set({
+    sellerId: bidSeller.id,
+    sellerClubCreatedAtMs: generationMs,
+    marketType: 'player',
+    currency: 'credits',
+    currentBid: 100,
+    startingPrice: 100,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'bid-player', name: 'Bid Player' },
+    isPro: false,
+    isYouth: false,
+  });
+
+  await assert.rejects(
+    createStandardMarketListingWithDb(db, standardListingSeller.id, 'standard-listing-player'),
+    /PLAYER_ROSTER_INVALID/,
+  );
+  await assert.rejects(
+    createYouthMarketListingWithDb(db, youthListingSeller.id, 'youth-listing-player'),
+    /PLAYER_ROSTER_INVALID/,
+  );
+  await assert.rejects(
+    placeStandardMarketBidWithDb(db, bidder.id, bidLot.id, 103),
+    /MARKET_SELLER_ROSTER_INVALID/,
+  );
+
+  const [market, buyerAfter, lotAfter, ledger] = await Promise.all([
+    db.collection('market_v7').get(),
+    bidder.get(),
+    bidLot.get(),
+    db.collection('economy_transactions').get(),
+  ]);
+  assert.equal(market.size, 1, 'failed listings must not create additional market lots');
+  assert.equal(buyerAfter.get('credits'), 1000, 'a rejected bid must not charge the buyer');
+  assert.equal(lotAfter.get('highestBidderId'), null);
+  assert.equal(lotAfter.get('escrowedAmount'), undefined);
+  assert.equal(ledger.size, 0, 'rejected listing and bid paths must not write financial receipts');
+});
+
+test('Firestore Emulator quarantines malformed seller and buyer rosters without moving auction funds', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const generation = '2026-01-01T00:00:00.000Z';
+  const generationMs = Date.parse(generation);
+  const expiry = new Date(Date.now() - 60_000).toISOString();
+  const malformedPlayer = { id: 'malformed-roster-entry', proStats: 'not-a-skill-map' };
+  const sellerInvalidRef = db.collection('players_v14').doc('expiry-invalid-seller');
+  const buyerForInvalidSellerRef = db.collection('players_v14').doc('buyer-for-invalid-seller');
+  const sellerForInvalidBuyerRef = db.collection('players_v14').doc('seller-for-invalid-buyer');
+  const buyerInvalidRef = db.collection('players_v14').doc('expiry-invalid-buyer');
+  const sellerInvalidLotRef = db.collection('market_v7').doc('expiry-invalid-seller-lot');
+  const buyerInvalidLotRef = db.collection('market_v7').doc('expiry-invalid-buyer-lot');
+
+  await sellerInvalidRef.set({
+    createdAt: generation,
+    credits: 100,
+    ownedPlayers: [
+      { id: 'seller-invalid-player', transferMarketId: sellerInvalidLotRef.id, onTransferUntil: expiry },
+      malformedPlayer,
+    ],
+    youthAcademyPlayers: [],
+  });
+  await buyerForInvalidSellerRef.set({ createdAt: generation, credits: 700, ownedPlayers: [], youthAcademyPlayers: [] });
+  await sellerForInvalidBuyerRef.set({
+    createdAt: generation,
+    credits: 100,
+    ownedPlayers: [{ id: 'buyer-invalid-player', transferMarketId: buyerInvalidLotRef.id, onTransferUntil: expiry }],
+    youthAcademyPlayers: [],
+  });
+  await buyerInvalidRef.set({
+    createdAt: generation,
+    credits: 700,
+    ownedPlayers: [malformedPlayer],
+    youthAcademyPlayers: [],
+  });
+
+  await sellerInvalidLotRef.set(expiredLot({
+    sellerId: sellerInvalidRef.id,
+    sellerClubCreatedAtMs: generationMs,
+    highestBidderId: buyerForInvalidSellerRef.id,
+    highestBidderClubCreatedAtMs: generationMs,
+    currentBid: 300,
+    startingPrice: 300,
+    escrowedAmount: 300,
+    expiresAt: expiry,
+    heroData: { id: 'seller-invalid-player', name: 'Seller Invalid Player' },
+  }));
+  await buyerInvalidLotRef.set(expiredLot({
+    sellerId: sellerForInvalidBuyerRef.id,
+    sellerClubCreatedAtMs: generationMs,
+    highestBidderId: buyerInvalidRef.id,
+    highestBidderClubCreatedAtMs: generationMs,
+    currentBid: 300,
+    startingPrice: 300,
+    escrowedAmount: 300,
+    expiresAt: expiry,
+    heroData: { id: 'buyer-invalid-player', name: 'Buyer Invalid Player' },
+  }));
+
+  const result = await runTransferMarketExpirySweepWithDb(db, { concurrency: 1 });
+  assert.equal(result.recoveryRequired, 2);
+
+  const [sellerInvalidLot, buyerInvalidLot, sellerInvalid, buyerForSellerInvalid, sellerForBuyerInvalid, buyerInvalid] = await Promise.all([
+    sellerInvalidLotRef.get(),
+    buyerInvalidLotRef.get(),
+    sellerInvalidRef.get(),
+    buyerForInvalidSellerRef.get(),
+    sellerForInvalidBuyerRef.get(),
+    buyerInvalidRef.get(),
+  ]);
+  assert.equal(sellerInvalidLot.get('status'), 'recovery_required');
+  assert.equal(sellerInvalidLot.get('recoveryReason'), 'AUCTION_SELLER_ROSTER_INVALID');
+  assert.equal(buyerInvalidLot.get('status'), 'recovery_required');
+  assert.equal(buyerInvalidLot.get('recoveryReason'), 'AUCTION_BUYER_ROSTER_INVALID');
+  assert.equal(sellerInvalid.get('credits'), 100);
+  assert.equal(buyerForSellerInvalid.get('credits'), 700);
+  assert.equal(sellerForBuyerInvalid.get('credits'), 100);
+  assert.equal(buyerInvalid.get('credits'), 700);
+  assert.equal(
+    sellerInvalid.get('ownedPlayers')[0].transferMarketId,
+    sellerInvalidLotRef.id,
+    'an invalid seller roster must remain untouched because its reservation cannot be safely identified',
+  );
+  assert.equal(
+    sellerForBuyerInvalid.get('ownedPlayers')[0].transferMarketId,
+    null,
+    'a valid seller reservation can be released when only the verified buyer roster is malformed',
+  );
+  assert.equal(sellerForBuyerInvalid.get('ownedPlayers')[0].onTransferUntil, null);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
+});

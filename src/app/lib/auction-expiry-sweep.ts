@@ -176,12 +176,34 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         const rawBuyerOtherPlayers = buyer[otherPlayerArrayKey];
         // Seller data is validated first because a verified seller reservation
         // may be safely released even when a recreated bidder's profile is corrupt.
-        if (Array.isArray(rawSellerPlayers) &&
-            rawSellerPlayers.filter((player: any) => String(player?.id) === playerId).length > 1) {
-          throw new Error('AUCTION_SELLER_PLAYER_DUPLICATE');
+        let sellerPlayers: any[];
+        let sellerOtherPlayers: any[];
+        try {
+          if (Array.isArray(rawSellerPlayers) &&
+              rawSellerPlayers.filter((player: any) => String(player?.id) === playerId).length > 1) {
+            throw new Error('AUCTION_SELLER_PLAYER_DUPLICATE');
+          }
+          sellerPlayers = readAuctionSettlementRoster(rawSellerPlayers, 'AUCTION_SELLER_ROSTER_INVALID');
+          sellerOtherPlayers = readAuctionSettlementRoster(rawSellerOtherPlayers, 'AUCTION_SELLER_ROSTER_INVALID');
+        } catch (error: any) {
+          const recoveryReason = error?.message === 'AUCTION_SELLER_PLAYER_DUPLICATE'
+            ? 'AUCTION_SELLER_PLAYER_DUPLICATE'
+            : 'AUCTION_SELLER_ROSTER_INVALID';
+          let recoveryCurrency: string | null = null;
+          try {
+            recoveryCurrency = resolveAuctionCurrency(lot.currency);
+          } catch {
+            // Preserve the original currency fields as recovery evidence.
+          }
+          tx.update(lotRef, buildAuctionRecoveryPatch(
+            lot,
+            recoveryReason,
+            safeRecoveryEscrowAmount(lot.escrowedAmount),
+            recoveryCurrency,
+            buyerSnap?.exists ? buyer : null,
+          ));
+          return 'RECOVERY_REQUIRED';
         }
-        const sellerPlayers = readAuctionSettlementRoster(rawSellerPlayers, 'AUCTION_SELLER_ROSTER_INVALID');
-        const sellerOtherPlayers = readAuctionSettlementRoster(rawSellerOtherPlayers, 'AUCTION_SELLER_ROSTER_INVALID');
         const sellerMatches = sellerPlayers.filter((player: any) => String(player?.id) === playerId).length;
         if (sellerMatches > 1) throw new Error('AUCTION_SELLER_PLAYER_DUPLICATE');
         const sellerHasCrossRosterDuplicate = sellerOtherPlayers.some((player: any) => String(player?.id) === playerId);
@@ -308,8 +330,18 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         // Do not inspect a replacement bidder's roster until the generation
         // fence above can quarantine old escrow and safely release the seller's
         // exact, still-owned reservation.
-        const buyerPlayers = readAuctionSettlementRoster(rawBuyerPlayers, 'AUCTION_BUYER_ROSTER_INVALID');
-        const buyerOtherPlayers = readAuctionSettlementRoster(rawBuyerOtherPlayers, 'AUCTION_BUYER_ROSTER_INVALID');
+        let buyerPlayers: any[];
+        let buyerOtherPlayers: any[];
+        try {
+          buyerPlayers = readAuctionSettlementRoster(rawBuyerPlayers, 'AUCTION_BUYER_ROSTER_INVALID');
+          buyerOtherPlayers = readAuctionSettlementRoster(rawBuyerOtherPlayers, 'AUCTION_BUYER_ROSTER_INVALID');
+        } catch {
+          return quarantine(
+            'AUCTION_BUYER_ROSTER_INVALID',
+            recordedEscrowAmount > 0 ? recordedEscrowAmount : null,
+            currency,
+          );
+        }
         const buyerHasCrossRosterDuplicate = buyerOtherPlayers.some((player: any) => String(player?.id) === playerId);
         const buyerYouthCapacityAvailable = lot.isYouth !== true ||
           canAcceptYouthAuctionPurchase(buyerPlayers, buyer.academy, playerId);

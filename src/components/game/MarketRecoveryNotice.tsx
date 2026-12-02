@@ -72,6 +72,18 @@ export function MarketRecoveryNotice({ agent, audience, language }: MarketRecove
       ru: 'Сумма эскроу не совпадает с зафиксированной ставкой.',
       en: 'The escrow amount does not match the recorded bid.',
     },
+    AUCTION_SELLER_ROSTER_INVALID: {
+      ru: 'Ростер продавца повреждён. Передача игрока и снятие блокировки остановлены до безопасной сверки.',
+      en: 'The seller roster is malformed. Player transfer and reservation release are paused for safe reconciliation.',
+    },
+    AUCTION_SELLER_PLAYER_DUPLICATE: {
+      ru: 'Игрок несколько раз указан в основном ростере продавца. Передача остановлена до сверки.',
+      en: 'The player appears more than once in the seller roster. Transfer is paused for reconciliation.',
+    },
+    AUCTION_BUYER_ROSTER_INVALID: {
+      ru: 'Ростер покупателя повреждён. Эскроу сохранено до безопасной сверки.',
+      en: 'The buyer roster is malformed. Escrow is preserved for safe reconciliation.',
+    },
     AUCTION_TRANSFER_HISTORY_ALREADY_EXISTS: {
       ru: 'История передачи для этого лота уже существует. Автоматическая передача остановлена до сверки.',
       en: 'Transfer history already exists for this lot. Automatic settlement is paused for reconciliation.',

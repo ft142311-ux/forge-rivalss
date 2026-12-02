@@ -53,3 +53,17 @@ test('market recovery notice surfaces verified buyer and seller generation diagn
   assert.match(recoveryNotice, /Seller generation recorded in the lot/);
   assert.match(recoveryNotice, /Number\.isSafeInteger\(value\)/);
 });
+
+
+test('market recovery notice explains malformed seller and buyer rosters in Russian and English', () => {
+  const causes = [
+    ['AUCTION_SELLER_ROSTER_INVALID', 'Ростер продавца повреждён', 'The seller roster is malformed'],
+    ['AUCTION_SELLER_PLAYER_DUPLICATE', 'Игрок несколько раз указан в основном ростере продавца', 'The player appears more than once in the seller roster'],
+    ['AUCTION_BUYER_ROSTER_INVALID', 'Ростер покупателя повреждён', 'The buyer roster is malformed'],
+  ];
+  for (const [code, russian, english] of causes) {
+    assert.ok(recoveryNotice.includes(code), `missing recovery cause ${code}`);
+    assert.ok(recoveryNotice.includes(russian), `missing Russian explanation for ${code}`);
+    assert.ok(recoveryNotice.includes(english), `missing English explanation for ${code}`);
+  }
+});

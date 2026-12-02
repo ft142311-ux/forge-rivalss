@@ -48,10 +48,7 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
   if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
     throw new Error('MARKET_SELLER_GENERATION_CHANGED');
   }
-  if (seller.ownedPlayers !== undefined && seller.ownedPlayers !== null && !Array.isArray(seller.ownedPlayers)) {
-    throw new Error('MARKET_SELLER_ROSTER_INVALID');
-  }
-  const players: any[] = Array.isArray(seller.ownedPlayers) ? [...seller.ownedPlayers] : [];
+  const players: any[] = readMarketRoster(seller.ownedPlayers, 'MARKET_SELLER_ROSTER_INVALID');
   const matches = players.filter(player => String(player?.id || '') === playerId);
   if (matches.length !== 1) throw new Error('MARKET_PLAYER_NOT_LISTED');
 
@@ -85,11 +82,7 @@ async function assertYouthMarketSellerListing(tx: any, db: any, lot: any, market
   if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
     throw new Error('MARKET_SELLER_GENERATION_CHANGED');
   }
-  if (seller.youthAcademyPlayers !== undefined && seller.youthAcademyPlayers !== null &&
-      !Array.isArray(seller.youthAcademyPlayers)) {
-    throw new Error('MARKET_SELLER_ROSTER_INVALID');
-  }
-  const players: any[] = Array.isArray(seller.youthAcademyPlayers) ? [...seller.youthAcademyPlayers] : [];
+  const players: any[] = readMarketRoster(seller.youthAcademyPlayers, 'MARKET_SELLER_ROSTER_INVALID');
   const matches = players.filter(player => String(player?.id || '') === playerId);
   if (matches.length !== 1) throw new Error('MARKET_PLAYER_NOT_LISTED');
 
