@@ -219,9 +219,11 @@ test('Cup generation, prepared-season publication and initial Season 1 activatio
   const initialEnd = calendar.indexOf('export async function ensureSeasonCalendar', initialStart);
   assert.ok(initialStart >= 0 && initialEnd > initialStart);
   const initial = calendar.slice(initialStart, initialEnd);
-  assert.match(initial, /isValidCupParticipantMatchSnapshot\(data\.matchSnapshot, teamId\)/);
-  assert.match(initial, /isCupParticipantMatchSnapshotCompatible\(/);
-  assert.match(initial, /participantSnapshotById/);
+  assert.match(initial, /inspectPreparedPyramidCupIntegrity\(/);
+  assert.match(initial, /CUP_PREPARED_FIXTURE_COUNT_INVALID/);
+  assert.match(initial, /INITIAL_CUP_FIXTURE_SCHEDULE_INVALID/);
+  assert.match(initial, /scheduledAtMs/);
+  assert.match(initial, /matches_v2/);
 
   assert.match(integrity, /playerIds\.has\(playerId\)/);
   assert.match(diagnostics, /isCupParticipantSnapshotRecordCompatible\(/);
