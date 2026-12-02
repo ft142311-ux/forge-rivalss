@@ -41,3 +41,11 @@ test('Cup prize settlement replays the exact credited amount from a matching led
   assert.match(settlement, /if \(replayAmount === null\) throw new Error\('CUP_PRIZE_RECEIPT_CONFLICT'\)/);
   assert.match(settlement, /return replayAmount/);
 });
+
+
+test('prepared Cup publication and Beta diagnostics share one complete integrity validator', () => {
+  assert.match(source, /inspectPreparedPyramidCupIntegrity\(/);
+  const prepared = source.indexOf('export async function preparePyramidCupForSeason');
+  const gate = source.indexOf('if (!preparedIntegrity.ready)', prepared);
+  assert.ok(prepared >= 0 && gate > prepared);
+});

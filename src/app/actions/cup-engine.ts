@@ -9,7 +9,7 @@ import { buildMatchTeamSnapshot, type MatchTeamSnapshot } from '@/app/lib/match-
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
-import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isCupFixtureParticipantMetadataCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
+import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isCupFixtureParticipantMetadataCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner, inspectPreparedPyramidCupIntegrity } from '@/app/lib/cup-participant-integrity';
 import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState, type CupFinalSettlementExpectation } from '@/app/lib/cup-prize-ledger';
 import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
 
@@ -901,6 +901,25 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
       return { success: false, reason: 'CUP_PREPARED_FIXTURE_SNAPSHOT_INVALID', matchId: fixture.id || null, cupId: ref.id };
     }
   }
+  const [dedicatedFixtureCollection, legacyFixtureCollection] = await Promise.all([
+    db.collection(MATCH_COLLECTIONS.cup).where('cupId', '==', ref.id).get(),
+    db.collection('matches_v2').where('cupId', '==', ref.id).get(),
+  ]);
+  const preparedIntegrity = inspectPreparedPyramidCupIntegrity(
+    cup,
+    targetSeasonNumber,
+    participantSnapshots.map((snapshot: any, index: number) => ({
+      id: String(participants[index]?.id || ''),
+      data: snapshot.data() || {},
+    })),
+    [
+      ...(dedicatedFixtureCollection.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
+      ...(legacyFixtureCollection.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
+    ],
+  );
+  if (!preparedIntegrity.ready) {
+    return { success: false, reason: preparedIntegrity.reason || 'CUP_PREPARED_INTEGRITY_INVALID', cupId: ref.id, integrity: preparedIntegrity };
+  }
   return {
     success: true,
     generated: generated.created === true,
@@ -913,6 +932,7 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
     openingRoundRestCount: TEAMS_PER_GROUP,
     byes: 0,
     scheduledAt: roundDate(context.seasonStart, ROUND_DAYS[0]).toISOString(),
+    integrity: preparedIntegrity,
   };
 }
 

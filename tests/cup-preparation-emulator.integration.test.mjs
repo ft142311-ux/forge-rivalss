@@ -353,6 +353,26 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const restoredPairingRetry = await preparePyramidCupForSeason(season);
   assert.equal(restoredPairingRetry.success, true, JSON.stringify(restoredPairingRetry));
 
+  // Publication must reject a prepared Cup whose round metadata is incomplete.
+  await cupRef.update({ totalRounds: 6 });
+  const invalidCupMetadataRetry = await preparePyramidCupForSeason(season);
+  assert.equal(invalidCupMetadataRetry.success, false);
+  assert.equal(invalidCupMetadataRetry.reason, 'CUP_PREPARED_METADATA_INVALID');
+  await cupRef.update({ totalRounds: 7 });
+  const restoredCupMetadataRetry = await preparePyramidCupForSeason(season);
+  assert.equal(restoredCupMetadataRetry.success, true, JSON.stringify(restoredCupMetadataRetry));
+
+  // A legacy mirror must not create an ambiguous second copy of a prepared fixture.
+  const duplicateLegacyFixtureRef = db.collection('matches_v2').doc(firstRound[0].matchId);
+  const duplicateLegacyFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(firstRound[0].matchId).get()).data();
+  await duplicateLegacyFixtureRef.set(duplicateLegacyFixture);
+  const duplicateLegacyRetry = await preparePyramidCupForSeason(season);
+  assert.equal(duplicateLegacyRetry.success, false);
+  assert.equal(duplicateLegacyRetry.reason, 'CUP_PREPARED_FIXTURE_COUNT_INVALID');
+  await duplicateLegacyFixtureRef.delete();
+  const restoredLegacyFixtureRetry = await preparePyramidCupForSeason(season);
+  assert.equal(restoredLegacyFixtureRetry.success, true, JSON.stringify(restoredLegacyFixtureRetry));
+
   // The participant roster is frozen at generation. Even if a replaced bot's
   // live profile is retired by registration, its published Cup fixture remains playable.
   const firstPairing = firstRound[0];

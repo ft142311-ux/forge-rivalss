@@ -10,8 +10,9 @@ import {
   isCanonicalCupParticipantField,
   isCanonicalPyramidCupOpeningField,
   isPyramidCupRoundProgressionValid,
-  isValidCupParticipantMatchSnapshot,
-  isCupParticipantMatchSnapshotCompatible,
+  isCupParticipantSnapshotRecordCompatible,
+  inspectCupFixtureIntegrity,
+  inspectPreparedPyramidCupIntegrity,
 } from '@/app/lib/cup-participant-integrity';
 
 export const runtime = 'nodejs';
@@ -104,7 +105,7 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
       continue;
     }
     participantIds.add(id);
-    participantById[id] = { level, group, rank, seed };
+    participantById[id] = team;
     levelCounts[level as 1 | 2 | 3 | 4] += 1;
   }
 
@@ -138,12 +139,9 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
     const id = String(doc.id);
     const data = doc.data() || {};
     snapshotIds.add(id);
-    participantSnapshotById.set(id, data.matchSnapshot);
+    participantSnapshotById.set(id, data);
     if (!participantIds.has(id) ||
-        data.cupId !== cupId ||
-        data.teamId !== id ||
-        Number(data.season) !== season ||
-        !isValidCupParticipantMatchSnapshot(data.matchSnapshot, id)) {
+        !isCupParticipantSnapshotRecordCompatible(data, cupId, season, participantById[id])) {
       snapshotsValid = false;
     }
   }
@@ -165,6 +163,11 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
   const expectedPairings = [56, 32, 16, 8, 4, 2, 1];
   const expectedParticipants = [112, 64, 32, 16, 8, 4, 2];
   let roundsValid = Number.isInteger(currentRound) && currentRound >= 1 && currentRound <= 7;
+  let fixtureContractValid = true;
+  let fixtureMetadataValid = true;
+  let fixtureSnapshotsValid = true;
+  let fixtureGenerationValid = true;
+  let fixtureResultsValid = true;
   let finishedMatches = 0;
   let activeFixtures = 0;
   let expectedFixtureDocuments = 0;
@@ -191,7 +194,6 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
       const awayId = String(pairing?.away?.id || '');
       const matchId = 'cup_S' + season + '_R' + round + '_M' + String(pairingIndex).padStart(2, '0');
       const fixture = fixtureById[matchId];
-      const expectedBestOf = round === 7 ? 3 : 1;
       const isFinished = String(pairing?.status || '').toLowerCase() === 'finished';
 
       if (pairing?.id !== 'r' + round + '_m' + pairingIndex ||
@@ -216,22 +218,20 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
       if (round <= currentRound) {
         roundFixtureIds.add(matchId);
         const fixtureFinished = isTerminalMatch(fixture || {});
-        if (!fixture ||
-            String(fixture.id || matchId) !== matchId ||
-            String(fixture.cupId || '') !== cupId ||
-            Number(fixture.season) !== season ||
-            Number(fixture.cupRound) !== round ||
-            Number(fixture.bestOf) !== expectedBestOf ||
-            String(fixture.homeId || '') !== homeId ||
-            String(fixture.awayId || '') !== awayId ||
-            !isCupParticipantMatchSnapshotCompatible(fixture.homeTeamSnapshot, participantSnapshotById.get(homeId), homeId) ||
-            !isCupParticipantMatchSnapshotCompatible(fixture.awayTeamSnapshot, participantSnapshotById.get(awayId), awayId) ||
-            isFinished !== fixtureFinished ||
-            (isFinished && (!fixtureFinished ||
-              ![homeId, awayId].includes(String(pairing.winnerId || '')) ||
-              String(fixture.winnerId || '') !== String(pairing.winnerId || '')))) {
-          roundFixtureIntegrity = false;
-        }
+        const inspection = inspectCupFixtureIntegrity(fixture, {
+          matchId,
+          season,
+          round,
+          pairing,
+          homeSnapshotData: participantSnapshotById.get(homeId),
+          awaySnapshotData: participantSnapshotById.get(awayId),
+        });
+        fixtureContractValid = fixtureContractValid && inspection.contractValid;
+        fixtureMetadataValid = fixtureMetadataValid && inspection.metadataValid;
+        fixtureSnapshotsValid = fixtureSnapshotsValid && inspection.snapshotsValid;
+        fixtureGenerationValid = fixtureGenerationValid && inspection.generationValid;
+        fixtureResultsValid = fixtureResultsValid && inspection.resultValid;
+        if (!inspection.ready || isFinished !== fixtureFinished) roundFixtureIntegrity = false;
       }
     }
 
@@ -292,7 +292,12 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
     snapshotsValid &&
     lifecycleValid &&
     roundsValid &&
-    fixtureCountValid
+    fixtureCountValid &&
+    fixtureContractValid &&
+    fixtureMetadataValid &&
+    fixtureSnapshotsValid &&
+    fixtureGenerationValid &&
+    fixtureResultsValid
   );
 
   return {
@@ -315,6 +320,11 @@ async function readActiveSeasonCupIntegrity(db: any, season: number) {
     activeFixtures,
     rounds: roundSummaries,
     lifecycleValid,
+    fixtureContractValid,
+    fixtureMetadataValid,
+    fixtureSnapshotsValid,
+    fixtureGenerationValid,
+    fixtureResultsValid,
     ready,
   };
 }
@@ -362,6 +372,7 @@ async function readSeasonDiagnostics(db: any, config: Record<string, any>) {
     preparedCupSnap,
     preparedCupSnapshots,
     preparedCupMatches,
+    preparedLegacyCupMatches,
   ] = await Promise.all([
     db.collection('league_tables_v2')
       .where('season', '==', activeSeason).where('version', '==', 140).get(),
@@ -390,6 +401,9 @@ async function readSeasonDiagnostics(db: any, config: Record<string, any>) {
       : Promise.resolve({ size: 0 }),
     hasPreparedSuccessor
       ? db.collection('cup_matches').where('cupId', '==', preparedCupId).get()
+      : Promise.resolve({ size: 0 }),
+    hasPreparedSuccessor
+      ? db.collection('matches_v2').where('cupId', '==', preparedCupId).get()
       : Promise.resolve({ size: 0 }),
   ]);
 
@@ -510,80 +524,17 @@ async function readSeasonDiagnostics(db: any, config: Record<string, any>) {
     preparedMatchesSnap.size === 840;
 
   const preparedCup = preparedCupSnap.exists ? preparedCupSnap.data() || {} : null;
-  const preparedCupRounds = preparedCup && preparedCup.rounds && Array.isArray(preparedCup.rounds.r1)
-    ? preparedCup.rounds.r1
-    : [];
-  const preparedCupParticipantCount = Array.isArray(preparedCup?.participants) ? preparedCup.participants.length : 0;
-  const preparedCupFixtureById: Record<string, any> = {};
-  for (const doc of preparedCupMatches.docs || []) {
-    if (!Object.prototype.hasOwnProperty.call(preparedCupFixtureById, doc.id)) {
-      preparedCupFixtureById[doc.id] = doc.data() || {};
-    }
-  }
-  const preparedCupParticipantIds = new Set<string>(
-    (Array.isArray(preparedCup?.participants) ? preparedCup.participants : [])
-      .map((team: any) => String(team?.id || ''))
-      .filter(Boolean)
+  const preparedCupDiagnostics = inspectPreparedPyramidCupIntegrity(
+    preparedCup,
+    preparedSeasonNumber,
+    (preparedCupSnapshots.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
+    [
+      ...(preparedCupMatches.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
+      ...(preparedLegacyCupMatches.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
+    ],
   );
-  const preparedCupOpeningIds = new Set<string>();
-  const preparedCupRestTeams = Array.isArray(preparedCup?.openingRoundRestTeams)
-    ? preparedCup.openingRoundRestTeams
-    : [];
-  const preparedCupRestIds = new Set<string>(preparedCupRestTeams.map((team: any) => String(team?.id || '')).filter(Boolean));
-  const preparedCupPairingsValid = preparedCupRounds.length === 56 && preparedCupRounds.every((pairing: any) => {
-    const homeId = String(pairing?.home?.id || '');
-    const awayId = String(pairing?.away?.id || '');
-    const pairingIndex = Number(pairing?.index || 0);
-    const expectedMatchId = 'cup_S' + preparedSeasonNumber + '_R1_M' + String(pairingIndex).padStart(2, '0');
-    const fixture = preparedCupFixtureById[String(pairing?.matchId || '')];
-    if (!homeId || !awayId || homeId === awayId ||
-        pairing?.matchId !== expectedMatchId ||
-        Number(pairing?.home?.level) === 1 ||
-        Number(pairing?.away?.level) === 1 ||
-        !preparedCupParticipantIds.has(homeId) ||
-        !preparedCupParticipantIds.has(awayId) ||
-        !fixture ||
-        String(fixture.cupId || '') !== preparedCupId ||
-        Number(fixture.cupRound) !== 1 ||
-        Number(fixture.bestOf) !== 1 ||
-        String(fixture.homeId || '') !== homeId ||
-        String(fixture.awayId || '') !== awayId) {
-      return false;
-    }
-    preparedCupOpeningIds.add(homeId);
-    preparedCupOpeningIds.add(awayId);
-    return true;
-  });
-  const preparedCupOpeningFieldValid = preparedCupOpeningIds.size === 112 &&
-    preparedCupRestIds.size === 8 &&
-    preparedCupRestTeams.every((team: any) =>
-      Number(team?.level) === 1 &&
-      preparedCupParticipantIds.has(String(team?.id || '')) &&
-      !preparedCupOpeningIds.has(String(team?.id || ''))
-    ) &&
-    preparedCupParticipantIds.size === 120 &&
-    [...preparedCupParticipantIds].every(id =>
-      preparedCupOpeningIds.has(id) || preparedCupRestIds.has(id)
-    );
-  const preparedCupFixtureIntegrity = preparedCupMatches.size === 56 &&
-    preparedCupPairingsValid &&
-    preparedCupOpeningFieldValid;
-  const preparedCupReady = Boolean(
-    hasPreparedSuccessor &&
-    preparedCup &&
-    Number(preparedCup.season) === preparedSeasonNumber &&
-    preparedCup.status === 'active' &&
-    Number(preparedCup.formatVersion) === 4 &&
-    preparedCup.format === 'D1_REST_OPENING_ROUND' &&
-    Number(preparedCup.totalParticipants) === 120 &&
-    preparedCupParticipantCount === 120 &&
-    Number(preparedCup.totalMatches) === 119 &&
-    Number(preparedCup.preliminaryMatches) === 56 &&
-    Array.isArray(preparedCup.openingRoundRestTeams) &&
-    preparedCup.openingRoundRestTeams.length === 8 &&
-    preparedCupSnapshots.size === 120 &&
-    preparedCupFixtureIntegrity
-  );
+  const preparedCupFixtureIntegrity = preparedCupDiagnostics.fixtureIntegrity;
+  const preparedCupReady = Boolean(hasPreparedSuccessor && preparedCupDiagnostics.ready);
 
   const transitionPrerequisitesReady = seasonTimelineValid && activeCupIntegrity.ready === true && unresolvedMatches === 0 &&
     archive.ready === true &&
@@ -662,6 +613,16 @@ async function readSeasonDiagnostics(db: any, config: Record<string, any>) {
       pyramidCupSnapshots: preparedCupSnapshots.size,
       pyramidCupMatches: preparedCupMatches.size,
       preparedCupFixtureIntegrity,
+      pyramidCupReadyReason: preparedCupDiagnostics.reason,
+      pyramidCupParticipantFieldValid: preparedCupDiagnostics.participantFieldValid,
+      pyramidCupOpeningFieldValid: preparedCupDiagnostics.openingFieldValid,
+      pyramidCupProgressionValid: preparedCupDiagnostics.progressionValid,
+      pyramidCupSnapshotsValid: preparedCupDiagnostics.snapshotsValid,
+      pyramidCupFixtureContractValid: preparedCupDiagnostics.fixtureContractValid,
+      pyramidCupFixtureMetadataValid: preparedCupDiagnostics.fixtureMetadataValid,
+      pyramidCupFixtureSnapshotsValid: preparedCupDiagnostics.fixtureSnapshotsValid,
+      pyramidCupFixtureGenerationValid: preparedCupDiagnostics.fixtureGenerationValid,
+      pyramidCupFixtureCollectionsUnambiguous: preparedCupDiagnostics.fixtureCollectionsUnambiguous,
       seasonStart: preparedSeasonStart?.toISOString() || null,
       nextSeasonStart: preparedNextSeasonStart?.toISOString() || null,
     },
@@ -731,6 +692,16 @@ export async function GET(request: NextRequest) {
     const expectedPairings = [56, 32, 16, 8, 4, 2, 1];
     const expectedParticipants = [112, 64, 32, 16, 8, 4, 2];
     const currentRound = Number(cup?.currentRound || 0);
+    const cupParticipantsList = Array.isArray(cup?.participants) ? cup!.participants : [];
+    const cupParticipantById = new Map<string, any>(cupParticipantsList.map((team: any) => [String(team?.id || ''), team]));
+    const cupSnapshotById = new Map<string, any>((snapshotDocs.docs || []).map((document: any) => [
+      String(document.id), document.data() || {},
+    ]));
+    let cupFixtureContractValid = true;
+    let cupFixtureMetadataValid = true;
+    let cupFixtureSnapshotsValid = true;
+    let cupFixtureGenerationValid = true;
+    let cupFixtureResultsValid = true;
     const roundSummary = expectedPairings.map((expectedFixtures, index) => {
       const roundNumber = index + 1;
       const key = 'r' + roundNumber;
@@ -746,32 +717,24 @@ export async function GET(request: NextRequest) {
         if (!pairing?.home?.id || !pairing?.away?.id) byes++;
         if (pairing?.status === 'finished') finished++;
         if (roundNumber <= currentRound) {
-          const matchId = String(pairing?.matchId || '');
-          const fixture = fixtureById[matchId];
-          const expectedBestOf = roundNumber === 7 ? 3 : 1;
-          if (fixture) fixtureDocuments++;
-          if (!fixture ||
-              String(fixture.cupId || '') !== CUP_ID ||
-              String(fixture.homeId || '') !== String(pairing?.home?.id || '') ||
-              String(fixture.awayId || '') !== String(pairing?.away?.id || '') ||
-              Number(fixture.bestOf) !== expectedBestOf) {
-            fixtureIntegrity = false;
-          }
           const expectedPairingId = 'r' + roundNumber + '_m' + String(pairing?.index || 0);
           const expectedMatchId = 'cup_S1_R' + roundNumber + '_M' + String(pairing?.index || 0).padStart(2, '0');
-          if (pairing?.id !== expectedPairingId ||
-              pairing?.matchId !== expectedMatchId ||
-              Number(fixture?.season) !== 1 ||
-              Number(fixture?.cupRound) !== roundNumber ||
-              !Array.isArray(fixture?.homeTeamSnapshot?.players) ||
-              fixture.homeTeamSnapshot.players.length !== 5 ||
-              !Array.isArray(fixture?.awayTeamSnapshot?.players) ||
-              fixture.awayTeamSnapshot.players.length !== 5) {
-            fixtureIntegrity = false;
-          }
-          if (pairing?.status === 'finished' &&
-              (!isTerminalMatch(fixture || {}) ||
-               ![pairing?.home?.id, pairing?.away?.id].includes(String(fixture?.winnerId || '')))) {
+          const fixture = fixtureById[expectedMatchId];
+          if (fixture) fixtureDocuments++;
+          const inspection = inspectCupFixtureIntegrity(fixture, {
+            matchId: expectedMatchId,
+            season: 1,
+            round: roundNumber,
+            pairing,
+            homeSnapshotData: cupSnapshotById.get(String(pairing?.home?.id || '')),
+            awaySnapshotData: cupSnapshotById.get(String(pairing?.away?.id || '')),
+          });
+          cupFixtureContractValid = cupFixtureContractValid && inspection.contractValid;
+          cupFixtureMetadataValid = cupFixtureMetadataValid && inspection.metadataValid;
+          cupFixtureSnapshotsValid = cupFixtureSnapshotsValid && inspection.snapshotsValid;
+          cupFixtureGenerationValid = cupFixtureGenerationValid && inspection.generationValid;
+          cupFixtureResultsValid = cupFixtureResultsValid && inspection.resultValid;
+          if (pairing?.id !== expectedPairingId || pairing?.matchId !== expectedMatchId || !inspection.ready) {
             fixtureIntegrity = false;
           }
         }
@@ -793,11 +756,9 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const participants = Array.isArray(cup?.participants) ? cup!.participants.length : 0;
+    const participants = cupParticipantsList.length;
     const cupParticipantIds = new Set<string>(
-      (Array.isArray(cup?.participants) ? cup!.participants : [])
-        .map((team: any) => String(team?.id || ''))
-        .filter(Boolean)
+      cupParticipantsList.map((team: any) => String(team?.id || '')).filter(Boolean)
     );
     const cupOpeningPairings = Array.isArray(rounds.r1) ? rounds.r1 : [];
     const cupOpeningIds = new Set<string>();
@@ -807,7 +768,8 @@ export async function GET(request: NextRequest) {
     }
     const cupRestTeams = Array.isArray(cup?.openingRoundRestTeams) ? cup!.openingRoundRestTeams : [];
     const cupRestIds = new Set<string>(cupRestTeams.map((team: any) => String(team?.id || '')).filter(Boolean));
-    const cupParticipantSlotsValid = isCanonicalCupParticipantField(Array.isArray(cup?.participants) ? cup!.participants : []);
+    const cupParticipantSlotsValid = isCanonicalCupParticipantField(cupParticipantsList);
+    const cupProgressionValid = isPyramidCupRoundProgressionValid(rounds, currentRound, cupRestTeams, cupParticipantsList);
     const cupOpeningFieldValid = cupParticipantSlotsValid &&
       isCanonicalPyramidCupOpeningField(cup?.participants, cupOpeningPairings, cupRestTeams) &&
       cupParticipantIds.size === EXPECTED_CUP_PARTICIPANTS &&
@@ -824,10 +786,10 @@ export async function GET(request: NextRequest) {
     const cupSnapshotsValid = snapshotDocs.size === EXPECTED_CUP_PARTICIPANTS &&
       cupSnapshotIds.size === EXPECTED_CUP_PARTICIPANTS &&
       [...cupParticipantIds].every(id => cupSnapshotIds.has(id)) &&
-      (snapshotDocs.docs || []).every((doc: any) =>
-        Array.isArray(doc.data()?.matchSnapshot?.players) &&
-        doc.data().matchSnapshot.players.length === 5
-      );
+      (snapshotDocs.docs || []).every((document: any) => {
+        const id = String(document.id);
+        return isCupParticipantSnapshotRecordCompatible(document.data() || {}, CUP_ID, 1, cupParticipantById.get(id));
+      });
     const roundOne = roundSummary[0];
     const noByes = roundSummary.every(round => round.byes === 0);
     const completedRoundShape = roundSummary.every((round, index) =>
@@ -848,7 +810,13 @@ export async function GET(request: NextRequest) {
       Array.isArray(cup.openingRoundRestTeams) &&
       cup.openingRoundRestTeams.length === 8 &&
       cupOpeningFieldValid &&
+      cupProgressionValid &&
       cupSnapshotsValid &&
+      cupFixtureContractValid &&
+      cupFixtureMetadataValid &&
+      cupFixtureSnapshotsValid &&
+      cupFixtureGenerationValid &&
+      cupFixtureResultsValid &&
       roundOne.complete &&
       completedRoundShape &&
       noByes &&
@@ -891,9 +859,15 @@ export async function GET(request: NextRequest) {
         noByes,
         openingRoundParticipants: roundOne?.participants || 0,
         openingFieldValid: cupOpeningFieldValid,
+        progressionValid: cupProgressionValid,
         participantSlotsValid: cupParticipantSlotsValid,
         participantSnapshots: snapshotDocs.size,
         snapshotsValid: cupSnapshotsValid,
+        fixtureContractValid: cupFixtureContractValid,
+        fixtureMetadataValid: cupFixtureMetadataValid,
+        fixtureSnapshotsValid: cupFixtureSnapshotsValid,
+        fixtureGenerationValid: cupFixtureGenerationValid,
+        fixtureResultsValid: cupFixtureResultsValid,
         completedRounds: roundSummary.filter(round => round.complete && round.finished === round.expectedFixtures).length,
       },
       season: seasonDiagnostics,

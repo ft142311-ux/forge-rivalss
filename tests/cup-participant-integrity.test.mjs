@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { getCanonicalCupSeed, isCanonicalCupParticipantField, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isValidCupParticipantMatchSnapshot, isCupParticipantMatchSnapshotCompatible, isValidPyramidCupWinner } from '../src/app/lib/cup-participant-integrity.ts';
+import { getCanonicalCupSeed, isCanonicalCupParticipantField, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isValidCupParticipantMatchSnapshot, isCupParticipantMatchSnapshotCompatible, isValidPyramidCupWinner, isCupParticipantSnapshotRecordCompatible, inspectCupFixtureIntegrity, inspectPreparedPyramidCupIntegrity } from '../src/app/lib/cup-participant-integrity.ts';
 
 function createParticipants() {
   const participants = [];
@@ -86,14 +86,15 @@ test('round progression adds D1 in round two and carries only previous winners f
 test('season publication and active Cup diagnostics enforce shared validators and frozen snapshots', () => {
   const calendar = readFileSync(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
   const route = readFileSync(new URL('../src/app/api/admin/staging-cup-diagnostics/route.ts', import.meta.url), 'utf8');
+  const integrity = readFileSync(new URL('../src/app/lib/cup-participant-integrity.ts', import.meta.url), 'utf8');
   assert.match(calendar, /isCanonicalPyramidCupOpeningField\(participants, firstRound, restTeams\)/);
   assert.match(route, /isCanonicalPyramidCupOpeningField\(participants, rounds\.r1, restTeams\)/);
   assert.match(route, /isPyramidCupRoundProgressionValid\(rounds, currentRound, restTeams, participants\)/);
-  assert.match(route, /isValidCupParticipantMatchSnapshot\(data\.matchSnapshot, id\)/);
-  assert.match(route, /data\.cupId !== cupId/);
-  assert.match(route, /data\.teamId !== id/);
-  assert.match(route, /isCupParticipantMatchSnapshotCompatible\(fixture\.homeTeamSnapshot/);
-  assert.match(route, /isCupParticipantMatchSnapshotCompatible\(fixture\.awayTeamSnapshot/);
+  assert.match(route, /isCupParticipantSnapshotRecordCompatible\(/);
+  assert.match(integrity, /data\.cupId !== expectedCupId/);
+  assert.match(integrity, /data\.teamId !== teamId/);
+  assert.match(integrity, /isCupParticipantMatchSnapshotCompatible\(fixture\.homeTeamSnapshot/);
+  assert.match(integrity, /isCupParticipantMatchSnapshotCompatible\(fixture\.awayTeamSnapshot/);
   assert.doesNotMatch(route, /JSON\.stringify\(fixture\.homeTeamSnapshot\)/);
 });
 
@@ -198,4 +199,106 @@ test('Pyramid Cup accepts only a winner who is one of the match participants', (
   assert.equal(isValidPyramidCupWinner({ winnerId: 'foreign' }, 'home', 'away'), false);
   assert.equal(isValidPyramidCupWinner({ winnerId: ' ' }, 'home', 'away'), false);
   assert.equal(isValidPyramidCupWinner({ winnerId: 'home' }, 'home', 'home'), false);
+});
+
+
+function createPreparedCupDiagnosticFixture() {
+  const season = 2;
+  const cupId = `cup_s${season}_lALPHA`;
+  const participants = createParticipants().map((team, index) => ({ ...team, clubCreatedAtMs: index + 1 }));
+  const snapshotById = new Map(participants.map(team => [team.id, {
+    cupId, teamId: team.id, season, clubCreatedAtMs: team.clubCreatedAtMs,
+    matchSnapshot: { id: team.id, players: Array.from({ length: 5 }, (_, index) => ({ id: `${team.id}-player-${index + 1}` })) },
+  }]));
+  const eligible = participants.filter(team => team.level !== 1).sort((left, right) => left.seed - right.seed);
+  const rounds = { r1: [] };
+  const fixtures = [];
+  for (let index = 0; index < 56; index += 1) {
+    const home = eligible[eligible.length - 1 - index * 2];
+    const away = eligible[eligible.length - 2 - index * 2];
+    const pairingIndex = index + 1;
+    const matchId = `cup_S${season}_R1_M${String(pairingIndex).padStart(2, '0')}`;
+    const pairing = { id: `r1_m${pairingIndex}`, index: pairingIndex, matchId, home, away, status: 'scheduled', winnerId: null };
+    rounds.r1.push(pairing);
+    fixtures.push({
+      id: matchId, type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId, cupRound: 1,
+      season, leagueId: 'ALPHA', homeId: home.id, awayId: away.id,
+      homeName: home.name, awayName: away.name, homeRank: home.rank, awayRank: away.rank,
+      homeLevel: home.level, awayLevel: away.level, homeGroup: home.group, awayGroup: away.group,
+      homeSeed: home.seed, awaySeed: away.seed,
+      homeTeamSnapshot: snapshotById.get(home.id).matchSnapshot,
+      awayTeamSnapshot: snapshotById.get(away.id).matchSnapshot,
+      homeClubCreatedAtMs: home.clubCreatedAtMs, awayClubCreatedAtMs: away.clubCreatedAtMs,
+      participantGenerationVersion: 1, bestOf: 1, status: 'scheduled', isFinished: false,
+      affectsLeagueStandings: false,
+    });
+  }
+  for (let round = 2; round <= 7; round += 1) rounds[`r${round}`] = [];
+  const cup = {
+    id: cupId, season, leagueId: 'ALPHA', name: 'Кубок Пирамиды', status: 'active', currentRound: 1,
+    formatVersion: 4, format: 'D1_REST_OPENING_ROUND', totalRounds: 7,
+    totalParticipants: 120, totalMatches: 119, preliminaryMatches: 56,
+    openingRoundRestCount: 8, openingRoundRestTeams: participants.filter(team => team.level === 1),
+    byeCount: 0, participants, rounds,
+  };
+  return {
+    cup, season,
+    snapshotDocuments: participants.map(team => ({ id: team.id, data: snapshotById.get(team.id) })),
+    fixtureDocuments: fixtures.map(fixture => ({ id: fixture.id, data: fixture })),
+  };
+}
+
+test('prepared Cup diagnostic requires the complete canonical season, roster snapshots and 56 exact fixtures', () => {
+  const valid = createPreparedCupDiagnosticFixture();
+  const result = inspectPreparedPyramidCupIntegrity(valid.cup, valid.season, valid.snapshotDocuments, valid.fixtureDocuments);
+  assert.equal(result.ready, true, JSON.stringify(result));
+  assert.equal(result.fixtureIntegrity, true);
+  assert.equal(result.fixtureMetadataValid, true);
+  assert.equal(result.fixtureSnapshotsValid, true);
+  assert.equal(result.fixtureGenerationValid, true);
+});
+
+test('prepared Cup diagnostic rejects unique but misplaced seeds and altered fixture metadata', () => {
+  const seedCorruption = createPreparedCupDiagnosticFixture();
+  const teams = seedCorruption.cup.participants.map(team => ({ ...team }));
+  const first = teams.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 1);
+  const second = teams.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 2);
+  [teams[first].seed, teams[second].seed] = [teams[second].seed, teams[first].seed];
+  seedCorruption.cup = { ...seedCorruption.cup, participants: teams };
+  assert.equal(inspectPreparedPyramidCupIntegrity(seedCorruption.cup, seedCorruption.season, seedCorruption.snapshotDocuments, seedCorruption.fixtureDocuments).participantFieldValid, false);
+
+  const metadataCorruption = createPreparedCupDiagnosticFixture();
+  const fixtures = metadataCorruption.fixtureDocuments.map(document => ({ ...document, data: { ...document.data } }));
+  fixtures[0].data.homeSeed -= 1;
+  const result = inspectPreparedPyramidCupIntegrity(metadataCorruption.cup, metadataCorruption.season, metadataCorruption.snapshotDocuments, fixtures);
+  assert.equal(result.ready, false);
+  assert.equal(result.fixtureMetadataValid, false);
+  assert.equal(result.reason, 'CUP_PREPARED_FIXTURE_METADATA_INVALID');
+});
+
+test('prepared Cup diagnostic rejects missing, duplicated or generation-mismatched snapshots and fixtures', () => {
+  const missingSnapshot = createPreparedCupDiagnosticFixture();
+  missingSnapshot.snapshotDocuments.pop();
+  assert.equal(inspectPreparedPyramidCupIntegrity(missingSnapshot.cup, missingSnapshot.season, missingSnapshot.snapshotDocuments, missingSnapshot.fixtureDocuments).snapshotsValid, false);
+
+  const duplicateFixture = createPreparedCupDiagnosticFixture();
+  duplicateFixture.fixtureDocuments.push(duplicateFixture.fixtureDocuments[0]);
+  assert.equal(inspectPreparedPyramidCupIntegrity(duplicateFixture.cup, duplicateFixture.season, duplicateFixture.snapshotDocuments, duplicateFixture.fixtureDocuments).fixtureCollectionsUnambiguous, false);
+
+  const generationMismatch = createPreparedCupDiagnosticFixture();
+  const snapshotDocs = generationMismatch.snapshotDocuments.map(document => ({ ...document, data: { ...document.data } }));
+  snapshotDocs[0].data.clubCreatedAtMs += 1;
+  assert.equal(inspectPreparedPyramidCupIntegrity(generationMismatch.cup, generationMismatch.season, snapshotDocs, generationMismatch.fixtureDocuments).snapshotsValid, false);
+});
+
+test('one Cup fixture diagnostic checks contract, metadata, frozen snapshots, generation and result together', () => {
+  const valid = createPreparedCupDiagnosticFixture();
+  const pairing = valid.cup.rounds.r1[0];
+  const fixture = valid.fixtureDocuments[0].data;
+  const homeSnapshotData = valid.snapshotDocuments.find(document => document.id === pairing.home.id).data;
+  const awaySnapshotData = valid.snapshotDocuments.find(document => document.id === pairing.away.id).data;
+  const expected = { matchId: pairing.matchId, season: valid.season, round: 1, pairing, homeSnapshotData, awaySnapshotData };
+  assert.equal(inspectCupFixtureIntegrity(fixture, expected).ready, true);
+  assert.equal(inspectCupFixtureIntegrity({ ...fixture, awayClubCreatedAtMs: 999 }, expected).generationValid, false);
+  assert.equal(inspectCupFixtureIntegrity({ ...fixture, winnerId: pairing.home.id }, expected).resultValid, false);
 });

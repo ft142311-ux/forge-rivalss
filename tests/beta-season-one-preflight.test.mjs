@@ -79,3 +79,25 @@ test('Beta preflight diagnoses current league, rollover, archive retention and p
   assert.match(workflow, /ACTIVE_SEASON_LEAGUE_COUNTS_INVALID/);
   assert.match(workflow, /SEASON_HISTORY_CLEANUP_PENDING/);
 });
+
+
+test('Beta diagnostics reuse the publication-grade prepared Cup validator and inspect both fixture collections', () => {
+  assert.match(route, /inspectPreparedPyramidCupIntegrity\(/);
+  assert.match(route, /preparedLegacyCupMatches/);
+  assert.match(route, /preparedCupDiagnostics\.ready/);
+  assert.match(route, /pyramidCupFixtureMetadataValid/);
+  assert.match(route, /pyramidCupFixtureSnapshotsValid/);
+  assert.match(route, /pyramidCupFixtureCollectionsUnambiguous/);
+  assert.match(route, /inspectCupFixtureIntegrity\(fixture/);
+  assert.match(route, /isCupParticipantSnapshotRecordCompatible\(/);
+  assert.match(route, /cupProgressionValid/);
+});
+
+test('prepared Cup integrity remains a publication prerequisite, not a cosmetic diagnostic', () => {
+  const cupEngine = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
+  const calendar = readFileSync(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
+  assert.match(cupEngine, /inspectPreparedPyramidCupIntegrity\(/);
+  assert.match(cupEngine, /if \(!preparedIntegrity\.ready\)/);
+  assert.match(calendar, /preparePyramidCupForSeason\(targetSeason\)/);
+  assert.match(calendar, /PYRAMID_CUP_PREPARATION_BLOCKED/);
+});

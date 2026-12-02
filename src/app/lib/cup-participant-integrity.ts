@@ -286,3 +286,212 @@ export function isCanonicalPyramidCupMatchContract(value: unknown, matchId: stri
     homeSeed !== awaySeed &&
     match.affectsLeagueStandings === false;
 }
+
+
+/** Validate the immutable generation record for one frozen Cup entrant. */
+export function isCupParticipantSnapshotRecordCompatible(
+  value: unknown,
+  expectedCupId: string,
+  expectedSeason: number,
+  participant: unknown,
+): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      !participant || typeof participant !== 'object' || Array.isArray(participant)) return false;
+  const data = value as Record<string, unknown>;
+  const team = participant as Record<string, unknown>;
+  const teamId = String(team.id || '').trim();
+  if (!teamId || data.cupId !== expectedCupId || data.teamId !== teamId ||
+      Number(data.season) !== expectedSeason ||
+      !isValidCupParticipantMatchSnapshot(data.matchSnapshot, teamId)) return false;
+  const expectedMarker = team.clubCreatedAtMs == null ? null : Number(team.clubCreatedAtMs);
+  const actualMarker = data.clubCreatedAtMs == null ? null : Number(data.clubCreatedAtMs);
+  if (team.isBot === true) return expectedMarker === null && actualMarker === null;
+  return expectedMarker !== null && Number.isSafeInteger(expectedMarker) && expectedMarker > 0 &&
+    actualMarker === expectedMarker;
+}
+
+/** Inspect one persisted fixture against its frozen bracket pairing and entrant snapshots. */
+export function inspectCupFixtureIntegrity(
+  value: unknown,
+  expected: {
+    matchId: string;
+    season: number;
+    round: number;
+    pairing: any;
+    homeSnapshotData: unknown;
+    awaySnapshotData: unknown;
+  },
+) {
+  const fixture = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, any>
+    : null;
+  const pairing = expected?.pairing;
+  const home = pairing?.home;
+  const away = pairing?.away;
+  const homeId = String(home?.id || '').trim();
+  const awayId = String(away?.id || '').trim();
+  const index = Number(pairing?.index);
+  const canonicalMatchId = Number.isSafeInteger(index) && index > 0
+    ? `cup_S${expected.season}_R${expected.round}_M${String(index).padStart(2, '0')}`
+    : '';
+  const pairingIdentityValid = Boolean(
+    canonicalMatchId && expected.matchId === canonicalMatchId &&
+    pairing?.id === `r${expected.round}_m${index}` &&
+    pairing?.matchId === canonicalMatchId && homeId && awayId && homeId !== awayId
+  );
+  const contractValid = Boolean(
+    fixture && pairingIdentityValid && fixture.id === canonicalMatchId &&
+    fixture.type === 'cup' && fixture.matchType === 'cup' && fixture.source === 'pyramid-cup' &&
+    fixture.cupId === `cup_s${expected.season}_lALPHA` && fixture.leagueId === 'ALPHA' &&
+    Number(fixture.season) === expected.season && Number(fixture.cupRound) === expected.round &&
+    Number(fixture.bestOf) === (expected.round === 7 ? 3 : 1) &&
+    String(fixture.homeId || '') === homeId && String(fixture.awayId || '') === awayId &&
+    fixture.affectsLeagueStandings === false
+  );
+  const metadataValid = Boolean(fixture && isCupFixtureParticipantMetadataCompatible(fixture, {
+    homeName: home?.name, awayName: away?.name,
+    homeRank: home?.rank, awayRank: away?.rank,
+    homeLevel: home?.level, awayLevel: away?.level,
+    homeGroup: home?.group, awayGroup: away?.group,
+    homeSeed: home?.seed, awaySeed: away?.seed,
+  }));
+  const homeSnapshotData = expected?.homeSnapshotData && typeof expected.homeSnapshotData === 'object'
+    ? expected.homeSnapshotData as Record<string, any> : null;
+  const awaySnapshotData = expected?.awaySnapshotData && typeof expected.awaySnapshotData === 'object'
+    ? expected.awaySnapshotData as Record<string, any> : null;
+  const snapshotsValid = Boolean(
+    fixture && homeSnapshotData && awaySnapshotData &&
+    isCupParticipantMatchSnapshotCompatible(fixture.homeTeamSnapshot, homeSnapshotData.matchSnapshot, homeId) &&
+    isCupParticipantMatchSnapshotCompatible(fixture.awayTeamSnapshot, awaySnapshotData.matchSnapshot, awayId)
+  );
+  const markerMatches = (fixtureMarker: unknown, snapshotMarker: unknown) => {
+    const actual = fixtureMarker == null ? null : Number(fixtureMarker);
+    const expectedMarker = snapshotMarker == null ? null : Number(snapshotMarker);
+    return actual === expectedMarker &&
+      (expectedMarker === null || (Number.isSafeInteger(expectedMarker) && expectedMarker > 0));
+  };
+  const generationValid = Boolean(
+    fixture && homeSnapshotData && awaySnapshotData &&
+    Number(fixture.participantGenerationVersion) === 1 &&
+    markerMatches(fixture.homeClubCreatedAtMs, homeSnapshotData.clubCreatedAtMs) &&
+    markerMatches(fixture.awayClubCreatedAtMs, awaySnapshotData.clubCreatedAtMs)
+  );
+  const pairingStatus = String(pairing?.status || '').toLowerCase();
+  const fixtureStatus = String(fixture?.status || '').toLowerCase();
+  const fixtureFinished = fixture?.isFinished === true || ['finished', 'completed'].includes(fixtureStatus);
+  const fixtureWinner = String(fixture?.winnerId || '').trim();
+  const pairingWinner = String(pairing?.winnerId || '').trim();
+  const resultValid = pairingStatus === 'finished'
+    ? Boolean(fixtureFinished && isValidPyramidCupWinner({ winnerId: fixtureWinner }, homeId, awayId) &&
+      fixtureWinner === pairingWinner)
+    : pairingStatus === 'scheduled' && !fixtureFinished && !fixtureWinner && !pairingWinner;
+  return {
+    contractValid, metadataValid, snapshotsValid, generationValid, resultValid,
+    ready: contractValid && metadataValid && snapshotsValid && generationValid && resultValid,
+  };
+}
+
+/** Shared read-only contract for a prepared Cup; used by publication and diagnostics. */
+export function inspectPreparedPyramidCupIntegrity(
+  value: unknown,
+  expectedSeason: number,
+  snapshotDocuments: Array<{ id: string; data: Record<string, any> }>,
+  fixtureDocuments: Array<{ id: string; data: Record<string, any> }>,
+) {
+  const cup = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, any> : null;
+  const cupId = `cup_s${expectedSeason}_lALPHA`;
+  const participants = Array.isArray(cup?.participants) ? cup!.participants : [];
+  const rounds = cup?.rounds && typeof cup.rounds === 'object' ? cup.rounds : {};
+  const openingRound = Array.isArray(rounds.r1) ? rounds.r1 : [];
+  const restTeams = Array.isArray(cup?.openingRoundRestTeams) ? cup!.openingRoundRestTeams : [];
+  const cupMetadataValid = Boolean(
+    cup && cup.id === cupId && Number(cup.season) === expectedSeason && cup.leagueId === 'ALPHA' &&
+    cup.name === 'Кубок Пирамиды' && cup.status === 'active' && Number(cup.currentRound) === 1 &&
+    Number(cup.formatVersion) === 4 && cup.format === 'D1_REST_OPENING_ROUND' &&
+    Number(cup.totalRounds) === 7 && Number(cup.totalParticipants) === 120 &&
+    Number(cup.totalMatches) === 119 && Number(cup.preliminaryMatches) === 56 &&
+    Number(cup.openingRoundRestCount) === 8 && Number(cup.byeCount) === 0
+  );
+  const participantFieldValid = isCanonicalCupParticipantField(participants);
+  const openingFieldValid = isCanonicalPyramidCupOpeningField(participants, openingRound, restTeams);
+  const progressionValid = isPyramidCupRoundProgressionValid(rounds, 1, restTeams, participants);
+  const futureRoundsEmpty = [2, 3, 4, 5, 6, 7].every(round => {
+    const future = rounds[`r${round}`];
+    return future === undefined || (Array.isArray(future) && future.length === 0);
+  });
+  const snapshotById = new Map<string, Record<string, any>>();
+  let snapshotDocumentsUnique = Array.isArray(snapshotDocuments) && snapshotDocuments.length === 120;
+  for (const document of Array.isArray(snapshotDocuments) ? snapshotDocuments : []) {
+    const id = String(document?.id || '').trim();
+    if (!id || snapshotById.has(id)) snapshotDocumentsUnique = false;
+    else snapshotById.set(id, document.data || {});
+  }
+  const participantIds = new Set(participants.map((team: any) => String(team?.id || '').trim()).filter(Boolean));
+  const snapshotsValid = Boolean(
+    snapshotDocumentsUnique && snapshotById.size === 120 && participantIds.size === 120 &&
+    [...snapshotById.keys()].every(id => participantIds.has(id)) &&
+    participants.every((team: any) =>
+      isCupParticipantSnapshotRecordCompatible(snapshotById.get(String(team?.id || '')), cupId, expectedSeason, team)
+    )
+  );
+  const fixtureById = new Map<string, Record<string, any>>();
+  let fixtureCollectionsUnambiguous = Array.isArray(fixtureDocuments) && fixtureDocuments.length === 56;
+  for (const document of Array.isArray(fixtureDocuments) ? fixtureDocuments : []) {
+    const id = String(document?.id || '').trim();
+    if (!id || fixtureById.has(id)) fixtureCollectionsUnambiguous = false;
+    else fixtureById.set(id, document.data || {});
+  }
+  const fixtureCountValid = fixtureById.size === 56 && fixtureCollectionsUnambiguous;
+  const orderedPairings = [...openingRound].sort((left: any, right: any) => Number(left?.index) - Number(right?.index));
+  const pairingOrderValid = orderedPairings.length === 56 && orderedPairings.every((pairing: any, index: number) =>
+    Number(pairing?.index) === index + 1 && pairing?.id === `r1_m${index + 1}` &&
+    Number(pairing?.home?.seed) === 120 - index * 2 &&
+    Number(pairing?.away?.seed) === 119 - index * 2 &&
+    String(pairing?.status || '').toLowerCase() === 'scheduled' && !pairing?.winnerId
+  );
+  let fixtureContractValid = true;
+  let fixtureMetadataValid = true;
+  let fixtureSnapshotsValid = true;
+  let fixtureGenerationValid = true;
+  let fixtureResultsValid = true;
+  for (const pairing of orderedPairings) {
+    const index = Number(pairing?.index);
+    const matchId = `cup_S${expectedSeason}_R1_M${String(index).padStart(2, '0')}`;
+    const homeId = String(pairing?.home?.id || '');
+    const awayId = String(pairing?.away?.id || '');
+    const inspection = inspectCupFixtureIntegrity(fixtureById.get(matchId), {
+      matchId, season: expectedSeason, round: 1, pairing,
+      homeSnapshotData: snapshotById.get(homeId), awaySnapshotData: snapshotById.get(awayId),
+    });
+    fixtureContractValid = fixtureContractValid && inspection.contractValid;
+    fixtureMetadataValid = fixtureMetadataValid && inspection.metadataValid;
+    fixtureSnapshotsValid = fixtureSnapshotsValid && inspection.snapshotsValid;
+    fixtureGenerationValid = fixtureGenerationValid && inspection.generationValid;
+    fixtureResultsValid = fixtureResultsValid && inspection.resultValid;
+  }
+  const fixtureIntegrity = fixtureCountValid && fixtureContractValid && fixtureMetadataValid &&
+    fixtureSnapshotsValid && fixtureGenerationValid && fixtureResultsValid && pairingOrderValid;
+  const ready = cupMetadataValid && participantFieldValid && openingFieldValid && progressionValid &&
+    futureRoundsEmpty && snapshotsValid && fixtureIntegrity;
+  const reason = ready ? null
+    : !cupMetadataValid ? 'CUP_PREPARED_METADATA_INVALID'
+    : !participantFieldValid ? 'CUP_PREPARED_PARTICIPANT_FIELD_INVALID'
+    : !openingFieldValid ? 'CUP_PREPARED_OPENING_FIELD_INVALID'
+    : !progressionValid ? 'CUP_PREPARED_PROGRESSION_INVALID'
+    : !futureRoundsEmpty ? 'CUP_PREPARED_FUTURE_ROUNDS_NOT_EMPTY'
+    : !snapshotsValid ? 'CUP_PREPARED_PARTICIPANT_SNAPSHOT_INVALID'
+    : !fixtureCountValid ? 'CUP_PREPARED_FIXTURE_COUNT_INVALID'
+    : !fixtureContractValid ? 'CUP_PREPARED_FIXTURE_CONTRACT_INVALID'
+    : !fixtureMetadataValid ? 'CUP_PREPARED_FIXTURE_METADATA_INVALID'
+    : !fixtureSnapshotsValid ? 'CUP_PREPARED_FIXTURE_SNAPSHOT_INVALID'
+    : !fixtureGenerationValid ? 'CUP_PREPARED_FIXTURE_GENERATION_INVALID'
+    : !fixtureResultsValid ? 'CUP_PREPARED_FIXTURE_RESULT_INVALID'
+    : 'CUP_PREPARED_PAIRING_ORDER_INVALID';
+  return {
+    ready, reason, cupMetadataValid, participantFieldValid, openingFieldValid, progressionValid,
+    futureRoundsEmpty, snapshotsValid, fixtureCountValid, fixtureCollectionsUnambiguous,
+    pairingOrderValid, fixtureContractValid, fixtureMetadataValid, fixtureSnapshotsValid,
+    fixtureGenerationValid, fixtureResultsValid, fixtureIntegrity,
+  };
+}
