@@ -188,7 +188,7 @@ test('server league report queue rejects a stale generation before serializing r
   assert.match(queue, /isMatchParticipantGenerationCurrent\(raw, uid, profile\.createdAt\)/);
   const generationGate = queue.indexOf('isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt)');
   const deduplication = queue.indexOf('dedupeMatchReportQueueRecords(queueCandidates)');
-  const serialization = queue.indexOf('serializeMatchReport({');
+  const serialization = queue.indexOf('serializeMatchReportValue({');
   assert.ok(generationGate >= 0 && generationGate < deduplication && deduplication < serialization,
     'generation authorization and logical-copy deduplication must run before report serialization');
 });
