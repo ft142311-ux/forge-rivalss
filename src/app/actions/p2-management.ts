@@ -58,7 +58,7 @@ export async function completeDailyTrainingAction(idToken: string, playerId: str
       await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref); if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
-      const players = readFoundationRoster(p.ownedPlayers ?? []);
+      const players: any[] = readFoundationRoster(p.ownedPlayers ?? []);
       const youth = readFoundationRoster(p.youthAcademyPlayers ?? []);
       const i = players.findIndex(x => x.id === playerId);
       if (i < 0) throw new Error('UNIT_NOT_FOUND');
