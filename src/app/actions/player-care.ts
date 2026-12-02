@@ -12,6 +12,8 @@ import {
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
+import { assertPlayerNotMarketLocked } from '@/app/lib/player-roster-transitions';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
@@ -121,9 +123,12 @@ export async function purchasePlayerCareAction(
       `PLAYER_CARE_${mode.toUpperCase()}`,
       playerId,
       (profile) => {
-        const players = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
+        const { ownedPlayers } = readManagerPlayerRosters(profile);
+        const player = ownedPlayers.find((entry: any) => entry.id === playerId);
+        if (!player) throw new Error('PLAYER_NOT_OWNED');
+        assertPlayerNotMarketLocked(player);
         const mutation = applyPlayerCareToOwnedPlayers(
-          players,
+          ownedPlayers,
           playerId,
           mode,
           safeNumber(profile.managerSkills?.medical),
@@ -161,9 +166,14 @@ export async function treatPlayerInjuryAction(
       'PLAYER_INJURY_TREATMENT',
       playerId,
       (profile) => {
+        const { ownedPlayers, youthAcademyPlayers } = readManagerPlayerRosters(profile);
+        const player = ownedPlayers.find((entry: any) => entry.id === playerId)
+          || youthAcademyPlayers.find((entry: any) => entry.id === playerId);
+        if (!player) throw new Error('PLAYER_NOT_OWNED');
+        assertPlayerNotMarketLocked(player, player.isYouth === true ? 'YOUTH_PLAYER_ON_MARKET' : 'PLAYER_ON_MARKET');
         const mutation = applyPlayerInjuryTreatmentToRosters(
-          Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [],
-          Array.isArray(profile.youthAcademyPlayers) ? profile.youthAcademyPlayers : [],
+          ownedPlayers,
+          youthAcademyPlayers,
           playerId,
           Date.now(),
           safeNumber(getInfrastructureEffects(profile).healingSpeedMultiplier, 1),
@@ -208,9 +218,17 @@ export async function recoverSquadEnergyAction(
       'SQUAD_ENERGY_RECOVERY',
       'assigned-squad',
       (profile) => {
-        const players = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
-        const lineup = profile.lineup && typeof profile.lineup === 'object' ? profile.lineup : {};
-        const mutation = recoverAssignedSquadPlayers(players, lineup);
+        const { ownedPlayers } = readManagerPlayerRosters(profile);
+        const lineup = profile.lineup && typeof profile.lineup === 'object' && !Array.isArray(profile.lineup)
+          ? profile.lineup
+          : {};
+        const assignedIds = new Set(
+          Object.values(lineup).filter((id): id is string => typeof id === 'string' && id.length > 0),
+        );
+        for (const player of ownedPlayers) {
+          if (assignedIds.has(player.id)) assertPlayerNotMarketLocked(player);
+        }
+        const mutation = recoverAssignedSquadPlayers(ownedPlayers, lineup);
         return {
           profilePatch: { ownedPlayers: mutation.updatedPlayers },
           result: { recoveredPlayers: mutation.recoveredPlayers },

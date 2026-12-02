@@ -6,7 +6,8 @@ import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { calculatePlayerMarketValue, StaffRole, generateScoutedPlayer, generateStaffMember } from '@/app/lib/moba-data';
 import { isFoundationSkill } from '@/game/foundation/skills';
-import { readFoundationRoster } from '@/game/foundation/guards';
+import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
+import { syncPlayerMarketValuesWithDb } from '@/app/lib/player-profile-maintenance';
 import {
   assertPlayerNotMarketLocked,
   buyMarketPlayerWithDb,
@@ -22,20 +23,10 @@ function money(n: any) { return Math.max(0, Math.floor(Number(n) || 0)); }
 export async function syncPlayerMarketValuesAction(idToken: string) {
   try {
     const { uid } = await requireServerActor(idToken);
-    const db = getAdminDb();
-    const ref = db.collection('players_v14').doc(uid);
-    await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const snap = await t.get(ref);
-      if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
-      const p = snap.data() || {};
-      const players = Array.isArray(p.ownedPlayers) ? p.ownedPlayers : [];
-      const youth = Array.isArray(p.youthAcademyPlayers) ? p.youthAcademyPlayers : [];
-      const update = (x: any) => ({ ...x, marketValue: calculatePlayerMarketValue(x), price: calculatePlayerMarketValue(x) });
-      t.update(ref, { ownedPlayers: players.map(update), youthAcademyPlayers: youth.map(update), updatedAt: FieldValue.serverTimestamp() });
-    });
-    return { success: true };
-  } catch (e) { return { success: false, error: err(e) }; }
+    return await syncPlayerMarketValuesWithDb(getAdminDb(), uid);
+  } catch (e) {
+    return { success: false, error: err(e) };
+  }
 }
 
 /** Buys an unbid standard transfer-market lot atomically. */
@@ -58,8 +49,7 @@ export async function completeDailyTrainingAction(idToken: string, playerId: str
       await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref); if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
-      const players: any[] = readFoundationRoster(p.ownedPlayers ?? []);
-      const youth = readFoundationRoster(p.youthAcademyPlayers ?? []);
+      const { ownedPlayers: players, youthAcademyPlayers: youth } = readManagerPlayerRosters(p);
       const i = players.findIndex(x => x.id === playerId);
       if (i < 0) throw new Error('UNIT_NOT_FOUND');
       if (youth.some(x => x.id === playerId)) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
@@ -142,8 +132,7 @@ async function mutateOwnedPlayer(
     const snap = await t.get(ref);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const manager = snap.data() || {};
-    const players: any[] = [...readFoundationRoster(manager.ownedPlayers ?? [])];
-    const youth = readFoundationRoster(manager.youthAcademyPlayers ?? []);
+    const { ownedPlayers: players, youthAcademyPlayers: youth } = readManagerPlayerRosters(manager);
     const index = players.findIndex(x => x.id === playerId);
     if (index < 0) throw new Error('UNIT_NOT_OWNED');
     if (youth.some(x => x.id === playerId)) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
@@ -244,5 +233,5 @@ export async function releaseOwnedPlayerAction(idToken: string, playerId: string
 }
 
 export async function getP2ManagementSummaryAction(idToken: string) {
-  try { const {uid}=await requireServerActor(idToken); const s=await getAdminDb().collection('players_v14').doc(uid).get(); if(!s.exists)throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const players=Array.isArray(p.ownedPlayers)?p.ownedPlayers:[]; const youth=Array.isArray(p.youthAcademyPlayers)?p.youthAcademyPlayers:[]; const staff=Object.values(p.staff||{}).filter(Boolean) as any[]; return {success:true,playerCount:players.length,youthCount:youth.length,staffCount:staff.length,playerSalaries:players.reduce((a:any,x:any)=>a+money(x.salary),0),staffSalaries:staff.reduce((a:any,x:any)=>a+money(x.salary),0),rosterMarketValue:players.reduce((a:any,x:any)=>a+calculatePlayerMarketValue(x),0)}; } catch(e){return{success:false,error:err(e)}}
+  try { const {uid}=await requireServerActor(idToken); const s=await getAdminDb().collection('players_v14').doc(uid).get(); if(!s.exists)throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const { ownedPlayers: players, youthAcademyPlayers: youth } = readManagerPlayerRosters(p); const staff=Object.values(p.staff||{}).filter(Boolean) as any[]; return {success:true,playerCount:players.length,youthCount:youth.length,staffCount:staff.length,playerSalaries:players.reduce((a:any,x:any)=>a+money(x.salary),0),staffSalaries:staff.reduce((a:any,x:any)=>a+money(x.salary),0),rosterMarketValue:players.reduce((a:any,x:any)=>a+calculatePlayerMarketValue(x),0)}; } catch(e){return{success:false,error:err(e)}}
 }

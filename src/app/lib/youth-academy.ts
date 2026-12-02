@@ -5,6 +5,7 @@ import { calculateLiveAge } from './time-utils';
 import { applyTraining } from '@/game/foundation/training';
 import { isFoundationSkill } from '@/game/foundation/skills';
 import { readFoundationRoster } from '@/game/foundation/guards';
+import { readManagerPlayerRosters } from './player-roster-integrity';
 import { resolveTrainingFinishTimeMs } from './player-training-guards';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
 import { assertStagingSeasonOneResetNotInProgress } from './staging-season-one-write-fence';
@@ -44,11 +45,6 @@ function isPlayerReserved(player: any, nowMs: number): boolean {
   return expiry === null || expiry > nowMs;
 }
 
-function readProfileRoster(profile: any, key: 'youthAcademyPlayers' | 'ownedPlayers'): any[] {
-  const value = profile[key];
-  return readFoundationRoster(value === undefined || value === null ? [] : value);
-}
-
 export async function scoutYouthCandidatesWithDb(
   db: any,
   uid: string,
@@ -66,7 +62,7 @@ export async function scoutYouthCandidatesWithDb(
     const snap = await tx.get(profileRef);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const profile = snap.data() || {};
-    const youth = readProfileRoster(profile, 'youthAcademyPlayers');
+    const { youthAcademyPlayers: youth } = readManagerPlayerRosters(profile);
     const capacity = getYouthAcademyCapacity(profile.academy);
     if (youth.length >= capacity) throw new Error('YOUTH_ACADEMY_FULL');
     const revision = readRevision(profile.scoutingRevision);
@@ -103,9 +99,8 @@ export async function recruitYouthCandidateWithDb(db: any, uid: string, playerId
     const snap = await tx.get(profileRef);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const profile = snap.data() || {};
-    const youth = readProfileRoster(profile, 'youthAcademyPlayers');
+    const { ownedPlayers: owned, youthAcademyPlayers: youth } = readManagerPlayerRosters(profile);
     const candidates = readFoundationRoster(profile.scoutingCandidates ?? []);
-    const owned = readProfileRoster(profile, 'ownedPlayers');
     if (owned.some(player => player.id === playerId)) throw new Error('PLAYER_ALREADY_IN_FIRST_TEAM');
     const alreadyRecruited = youth.filter(player => player.id === playerId);
     if (alreadyRecruited.length === 1 && !candidates.some(player => player.id === playerId)) {
@@ -152,8 +147,7 @@ export async function promoteYouthPlayerWithDb(db: any, uid: string, playerId: s
     const snap = await tx.get(profileRef);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const profile = snap.data() || {};
-    const youth = readProfileRoster(profile, 'youthAcademyPlayers');
-    const owned = readProfileRoster(profile, 'ownedPlayers');
+    const { ownedPlayers: owned, youthAcademyPlayers: youth } = readManagerPlayerRosters(profile);
     const youthMatches = youth.filter(player => player.id === playerId);
     const ownedMatches = owned.filter(player => player.id === playerId);
     if (youthMatches.length === 0 && ownedMatches.length === 1 && ownedMatches[0].isYouth === false) {
@@ -199,8 +193,7 @@ export async function startDailyTrainingWithDb(db: any, uid: string, playerId: s
     const snap = await tx.get(profileRef);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const profile = snap.data() || {};
-    const youth = readProfileRoster(profile, 'youthAcademyPlayers');
-    const senior = readProfileRoster(profile, 'ownedPlayers');
+    const { ownedPlayers: senior, youthAcademyPlayers: youth } = readManagerPlayerRosters(profile);
     const youthMatches = youth.filter(player => player.id === playerId);
     const seniorMatches = senior.filter(player => player.id === playerId);
     if (youthMatches.length + seniorMatches.length !== 1) {
@@ -234,8 +227,7 @@ export async function completeDailyYouthTrainingWithDb(db: any, uid: string, pla
     const snap = await tx.get(profileRef);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const profile = snap.data() || {};
-    const youth = readProfileRoster(profile, 'youthAcademyPlayers');
-    const owned = readProfileRoster(profile, 'ownedPlayers');
+    const { ownedPlayers: owned, youthAcademyPlayers: youth } = readManagerPlayerRosters(profile);
     if (owned.some(player => player.id === playerId)) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
     const matches = youth.filter(player => player.id === playerId);
     if (matches.length !== 1) throw new Error(matches.length > 1 ? 'YOUTH_PLAYER_DUPLICATE' : 'YOUTH_PLAYER_NOT_FOUND');
