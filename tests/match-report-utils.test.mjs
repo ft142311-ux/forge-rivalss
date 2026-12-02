@@ -305,6 +305,8 @@ test('view acknowledgement discovers bounded matchInstanceId mirrors and updates
   assert.match(acknowledgement, /tx\.get\(query\)/);
   assert.match(acknowledgement, /MAX_MATCH_REPORT_MIRRORS_PER_COLLECTION/);
   assert.match(acknowledgement, /MATCH_REPORT_MIRROR_SET_TOO_LARGE/);
+  assert.match(acknowledgement, /export type MatchReportAcknowledgementResult/);
+  assert.match(acknowledgement, /collections: string\[\]/);
   assert.match(acknowledgement, /copiesToAcknowledge/);
   assert.match(acknowledgement, /tx\.update\(candidate\.ref, \{\s*seen: true/);
   assert.match(acknowledgement, /persisted: true/);

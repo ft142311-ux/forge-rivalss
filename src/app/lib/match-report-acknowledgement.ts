@@ -32,12 +32,16 @@ type MatchReportCandidate = {
  * logical match. The route ID remains the anchor; matchInstanceId discovers
  * mirrors whose Firestore document IDs differ.
  */
+export type MatchReportAcknowledgementResult =
+  | { success: false; error: string }
+  | { success: true; persisted: true; collections: string[]; updatedCopies: number };
+
 export async function markMatchViewedWithDb(
   db: any,
   uid: string,
   matchId: string,
   requestedCollectionName?: string | null,
-) {
+): Promise<MatchReportAcknowledgementResult> {
   const id = String(matchId || '').trim();
   if (!id) return { success: false, error: 'INVALID_MATCH_ID' };
 
