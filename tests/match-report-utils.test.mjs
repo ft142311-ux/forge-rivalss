@@ -325,7 +325,7 @@ test('all Beta game mutation paths honor either fresh Season 1 reset marker', ()
   const guardedPaths = [
     '../src/app/actions/cup-engine.ts',
     '../src/app/actions/tournament-system.ts',
-    '../src/app/actions/match-report.ts',
+    '../src/app/lib/match-report-acknowledgement.ts',
     '../src/app/actions/season-cycle.ts',
     '../src/app/actions/universal-match-resolver.ts',
     '../src/app/api/registration/initialize/route.ts',
