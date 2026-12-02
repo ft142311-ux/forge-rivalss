@@ -45,9 +45,11 @@ test('Beta diagnostics explicitly identify the Firebase project and remain read-
 });
 
 test('Beta Cup preflight exposes full sequential round and fixture integrity', () => {
+  const integrity = readFileSync(new URL('../src/app/lib/cup-participant-integrity.ts', import.meta.url), 'utf8');
   assert.match(route, /expectedPairings = \[56, 32, 16, 8, 4, 2, 1\]/);
   assert.match(route, /fixtureIntegrity/);
-  assert.match(route, /bestOf/);
+  assert.match(integrity, /Number\(fixture\.bestOf\)/);
+  assert.match(integrity, /inspectCupFixtureIntegrity/);
   assert.match(route, /roundSummary\.every/);
   assert.match(route, /cupMustBeCompleted = activeSeason > 1/);
   assert.match(route, /cupOpeningFieldValid/);

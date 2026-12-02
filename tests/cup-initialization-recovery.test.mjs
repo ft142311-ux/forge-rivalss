@@ -224,6 +224,7 @@ test('Cup generation, prepared-season publication and initial Season 1 activatio
   assert.match(initial, /participantSnapshotById/);
 
   assert.match(integrity, /playerIds\.has\(playerId\)/);
-  assert.match(diagnostics, /isValidCupParticipantMatchSnapshot\(data\.matchSnapshot, id\)/);
-  assert.match(diagnostics, /isCupParticipantMatchSnapshotCompatible\(/);
+  assert.match(diagnostics, /isCupParticipantSnapshotRecordCompatible\(/);
+  assert.match(integrity, /isCupParticipantMatchSnapshotCompatible\(fixture\.homeTeamSnapshot/);
+  assert.match(integrity, /isCupParticipantMatchSnapshotCompatible\(fixture\.awayTeamSnapshot/);
 });

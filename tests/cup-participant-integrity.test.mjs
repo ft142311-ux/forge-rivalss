@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { getCanonicalCupSeed, isCanonicalCupParticipantField, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isValidCupParticipantMatchSnapshot, isCupParticipantMatchSnapshotCompatible, isValidPyramidCupWinner, isCupParticipantSnapshotRecordCompatible, inspectCupFixtureIntegrity, inspectPreparedPyramidCupIntegrity } from '../src/app/lib/cup-participant-integrity.ts';
+import { getCanonicalCupSeed, isCanonicalCupParticipantField, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isValidCupParticipantMatchSnapshot, isCupParticipantMatchSnapshotCompatible, isValidPyramidCupWinner, inspectCupFixtureIntegrity, inspectPreparedPyramidCupIntegrity } from '../src/app/lib/cup-participant-integrity.ts';
 
 function createParticipants() {
   const participants = [];
