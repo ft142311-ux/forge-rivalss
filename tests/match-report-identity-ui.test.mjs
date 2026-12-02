@@ -19,7 +19,8 @@ test('match player carries the authoritative report collection into presentation
 
 test('reports queue annotates collection origins and does not identify Cup teams by rank', () => {
   assert.ok(reportsPage.includes('reportCollection: MATCH_COLLECTIONS.cup'));
-  assert.ok(reportsPage.includes('getMatchReportCopyKey(collectionName, String(m.id), m)'));
+  assert.ok(reportsPage.includes('dedupeMatchReportQueueRecords(queueCandidates)'));
+  assert.ok(reportsPage.includes('const queueCandidates ='));
   assert.ok(reportsPage.includes('&collection=${encodeURIComponent(nextCollection)}'));
   assert.ok(reportsPage.includes('reportCollection: MATCH_COLLECTIONS.league'));
   assert.ok(reportsPage.includes("isMatchSideForManager(report, 'home'"));
