@@ -39,7 +39,23 @@ export function getReportUnreadCutoff(uid: string): number {
 }
 
 export function getReportTimestamp(match: any): number {
-  const value = match?.resolvedAt ?? match?.playedAt ?? match?.finishedAt ?? match?.createdAt ?? match?.startTime;
-  const millis = timestampToMillis(value);
-  return Number.isFinite(millis) ? millis : 0;
+  // A malformed higher-priority timestamp must not hide a valid fallback.
+  // This value drives both queue ordering and the one-time unread cutoff.
+  const candidates = [
+    match?.resolvedAt,
+    match?.playedAt,
+    match?.finishedAt,
+    match?.createdAt,
+    match?.startTime,
+  ];
+  for (const value of candidates) {
+    if (value == null) continue;
+    try {
+      const millis = timestampToMillis(value);
+      if (Number.isFinite(millis) && millis > 0) return millis;
+    } catch {
+      // Continue to the next canonical timestamp when a legacy value is malformed.
+    }
+  }
+  return 0;
 }

@@ -108,3 +108,17 @@ test('Reports page uses the shared canonical deduper for every unread source and
   assert.ok(page.slice(sort, sort + 160).includes('getReportTimestamp(b) - getReportTimestamp(a)'));
   assert.doesNotMatch(aggregation, /new Map/);
 });
+
+test('queue deduplication orders copies by a valid fallback when resolvedAt is malformed', () => {
+  const older = candidate('older-copy', baseMatch('timestamp-fallback', {
+    resolvedAt: new Date('2026-02-01T00:00:00.000Z'),
+    playedAt: new Date('2026-02-01T00:00:00.000Z'),
+  }));
+  const newer = candidate('newer-copy', baseMatch('timestamp-fallback', {
+    resolvedAt: 'not-a-date',
+    playedAt: new Date('2026-02-02T00:00:00.000Z'),
+  }));
+  const queue = dedupeMatchReportQueueRecords([older, newer]);
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, 'newer-copy');
+});

@@ -16,3 +16,20 @@ test('report timestamp uses the first canonical completion timestamp and fails c
   }), Date.parse('2026-02-02T00:00:00.000Z'));
   assert.equal(getReportTimestamp({}), 0);
 });
+
+test('malformed higher-priority report timestamps fall back to the next valid completion timestamp', () => {
+  const playedAt = Date.parse('2026-02-03T00:00:00.000Z');
+  assert.equal(getReportTimestamp({
+    resolvedAt: 'not-a-date',
+    playedAt: new Date(playedAt),
+    finishedAt: new Date(playedAt - 1000),
+  }), playedAt);
+  assert.equal(getReportTimestamp({
+    resolvedAt: { toMillis() { throw new Error('malformed timestamp'); } },
+    playedAt: new Date(playedAt),
+  }), playedAt);
+  assert.equal(getReportTimestamp({
+    resolvedAt: 0,
+    playedAt: new Date(playedAt),
+  }), playedAt);
+});

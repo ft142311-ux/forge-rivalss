@@ -219,3 +219,15 @@ test('unread count excludes unknown, whitespace-shadowed and mismatched explicit
   ];
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
 });
+
+test('unread cutoff falls back to a valid playedAt when resolvedAt is malformed', () => {
+  const cutoff = Date.parse('2026-02-01T00:00:00.000Z');
+  const records = [
+    record(MATCH_COLLECTIONS.cup, 'cup-fallback-time', {
+      awayId: uid,
+      resolvedAt: 'not-a-date',
+      playedAt: new Date(cutoff + 1),
+    }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [], cutoff), 1);
+});
