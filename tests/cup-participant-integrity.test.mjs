@@ -87,7 +87,9 @@ test('season publication and active Cup diagnostics enforce shared validators an
   const calendar = readFileSync(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
   const route = readFileSync(new URL('../src/app/api/admin/staging-cup-diagnostics/route.ts', import.meta.url), 'utf8');
   const integrity = readFileSync(new URL('../src/app/lib/cup-participant-integrity.ts', import.meta.url), 'utf8');
-  assert.match(calendar, /isCanonicalPyramidCupOpeningField\(participants, firstRound, restTeams\)/);
+  assert.match(calendar, /inspectPreparedPyramidCupIntegrity\(/);
+  assert.match(calendar, /INITIAL_CUP_FIXTURE_SCHEDULE_INVALID/);
+  assert.match(calendar, /matches_v2/);
   assert.match(route, /isCanonicalPyramidCupOpeningField\(participants, rounds\.r1, restTeams\)/);
   assert.match(route, /isPyramidCupRoundProgressionValid\(rounds, currentRound, restTeams, participants\)/);
   assert.match(route, /isCupParticipantSnapshotRecordCompatible\(/);
