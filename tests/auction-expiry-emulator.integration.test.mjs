@@ -458,12 +458,14 @@ test('Firestore Emulator aborts a new bid when the previous bidder account is mi
     sellerId: 'seller-1', isPro: true, currency: 'crystals',
     currentBid: 300, startingPrice: 200, highestBidderId: 'deleted-bidder',
     escrowCurrency: 'crystals', escrowedAmount: 300,
+    heroData: { id: 'missing-previous-bidder-player', name: 'Missing Previous Bidder Player' },
     bidders: [], expiresAt: new Date(now + 60 * 60 * 1000).toISOString(),
   });
   await db.collection('market_v7').doc('corrupt-previous-escrow').set({
     sellerId: 'seller-1', isPro: true, currency: 'crystals',
     currentBid: 300, startingPrice: 200, highestBidderId: 'old-bidder',
     escrowCurrency: 'credits', escrowedAmount: 300,
+    heroData: { id: 'corrupt-previous-escrow-player', name: 'Corrupt Previous Escrow Player' },
     bidders: [], expiresAt: new Date(now + 60 * 60 * 1000).toISOString(),
   });
   await db.collection('players_v14').doc('old-bidder').set({ crystals: 1000 });
@@ -2007,7 +2009,7 @@ test('Firestore Emulator refunds a Youth auction when the buyer already owns the
 
 
 
-test('Firestore Emulator refunds a Youth auction when the seller also owns the player in the senior roster', {
+test('Firestore Emulator quarantines a Youth auction when the seller also owns the player in the senior roster', {
   skip: !emulatorHost,
 }, async t => {
   const { db } = await withIsolatedFirestore(t);
@@ -2056,26 +2058,28 @@ test('Firestore Emulator refunds a Youth auction when the seller also owns the p
   }));
 
   const result = await runTransferMarketExpirySweepWithDb(db);
-  assert.equal(result.success, true);
+  assert.equal(result.success, false);
   assert.equal(result.sold, 0);
-  assert.equal(result.expiredWithoutSale, 1);
-  assert.equal((await lotRef.get()).exists, false);
+  assert.equal(result.recoveryRequired, 1);
+  assert.equal(result.expiredWithoutSale, 0);
+  const lot = await lotRef.get();
+  assert.equal(lot.exists, true);
+  assert.equal(lot.get('status'), 'recovery_required');
+  assert.equal(lot.get('recoveryReason'), 'AUCTION_SELLER_CROSS_ROSTER_DUPLICATE');
 
   const [seller, buyer] = await Promise.all([
     db.collection('players_v14').doc(sellerId).get(),
     db.collection('players_v14').doc(buyerId).get(),
   ]);
-  assert.equal(seller.get('credits'), 0, 'a cross-roster duplicate must not pay the seller');
+  assert.equal(seller.get('credits'), 0, 'an ambiguous seller roster must not pay the seller');
   assert.equal(seller.get('youthAcademyPlayers').length, 1);
-  assert.equal(seller.get('youthAcademyPlayers')[0].transferMarketId, null);
-  assert.equal(seller.get('youthAcademyPlayers')[0].onTransferUntil, null);
+  assert.equal(seller.get('youthAcademyPlayers')[0].transferMarketId, lotId);
+  assert.equal(seller.get('youthAcademyPlayers')[0].onTransferUntil, lockUntil);
   assert.deepEqual(seller.get('ownedPlayers').map(player => player.id), [playerId]);
-  assert.equal(buyer.get('credits'), 1000, 'the buyer receives the full recorded escrow refund');
+  assert.equal(buyer.get('credits'), 0, 'quarantined escrow is not credited to the buyer automatically');
   assert.deepEqual(buyer.get('youthAcademyPlayers'), []);
-  const refund = await db.collection('economy_transactions').where('referenceId', '==', lotId).get();
-  assert.equal(refund.size, 1);
-  assert.equal(refund.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
-  assert.equal((await db.collection('transfer_history').where('marketId', '==', lotId).get()).size, 0);
+  assert.equal((await db.collection('economy_transactions').get()).size, 0);
+  assert.equal((await db.collection('transfer_history').get()).size, 0);
 });
 
 test('Firestore Emulator refuses a second standard listing when a market ID reservation has lost its expiry field', {
@@ -3413,6 +3417,10 @@ test('Firestore Emulator quarantines a seller cross-roster duplicate and safely 
     highestBidderId: refundBuyerRef.id,
     highestBidderClubCreatedAtMs: Date.parse(buyerGeneration),
     expiresAt: expiredAt,
+    currentBid: 300,
+    startingPrice: 200,
+    escrowCurrency: 'credits',
+    escrowedAmount: 300,
     heroData: { id: refundPlayer.id, name: refundPlayer.name },
   }));
 
