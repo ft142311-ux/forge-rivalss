@@ -13,7 +13,7 @@ test('player economy mutations are transactionally fenced during fresh Season 1 
     ['../src/app/actions/gameplay.ts', 4],
     ['../src/app/lib/youth-academy.ts', 6],
     ['../src/app/lib/market-listing.ts', 2],
-    ['../src/app/actions/p2-management.ts', 6],
+    ['../src/app/actions/p2-management.ts', 5],
     ['../src/app/lib/player-roster-transitions.ts', 4],
     ['../src/app/lib/player-profile-maintenance.ts', 2],
     ['../src/app/actions/season-rollover.ts', 1],
