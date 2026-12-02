@@ -7,6 +7,7 @@ import { isCanonicalMatchReportCopy, isMatchReportParticipant, isRankBasedLeague
 import { markMatchViewedWithDb, type MatchReportAcknowledgementResult } from '@/app/lib/match-report-acknowledgement';
 import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
+import { dedupeMatchReportQueueRecords } from '@/app/lib/match-report-queue';
 import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
 
 function serializeMatchReport(value: any): any {
@@ -131,7 +132,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
   for (const doc of groupSnapshot.docs || []) candidateDocs.set(doc.id, doc);
   for (const doc of participantSnapshot.docs || []) candidateDocs.set(doc.id, doc);
 
-  const matches = [...candidateDocs.values()].flatMap((doc: any) => {
+  const queueCandidates = [...candidateDocs.values()].flatMap((doc: any) => {
     const raw = doc.data() || {};
     const inGroup = String(raw.leagueId || '') === leagueId &&
       Number(raw.level) === level && String(raw.groupId || '') === groupId;
@@ -146,12 +147,27 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
         !isMatchWithinClubLifetime(raw, profile.createdAt) ||
         !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt) ||
         raw.seen === true || raw.reportStatus === 'viewed') return [];
-    return [serializeMatchReport({ ...raw, id: doc.id, type: 'league' })];
-  }).sort((left: any, right: any) => {
-    const leftTime = new Date(left.playedAt || left.resolvedAt || left.finishedAt || left.startTime || 0).getTime();
-    const rightTime = new Date(right.playedAt || right.resolvedAt || right.finishedAt || right.startTime || 0).getTime();
-    return rightTime - leftTime;
+    return [{
+      id: doc.id,
+      collectionName: MATCH_COLLECTIONS.league,
+      match: raw,
+    }];
   });
+  // The badge counts logical copy keys, not Firestore documents. Keep the
+  // player-facing queue on the same identity boundary so mirrored documents
+  // never create duplicate cards for one official league match.
+  const matches = dedupeMatchReportQueueRecords(queueCandidates)
+    .map(({ id, match }) => serializeMatchReport({
+      ...match,
+      id,
+      type: 'league',
+      reportCollection: MATCH_COLLECTIONS.league,
+    }))
+    .sort((left: any, right: any) => {
+      const leftTime = new Date(left.playedAt || left.resolvedAt || left.finishedAt || left.startTime || 0).getTime();
+      const rightTime = new Date(right.playedAt || right.resolvedAt || right.finishedAt || right.startTime || 0).getTime();
+      return rightTime - leftTime;
+    });
   return { success: true, season, leagueId, level, groupId, rank, count: matches.length, matches };
 }
 

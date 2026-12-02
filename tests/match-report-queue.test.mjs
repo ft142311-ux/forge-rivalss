@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dedupeMatchReportQueueRecords } from '../src/app/lib/match-report-queue.ts';
+import { countUnreadMatchReportRecords } from '../src/app/lib/unread-match-report-count.ts';
+import { MATCH_COLLECTIONS } from '../src/app/lib/match-storage.ts';
+
+const uid = 'queue-manager-1';
+const createdAt = new Date('2026-01-01T00:00:00.000Z');
+const generationMs = createdAt.getTime();
+const league = { leagueId: 'ALPHA', level: 2, groupId: 'G1', rank: 3 };
+const baseMatch = (matchInstanceId, overrides = {}) => ({
+  type: 'league',
+  reportCollection: MATCH_COLLECTIONS.league,
+  matchInstanceId,
+  homeId: uid,
+  awayId: 'opponent-1',
+  participantGenerationVersion: 1,
+  homeClubCreatedAtMs: generationMs,
+  awayClubCreatedAtMs: generationMs - 86_400_000,
+  isFinished: true,
+  status: 'finished',
+  startTime: new Date('2026-02-01T00:00:00.000Z'),
+  seen: false,
+  ...overrides,
+});
+const candidate = (id, match) => ({
+  id,
+  collectionName: MATCH_COLLECTIONS.league,
+  match,
+});
+
+test('league report queue collapses same-instance mirrors and selects the most complete copy', () => {
+  const records = [
+    candidate('mirror-z', baseMatch('logical-league-1')),
+    candidate('canonical-a', baseMatch('logical-league-1', {
+      simulation: { games: [{ homeScore: 2, awayScore: 1 }] },
+      games: [{ homeScore: 2, awayScore: 1 }],
+      seriesScore: '1-0',
+      winner: uid,
+      timeline: [{ minute: 10, text: 'First objective' }],
+    })),
+    candidate('league-2', baseMatch('logical-league-2')),
+    candidate('wrong-mode', baseMatch('logical-league-1', { type: 'cup' })),
+  ];
+
+  const queue = dedupeMatchReportQueueRecords(records);
+  assert.equal(queue.length, 2);
+  assert.equal(queue.find(item => item.match.matchInstanceId === 'logical-league-1')?.id, 'canonical-a');
+  assert.equal(queue.some(item => item.id === 'wrong-mode'), false);
+
+  const unreadCount = countUnreadMatchReportRecords(
+    records,
+    uid,
+    createdAt,
+    league,
+  );
+  assert.equal(queue.length, unreadCount);
+});
+
+test('legacy reports without matchInstanceId remain collection-and-document scoped', () => {
+  const records = [
+    candidate('legacy-a', baseMatch(undefined)),
+    {
+      id: 'legacy-a',
+      collectionName: MATCH_COLLECTIONS.cup,
+      match: {
+        ...baseMatch(undefined),
+        type: 'cup',
+        reportCollection: MATCH_COLLECTIONS.cup,
+      },
+    },
+  ];
+  const queue = dedupeMatchReportQueueRecords(records);
+  assert.equal(queue.length, 2);
+});
+
+test('same logical report mirrored across modes is represented once by the preferred canonical collection', () => {
+  const records = [
+    candidate('league-mirror', baseMatch('cross-mode-match')),
+    {
+      id: 'cup-mirror',
+      collectionName: MATCH_COLLECTIONS.cup,
+      match: {
+        ...baseMatch('cross-mode-match'),
+        type: 'cup',
+        reportCollection: MATCH_COLLECTIONS.cup,
+      },
+    },
+  ];
+  const queue = dedupeMatchReportQueueRecords(records);
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].collectionName, MATCH_COLLECTIONS.league);
+});

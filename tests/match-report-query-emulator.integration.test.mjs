@@ -10,6 +10,7 @@ import {
 import { countUnreadMatchReportRecords } from '../src/app/lib/unread-match-report-count.ts';
 import { MATCH_REPORT_COLLECTIONS } from '../src/app/lib/match-storage.ts';
 import { markMatchViewedWithDb } from '../src/app/lib/match-report-acknowledgement.ts';
+import { dedupeMatchReportQueueRecords } from '../src/app/lib/match-report-queue.ts';
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
@@ -341,6 +342,86 @@ test('Firestore Emulator keeps legacy acknowledgement scoped to the requested do
         await batch.commit();
       }
     }));
+    await deleteApp(app);
+  }
+});
+
+test('Firestore Emulator league queue deduplicates mirrored documents and matches the unread badge count', {
+  skip: !emulatorAvailable,
+}, async () => {
+  const app = initializeApp(
+    { projectId: process.env.GCLOUD_PROJECT || 'demo-forge-rivals' },
+    `match-report-queue-dedupe-${process.pid}-${randomUUID()}`,
+  );
+  const db = getFirestore(app);
+  const uid = `queue-owner-${randomUUID()}`;
+  const generationMs = Date.parse('2026-11-01T10:00:00.000Z');
+  const collection = db.collection(`matchReportQueue_${randomUUID().replaceAll('-', '')}`);
+  const refs = [];
+  const track = ref => (refs.push(ref), ref);
+  const makeReport = (matchInstanceId, overrides = {}) => ({
+    type: 'league',
+    reportCollection: MATCH_REPORT_COLLECTIONS[0],
+    matchInstanceId,
+    homeId: uid,
+    awayId: `opponent-${randomUUID()}`,
+    participantGenerationVersion: 1,
+    homeClubCreatedAtMs: generationMs,
+    awayClubCreatedAtMs: Date.parse('2026-10-01T00:00:00.000Z'),
+    isFinished: true,
+    status: 'finished',
+    startTime: new Date(generationMs + 60_000),
+    seen: false,
+    ...overrides,
+  });
+
+  try {
+    const sparseMirror = track(collection.doc('mirror-sparse'));
+    const completeMirror = track(collection.doc('mirror-complete'));
+    const alreadyViewedMirror = track(collection.doc('mirror-viewed'));
+    const separateMatch = track(collection.doc('separate-match'));
+    await Promise.all([
+      sparseMirror.set(makeReport('logical-match-1')),
+      completeMirror.set(makeReport('logical-match-1', {
+        simulation: { games: [{ homeScore: 2, awayScore: 1 }] },
+        games: [{ homeScore: 2, awayScore: 1 }],
+        seriesScore: '1-0',
+        winner: uid,
+        timeline: [{ minute: 12, text: 'First objective' }],
+      })),
+      alreadyViewedMirror.set(makeReport('logical-match-1', { seen: true })),
+      separateMatch.set(makeReport('logical-match-2')),
+    ]);
+
+    const snapshot = await collection
+      .where(createMatchReportParticipantFilter(uid, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS[0].fields))
+      .get();
+    const records = snapshot.docs.map(doc => ({
+      id: doc.id,
+      collectionName: MATCH_REPORT_COLLECTIONS[0],
+      match: doc.data() || {},
+    }));
+    const unreadCandidates = records.filter(record =>
+      record.match.seen !== true && record.match.reportStatus !== 'viewed',
+    );
+    const queue = dedupeMatchReportQueueRecords(unreadCandidates);
+    const unreadCount = countUnreadMatchReportRecords(
+      records,
+      uid,
+      new Date(generationMs),
+      { leagueId: 'ALPHA', level: 2, groupId: 'G1', rank: 3 },
+    );
+
+    assert.equal(queue.length, 2);
+    assert.equal(unreadCount, 2);
+    assert.equal(queue.length, unreadCount);
+    assert.equal(
+      queue.find(record => record.match.matchInstanceId === 'logical-match-1')?.id,
+      completeMirror.id,
+    );
+    assert.equal(queue.some(record => record.id === alreadyViewedMirror.id), false);
+  } finally {
+    await Promise.all(refs.map(ref => ref.delete()));
     await deleteApp(app);
   }
 });

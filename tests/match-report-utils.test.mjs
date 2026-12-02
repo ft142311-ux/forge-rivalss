@@ -375,6 +375,16 @@ test('home dashboard keeps its live clock and renders the computed season transi
 });
 
 
+test('server league report queue deduplicates logical copies before serializing one card per match', () => {
+  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
+  const start = action.indexOf('export async function getMyLeagueMatchReportsAction');
+  const end = action.indexOf('export async function getMyUnreadMatchReportsCountAction', start);
+  const queue = action.slice(start, end);
+  assert.match(queue, /dedupeMatchReportQueueRecords\(queueCandidates\)/);
+  assert.ok(queue.indexOf('dedupeMatchReportQueueRecords(queueCandidates)') < queue.indexOf('serializeMatchReport'));
+  assert.match(queue, /reportCollection: MATCH_COLLECTIONS\.league/);
+});
+
 test('league report queue and unread badge retain unviewed reports across season boundaries', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
   const queueStart = action.indexOf('export async function getMyLeagueMatchReportsAction');
