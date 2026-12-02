@@ -96,7 +96,7 @@ test('same logical report mirrored across modes is represented once by the prefe
 
 test('Reports page uses the shared canonical deduper for every unread source and stable report timestamps', () => {
   const page = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /import \\{ dedupeMatchReportQueueRecords \\} from '@\\/app\\/lib\\/match-report-queue'/);
+  assert.ok(page.includes("import { dedupeMatchReportQueueRecords } from '@/app/lib/match-report-queue';"));
   const start = page.indexOf('const queueCandidates =');
   const dedupe = page.indexOf('dedupeMatchReportQueueRecords(queueCandidates)', start);
   const sort = page.indexOf('return deduplicated.sort', dedupe);
@@ -105,6 +105,6 @@ test('Reports page uses the shared canonical deduper for every unread source and
   for (const source of ['history', 'league', 'cup', 'friendly', 'association', 'tournament', 'trial', 'training']) {
     assert.ok(aggregation.includes('...'+source), `missing unread source ${source}`);
   }
-  assert.match(page.slice(sort, sort + 160), /getReportTimestamp\\(b\\) - getReportTimestamp\\(a\\)/);
+  assert.ok(page.slice(sort, sort + 160).includes('getReportTimestamp(b) - getReportTimestamp(a)'));
   assert.doesNotMatch(aggregation, /new Map/);
 });
