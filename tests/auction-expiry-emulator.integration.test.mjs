@@ -1162,8 +1162,15 @@ test('Firestore Emulator preserves escrow and lots when seller or buyer rosters 
 
   const result = await runTransferMarketExpirySweepWithDb(db);
   assert.equal(result.success, false);
-  assert.ok(result.errors.some(error => error.id === 'duplicate-roster-lot' && /AUCTION_SELLER_PLAYER_DUPLICATE/.test(error.error)));
-  assert.ok(result.errors.some(error => error.id === 'malformed-roster-lot' && /AUCTION_BUYER_ROSTER_INVALID/.test(error.error)));
+  assert.equal(result.recoveryRequired, 2);
+  assert.equal(
+    (await db.collection('market_v7').doc('duplicate-roster-lot').get()).get('recoveryReason'),
+    'AUCTION_SELLER_PLAYER_DUPLICATE',
+  );
+  assert.equal(
+    (await db.collection('market_v7').doc('malformed-roster-lot').get()).get('recoveryReason'),
+    'AUCTION_BUYER_ROSTER_INVALID',
+  );
 
   for (const lotId of ['duplicate-roster-lot', 'malformed-roster-lot']) {
     assert.equal((await db.collection('market_v7').doc(lotId).get()).exists, true);
@@ -1578,8 +1585,13 @@ test('Firestore Emulator rejects duplicate standard ownership and malformed mark
     ownedPlayers: [
       { id: 'duplicate-player', overallRating: 50, proStats: {} },
       { id: 'duplicate-player', overallRating: 60, proStats: {} },
-      { id: 'malformed-price-player', overallRating: 'corrupt', proStats: {} },
     ],
+    youthAcademyPlayers: [],
+  });
+  await db.collection('players_v14').doc('malformed-price-seller').set({
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ownedPlayers: [{ id: 'malformed-price-player', overallRating: 'corrupt', proStats: {} }],
+    youthAcademyPlayers: [],
   });
 
   await assert.rejects(
@@ -1587,12 +1599,16 @@ test('Firestore Emulator rejects duplicate standard ownership and malformed mark
     /PLAYER_OWNERSHIP_AMBIGUOUS/,
   );
   await assert.rejects(
-    createStandardMarketListingWithDb(db, 'ambiguous-seller', 'malformed-price-player', now),
+    createStandardMarketListingWithDb(db, 'malformed-price-seller', 'malformed-price-player', now),
     /MARKET_PRICE_INVALID/,
   );
   assert.equal((await db.collection('market_v7').get()).size, 0);
-  const seller = await db.collection('players_v14').doc('ambiguous-seller').get();
+  const [seller, malformedPriceSeller] = await Promise.all([
+    db.collection('players_v14').doc('ambiguous-seller').get(),
+    db.collection('players_v14').doc('malformed-price-seller').get(),
+  ]);
   assert.equal(seller.get('ownedPlayers').every(player => !player.transferMarketId), true);
+  assert.equal(malformedPriceSeller.get('ownedPlayers').every(player => !player.transferMarketId), true);
 });
 
 test('Firestore Emulator creates distinct Youth listing IDs for same-millisecond concurrent listings and validates rating before writes', {
@@ -3458,6 +3474,9 @@ test('Firestore Emulator rejects standard and youth listings plus standard bids 
   const bidSeller = db.collection('players_v14').doc('strict-bid-seller');
   const bidder = db.collection('players_v14').doc('strict-bid-buyer');
   const bidLot = db.collection('market_v7').doc('strict-bid-lot');
+  const youthBidSeller = db.collection('players_v14').doc('strict-youth-bid-seller');
+  const youthBidder = db.collection('players_v14').doc('strict-youth-bid-buyer');
+  const youthBidLot = db.collection('market_v7').doc('strict-youth-bid-lot');
 
   await standardListingSeller.set({
     createdAt: generation,
@@ -3493,6 +3512,30 @@ test('Firestore Emulator rejects standard and youth listings plus standard bids 
     isPro: false,
     isYouth: false,
   });
+  await youthBidSeller.set({
+    createdAt: generation,
+    ownedPlayers: [],
+    youthAcademyPlayers: [{
+      id: 'youth-bid-player',
+      isYouth: true,
+      overallRating: 50,
+      transferMarketId: youthBidLot.id,
+      onTransferUntil: expiresAt,
+    }, malformedPlayer],
+  });
+  await youthBidder.set({ createdAt: generation, credits: 1000, ownedPlayers: [], youthAcademyPlayers: [] });
+  await youthBidLot.set({
+    sellerId: youthBidSeller.id,
+    sellerClubCreatedAtMs: generationMs,
+    isYouth: true,
+    currency: 'credits',
+    currentBid: 100,
+    startingPrice: 100,
+    highestBidderId: null,
+    bidders: [],
+    expiresAt,
+    heroData: { id: 'youth-bid-player', name: 'Youth Bid Player' },
+  });
 
   await assert.rejects(
     createStandardMarketListingWithDb(db, standardListingSeller.id, 'standard-listing-player'),
@@ -3506,17 +3549,26 @@ test('Firestore Emulator rejects standard and youth listings plus standard bids 
     placeStandardMarketBidWithDb(db, bidder.id, bidLot.id, 103),
     /MARKET_SELLER_ROSTER_INVALID/,
   );
+  await assert.rejects(
+    placeSpecialMarketBidWithDb(db, youthBidder.id, youthBidLot.id, 103, 'youth'),
+    /MARKET_SELLER_ROSTER_INVALID/,
+  );
 
-  const [market, buyerAfter, lotAfter, ledger] = await Promise.all([
+  const [market, buyerAfter, lotAfter, youthBuyerAfter, youthLotAfter, ledger] = await Promise.all([
     db.collection('market_v7').get(),
     bidder.get(),
     bidLot.get(),
+    youthBidder.get(),
+    youthBidLot.get(),
     db.collection('economy_transactions').get(),
   ]);
-  assert.equal(market.size, 1, 'failed listings must not create additional market lots');
-  assert.equal(buyerAfter.get('credits'), 1000, 'a rejected bid must not charge the buyer');
+  assert.equal(market.size, 2, 'failed listings must not create additional market lots');
+  assert.equal(buyerAfter.get('credits'), 1000, 'a rejected standard bid must not charge the buyer');
   assert.equal(lotAfter.get('highestBidderId'), null);
   assert.equal(lotAfter.get('escrowedAmount'), undefined);
+  assert.equal(youthBuyerAfter.get('credits'), 1000, 'a rejected youth bid must not charge the buyer');
+  assert.equal(youthLotAfter.get('highestBidderId'), null);
+  assert.equal(youthLotAfter.get('escrowedAmount'), undefined);
   assert.equal(ledger.size, 0, 'rejected listing and bid paths must not write financial receipts');
 });
 

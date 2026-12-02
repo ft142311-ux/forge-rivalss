@@ -52,6 +52,11 @@ function readMarketListingRoster(value: unknown, errorCode: string): any[] {
   }
 }
 
+function countPlayerIdMatches(value: unknown, playerId: string): number {
+  if (!Array.isArray(value)) return 0;
+  return value.filter((player: any) => String(player?.id || '') === playerId).length;
+}
+
 function createMarketLotId(db: any, prefix: 'market' | 'youth') {
   // Allocate a random Firestore identity before the transaction callback. A
   // transaction retry therefore keeps its lot ID, and same-ms listings cannot collide.
@@ -81,11 +86,13 @@ export async function createStandardMarketListingWithDb(
     const profile = profileSnap.data() || {};
     const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
     if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
-    const players: any[] = readMarketListingRoster(profile.ownedPlayers, 'PLAYER_ROSTER_INVALID');
-    const youthPlayers: any[] = readMarketListingRoster(profile.youthAcademyPlayers, 'YOUTH_ROSTER_INVALID');
-    if (youthPlayers.some((player: any) => player.id === playerId)) {
+    const rawPlayers = profile.ownedPlayers;
+    const rawYouthPlayers = profile.youthAcademyPlayers;
+    if (countPlayerIdMatches(rawPlayers, playerId) > 1 || countPlayerIdMatches(rawYouthPlayers, playerId) > 0) {
       throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
     }
+    const players: any[] = readMarketListingRoster(rawPlayers, 'PLAYER_ROSTER_INVALID');
+    const youthPlayers: any[] = readMarketListingRoster(rawYouthPlayers, 'YOUTH_ROSTER_INVALID');
     const matches = players.filter((player: any) => String(player?.id || '') === playerId);
     if (matches.length === 0) throw new Error('UNIT_NOT_FOUND');
     if (matches.length !== 1) throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
@@ -145,11 +152,16 @@ export async function createYouthMarketListingWithDb(
     const profile = profileSnap.data() || {};
     const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
     if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
-    const players: any[] = readMarketListingRoster(profile.youthAcademyPlayers, 'YOUTH_ROSTER_INVALID');
-    const ownedPlayers: any[] = readMarketListingRoster(profile.ownedPlayers, 'PLAYER_ROSTER_INVALID');
-    if (ownedPlayers.some((player: any) => String(player?.id || '') === playerId)) {
+    const rawYouthPlayers = profile.youthAcademyPlayers;
+    const rawOwnedPlayers = profile.ownedPlayers;
+    if (countPlayerIdMatches(rawYouthPlayers, playerId) > 1) {
+      throw new Error('YOUTH_PLAYER_DUPLICATE');
+    }
+    if (countPlayerIdMatches(rawOwnedPlayers, playerId) > 0) {
       throw new Error('PLAYER_OWNERSHIP_AMBIGUOUS');
     }
+    const players: any[] = readMarketListingRoster(rawYouthPlayers, 'YOUTH_ROSTER_INVALID');
+    const ownedPlayers: any[] = readMarketListingRoster(rawOwnedPlayers, 'PLAYER_ROSTER_INVALID');
     const matches = players.filter((player: any) => String(player?.id || '') === playerId);
     if (matches.length === 0) throw new Error('YOUTH_PLAYER_NOT_OWNED');
     if (matches.length !== 1) throw new Error('YOUTH_PLAYER_DUPLICATE');
