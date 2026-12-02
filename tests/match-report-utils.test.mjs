@@ -220,7 +220,7 @@ test('server report reads, acknowledgements and unread counts enforce the curren
   assert.match(action, /const rankParticipant = !participant && hasValidClubCreatedAt\(profile\.createdAt\) &&\s*inGroup/);
   assert.match(action, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
   assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
-  assert.match(action, /return \{ success: false, error: 'MATCH_ACCESS_DENIED' \}/);
+  assert.match(acknowledgement, /return \{ success: false, error: 'MATCH_ACCESS_DENIED' \}/);
 });
 
 test('unread report queue and header badge exclude local history from a prior club lifetime', () => {

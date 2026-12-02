@@ -9,16 +9,17 @@ const matchReportAction = readFileSync(new URL('../src/app/actions/match-report.
 const topBar = readFileSync(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
 const reportEvents = readFileSync(new URL('../src/app/lib/match-report-events.ts', import.meta.url), 'utf8');
 
-test('view acknowledgement waits for server acceptance before local unread suppression', () => {
+test('view acknowledgement waits for server acceptance and propagates every acknowledged mirror into local state', () => {
   const start = store.indexOf('const markMatchIdAsSeen = useCallback(async');
   assert.notEqual(start, -1);
-  const end = store.indexOf('const recordMatch = useCallback', start);
+  const end = store.indexOf('const sendGift = useCallback', start);
   const block = store.slice(start, end);
   const serverAcknowledgement = block.indexOf('await markMatchViewedAction(idToken, matchId, reportCollection)');
-  const localAcknowledgement = block.indexOf('for (const collection of acknowledgedCollections)');
+  const localAcknowledgement = block.indexOf('for (const document of acknowledgedDocuments)');
   assert.ok(serverAcknowledgement >= 0 && localAcknowledgement > serverAcknowledgement);
-  assert.ok(block.includes('rememberViewedMatchId(matchId, collection)'));
+  assert.ok(block.includes('rememberViewedMatchId(document.id, document.collectionName)'));
   assert.match(block, /result\.persisted !== true/);
+  assert.match(block, /acknowledgedScopedIds\.has\(scopedId\)/);
   assert.match(block, /return true/);
   assert.match(block, /return false/);
   assert.doesNotMatch(block, /void\s*\(async\s*\(\)/);
@@ -35,14 +36,13 @@ test('scheduled match previews can exit without acknowledging a report', () => {
   assert.match(handler, /Upcoming or scheduled matches may be inspected/);
 });
 
-test('server refuses acknowledgements for missing or unfinished report documents', () => {
-  const start = matchReportAction.indexOf('export async function markMatchViewedAction');
-  const end = matchReportAction.indexOf('/** Authenticated, profile-scoped queue', start);
-  const action = matchReportAction.slice(start, end);
-  assert.match(action, /if \(!found\) return \{ success: false, error: 'MATCH_NOT_FOUND' \}/);
-  assert.match(action, /if \(!isMatchReportFinished\(match\)\)/);
-  assert.match(action, /'MATCH_NOT_FINISHED'/);
-  assert.doesNotMatch(action, /localOnly: true/);
+test('server refuses acknowledgements for missing, unauthorized or unfinished report documents', () => {
+  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
+  assert.match(acknowledgement, /if \(!initialRecords\.length\) return \{ success: false, error: 'MATCH_NOT_FOUND' \}/);
+  assert.match(acknowledgement, /if \(!selectedCandidate\.finished\) return \{ success: false, error: 'MATCH_NOT_FINISHED' \}/);
+  assert.match(acknowledgement, /isMatchReportFinished\(candidate\.match\)/);
+  assert.match(acknowledgement, /MATCH_ACCESS_DENIED/);
+  assert.doesNotMatch(acknowledgement, /localOnly: true/);
 });
 
 test('finishing a report waits for the viewed acknowledgement before leaving', () => {
@@ -59,58 +59,55 @@ test('reports queue excludes locally and server-marked viewed matches', () => {
 
 
 test('report lookup, league queue and acknowledgement share every participant identity field', () => {
-  const participantHelper = matchReportAction.slice(
-    matchReportAction.indexOf('function isMatchReportParticipant'),
-    matchReportAction.indexOf('async function isRankBasedLeagueParticipant'),
-  );
+  const authorization = readFileSync(new URL('../src/app/lib/match-report-authorization.ts', import.meta.url), 'utf8');
+  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
   const getReport = matchReportAction.slice(
     matchReportAction.indexOf('export async function getMatchReportAction'),
     matchReportAction.indexOf('export async function markMatchViewedAction'),
   );
-  const markViewed = matchReportAction.slice(matchReportAction.indexOf('export async function markMatchViewedAction'));
   const leagueReports = matchReportAction.slice(
     matchReportAction.indexOf('export async function getMyLeagueMatchReportsAction'),
     matchReportAction.indexOf('export async function getMyUnreadMatchReportsCountAction'),
   );
   for (const field of ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId']) {
-    assert.match(participantHelper, new RegExp(`match\\?\\.${field}`));
+    assert.match(authorization, new RegExp(`match\\?\\.${field}`));
   }
   assert.match(getReport, /isMatchReportParticipant\(match, uid\)/);
-  assert.match(markViewed, /isMatchReportParticipant\(match, uid\)/);
+  assert.match(acknowledgement, /isMatchReportParticipant\(candidate\.match, uid\)/);
   assert.match(leagueReports, /isMatchReportParticipant\(raw, uid\)/);
   assert.doesNotMatch(leagueReports, /raw\.homeId \|\| raw\.homeUid/);
 });
 
-test('view acknowledgement rechecks the reset marker and only the selected logical report copies in one transaction', () => {
-  const start = matchReportAction.indexOf('export async function markMatchViewedAction');
-  const end = matchReportAction.indexOf('/** Authenticated, profile-scoped queue', start);
-  const action = matchReportAction.slice(start, end);
-  assert.ok(action.includes('db.runTransaction(async (tx: any) =>'));
-  assert.ok(action.includes('tx.get(configRef)'));
-  assert.ok(action.includes('stagingSeasonOneResetInProgress'));
-  assert.match(action, /const candidates = MATCH_REPORT_COLLECTIONS\.map/);
-  assert.match(action, /candidates\.map\(candidate => tx\.get\(candidate\.ref\)\)/);
-  assert.match(action, /requestedCollection/);
-  assert.match(action, /copiesToAcknowledge/);
-  assert.match(action, /matchSnaps\.some\(\(snap: any\) => snap\.exists\)/);
-  assert.match(action, /tx\.update\(candidate\.ref/);
-  assert.match(action, /updatedCopies: copiesToAcknowledge\.length/);
-  assert.ok(action.indexOf('Promise.all') < action.indexOf('tx.update(candidate.ref'));
-  assert.ok(!action.includes('await ref.update('));
+test('view acknowledgement rechecks the reset marker and acknowledges only selected logical mirrors in one transaction', () => {
+  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
+  assert.ok(acknowledgement.includes('db.runTransaction(async (tx: any) =>'));
+  assert.ok(acknowledgement.includes('tx.get(configRef)'));
+  assert.ok(acknowledgement.includes('stagingSeasonOneResetInProgress'));
+  assert.match(acknowledgement, /const candidates = MATCH_REPORT_COLLECTIONS\.map/);
+  assert.match(acknowledgement, /candidates\.map\(candidate => tx\.get\(candidate\.ref\)\)/);
+  assert.match(acknowledgement, /where\('matchInstanceId', '==', selectedInstanceId\)/);
+  assert.match(acknowledgement, /requestedCollection/);
+  assert.match(acknowledgement, /copiesToAcknowledge/);
+  assert.match(acknowledgement, /initialRecords\.length/);
+  assert.match(acknowledgement, /tx\.update\(candidate\.ref/);
+  assert.match(acknowledgement, /updatedCopies: copiesToAcknowledge\.length/);
+  assert.ok(acknowledgement.indexOf('Promise.all') < acknowledgement.indexOf('tx.update(candidate.ref'));
+  assert.ok(!acknowledgement.includes('await ref.update('));
 });
 
 test('legacy rank-based report access requires exact league, group and division coordinates', () => {
-  assert.match(matchReportAction, /async function isRankBasedLeagueParticipant/);
-  assert.match(matchReportAction, /collectionName !== MATCH_COLLECTIONS\.league/);
-  assert.match(matchReportAction, /profile\.selectedLeagueId \|\| ''\) === leagueId/);
-  assert.match(matchReportAction, /profile\.groupId \|\| ''\) === groupId/);
-  assert.match(matchReportAction, /Number\(profile\.leagueLevel\) === level/);
-  assert.match(matchReportAction, /\[homeRank, awayRank\]\.includes\(Number\(profile\.rank\)\)/);
-  assert.match(matchReportAction, /await isRankBasedLeagueParticipant\(db, uid, match, copy\.collectionName, profile\)/);
+  const authorization = readFileSync(new URL('../src/app/lib/match-report-authorization.ts', import.meta.url), 'utf8');
+  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
+  assert.match(authorization, /export async function isRankBasedLeagueParticipant/);
+  assert.match(authorization, /collectionName !== MATCH_COLLECTIONS\.league/);
+  assert.match(authorization, /profile\.selectedLeagueId \|\| ''\) === leagueId/);
+  assert.match(authorization, /profile\.groupId \|\| ''\) === groupId/);
+  assert.match(authorization, /Number\(profile\.leagueLevel\) === level/);
+  assert.match(authorization, /\[homeRank, awayRank\]\.includes\(Number\(profile\.rank\)\)/);
+  assert.match(acknowledgement, /await isRankBasedLeagueParticipant\(db, uid, candidate\.match, candidate\.collectionName, profile\)/);
   assert.match(matchReportAction, /isCanonicalMatchReportCopy/);
   assert.match(matchReportAction, /isMatchReportFinished\(right\.match\)/);
 });
-
 
 test('reports queue aggregates the canonical training collection for trial reports', () => {
   const aggregationStart = reportsPage.indexOf('const personal = [');
@@ -181,15 +178,16 @@ test('legacy league report identities share one finished-match listener', () => 
 });
 
 
-test('local viewed state follows only the collections acknowledged by the server', () => {
+test('local viewed state follows the exact server-acknowledged document identities', () => {
   const start = store.indexOf('const markMatchIdAsSeen = useCallback');
   const end = store.indexOf('const sendGift = useCallback', start);
   const block = store.slice(start, end);
   assert.match(block, /Array\.isArray\(result\.collections\)/);
-  assert.match(block, /acknowledgedCollectionSet\.has\(candidateCollection\)/);
-  assert.match(block, /getMatchReportCopyKey\(candidateCollection, matchId, m\)/);
-  assert.match(block, /rememberViewedMatchId\(matchId, collection\)/);
-  assert.doesNotMatch(block, /rememberViewedMatchId\(matchId, reportCollection\)/);
+  assert.match(block, /Array\.isArray\(result\.documents\)/);
+  assert.match(block, /acknowledgedScopedIds\.has\(scopedId\)/);
+  assert.match(block, /getMatchReportCopyKey\(candidateCollection, candidateId, m\)/);
+  assert.match(block, /rememberViewedMatchId\(document\.id, document\.collectionName\)/);
+  assert.doesNotMatch(block, /rememberViewedMatchId\(matchId, collection\)/);
 });
 
 test('trial match history stores its collection and uses canonical copy identity', () => {
