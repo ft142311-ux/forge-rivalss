@@ -511,6 +511,9 @@ async function commitCupRoundTransition(
     })));
 
     entries.forEach((entry, index) => {
+      if (snapshots[index].dedicated.exists && snapshots[index].legacy.exists) {
+        throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS');
+      }
       const existing = snapshots[index].dedicated.exists
         ? snapshots[index].dedicated.data() || {}
         : snapshots[index].legacy.exists ? snapshots[index].legacy.data() || {} : null;
@@ -1220,6 +1223,9 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
     })));
     let repaired = 0;
     entries.forEach((entry, index) => {
+      if (snapshots[index].dedicated.exists && snapshots[index].legacy.exists) {
+        throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS');
+      }
       const existing = snapshots[index].dedicated.exists
         ? snapshots[index].dedicated.data() || {}
         : snapshots[index].legacy.exists ? snapshots[index].legacy.data() || {} : null;
@@ -1405,10 +1411,12 @@ export async function runPyramidCupCycle() {
       throw new Error('CUP_PAIRING_STATUS_INVALID');
     }
     const dedicatedRef = db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId));
-    const dedicatedSnap = await dedicatedRef.get();
-    const legacyRef = dedicatedSnap.exists ? null : db.collection('matches_v2').doc(String(pairing.matchId));
-    const legacySnap = legacyRef ? await legacyRef.get() : null;
-    const matchRef = dedicatedSnap.exists ? dedicatedRef : legacyRef;
+    const legacyRef = db.collection('matches_v2').doc(String(pairing.matchId));
+    const [dedicatedSnap, legacySnap] = await Promise.all([dedicatedRef.get(), legacyRef.get()]);
+    if (dedicatedSnap.exists && legacySnap.exists) {
+      throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS');
+    }
+    const matchRef = dedicatedSnap.exists ? dedicatedRef : legacySnap.exists ? legacyRef : null;
     const matchSnap = dedicatedSnap.exists ? dedicatedSnap : legacySnap;
     if (!matchRef || !matchSnap?.exists) {
       if (pairing.status === 'finished') throw new Error('CUP_MATCH_DOCUMENT_MISSING');

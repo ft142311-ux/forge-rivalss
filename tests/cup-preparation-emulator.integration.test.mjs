@@ -440,6 +440,22 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     assert.equal(currentCup.currentRound, round);
     const pairings = currentCup.rounds[`r${round}`];
     const activePairings = pairings.filter(value => value.home && value.away);
+    if (round === 1) {
+      // A stale legacy mirror must stop the worker before any fixture in the
+      // active round is resolved or the bracket is advanced.
+      const duplicatePairing = activePairings[0];
+      const duplicateLegacyRef = db.collection('matches_v2').doc(duplicatePairing.matchId);
+      const canonicalFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(duplicatePairing.matchId).get()).data();
+      await duplicateLegacyRef.set(canonicalFixture);
+      await assert.rejects(
+        () => runPyramidCupCycle(),
+        /CUP_FIXTURE_COLLECTION_AMBIGUOUS/,
+      );
+      assert.equal((await cupRef.get()).data().currentRound, round);
+      const untouchedFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(activePairings[1].matchId).get()).data();
+      assert.equal(untouchedFixture.isFinished, false, 'ambiguous mirrors must block the whole round before resolving other fixtures');
+      await duplicateLegacyRef.delete();
+    }
     for (const pairing of activePairings) {
       const fixtureRef = db.collection(MATCH_COLLECTIONS.cup).doc(pairing.matchId);
       const fixtureSnap = await fixtureRef.get();

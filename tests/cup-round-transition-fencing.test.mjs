@@ -25,6 +25,19 @@ test('cup fixture creation and round advancement share one fenced transaction', 
   assert.doesNotMatch(transition, /batch\.set\(/);
 });
 
+test('next-round creation rejects a duplicate dedicated and legacy fixture before reusing either copy', () => {
+  const start = source.indexOf('async function commitCupRoundTransition');
+  const end = source.indexOf('async function commitCupRoundState', start);
+  assert.ok(start >= 0 && end > start);
+  const transition = source.slice(start, end);
+  const duplicateGuard = transition.indexOf(
+    'if (snapshots[index].dedicated.exists && snapshots[index].legacy.exists)'
+  );
+  const fixtureSelection = transition.indexOf('const existing = snapshots[index].dedicated.exists');
+  assert.ok(duplicateGuard >= 0 && fixtureSelection > duplicateGuard);
+  assert.match(transition, /CUP_FIXTURE_COLLECTION_AMBIGUOUS/);
+});
+
 test('Cup publication revalidates every participant profile and frozen club generation in its transaction', () => {
   const start = source.indexOf('export async function commitPyramidCupCreation');
   const end = source.indexOf('export async function generatePyramidCup', start);
