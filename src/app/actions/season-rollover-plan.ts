@@ -30,7 +30,7 @@ export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeas
     for (const row of rows) {
       const id = typeof row?.id === 'string' ? row.id.trim() : '';
       const rank = row?.rank;
-      if (!id || row.id !== id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
+      if (!id || row.id !== id || !Number.isSafeInteger(rank) || rank !== rows.indexOf(row) + 1 || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
         return { valid: false, reason: 'ROLLOVER_PLAN_SLOT_CONFLICT', group: key, id, rank };
       }
       ranks.add(rank);
