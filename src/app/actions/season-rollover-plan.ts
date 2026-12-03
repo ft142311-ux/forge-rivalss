@@ -75,7 +75,32 @@ export function buildPromotionRelegationGroups(
   groups: Record<string, any[]>;
 } {
   const placements: Record<string, any[]> = {};
-  const get = (level: number, group: number) => standings[`D${level}-G${group}`] || [];
+  const expected = expectedRolloverGroups();
+  const expectedSet = new Set(expected);
+  const seenIds = new Set<string>();
+
+  // Validate the complete source snapshot before calculating any movements.
+  // Never coerce malformed IDs into apparently valid identities.
+  if (!standings || typeof standings !== 'object' ||
+      Object.keys(standings).length !== TOTAL_GROUPS ||
+      Object.keys(standings).some(key => !expectedSet.has(key))) {
+    return { ready: false, reason: 'ROLLOVER_STANDINGS_GROUPS_INVALID', group: '', count: 0, groups: placements };
+  }
+  for (const key of expected) {
+    const rows = standings[key];
+    if (!Array.isArray(rows) || rows.length !== TEAMS_PER_GROUP) {
+      return { ready: false, reason: 'ROLLOVER_STANDINGS_GROUP_SIZE_INVALID', group: key, count: Array.isArray(rows) ? rows.length : 0, groups: placements };
+    }
+    for (const team of rows) {
+      const id = typeof team?.id === 'string' ? team.id.trim() : '';
+      if (!id || team.id !== id || seenIds.has(id)) {
+        return { ready: false, reason: 'ROLLOVER_STANDINGS_TEAM_ID_INVALID', group: key, count: rows.length, groups: placements };
+      }
+      seenIds.add(id);
+    }
+  }
+
+  const get = (level: number, group: number) => standings[`D${level}-G${group}`];
 
   for (let level = 1; level <= MAX_LEVELS; level++) {
     for (let group = 1; group <= Math.pow(2, level - 1); group++) {
@@ -97,11 +122,11 @@ export function buildPromotionRelegationGroups(
 
       const unique = new Map<string, any>();
       for (const team of [...retained, ...incoming]) {
-        if (team?.id) unique.set(String(team.id), team);
+        if (team) unique.set(team.id, team);
       }
       const normalized = [...unique.values()].slice(0, TEAMS_PER_GROUP).map((team, index) => ({
         ...team,
-        id: String(team.id),
+        id: team.id,
         rank: index + 1,
         matchesPlayed: 0,
         wins: 0,
