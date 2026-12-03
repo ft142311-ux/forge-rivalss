@@ -165,7 +165,16 @@ export function buildCarryForwardGroups(
 } {
   const groups: Record<string, any[]> = {};
   const expected = expectedRolloverGroups();
+  const expectedSet = new Set(expected);
   const seen = new Set<string>();
+
+  // Reject the entire source shape before building any partial carry-forward
+  // result. Recovery must operate on exactly the canonical 15-group pyramid.
+  const sourceKeys = Object.keys(sourceGroups || {});
+  const unexpectedGroup = sourceKeys.find(key => !expectedSet.has(key));
+  if (sourceKeys.length !== TOTAL_GROUPS || unexpectedGroup) {
+    return { ready: false, reason: 'CARRY_FORWARD_UNEXPECTED_GROUP', group: unexpectedGroup || '' };
+  }
 
   for (const key of expected) {
     const rows = sourceGroups?.[key];
@@ -201,10 +210,7 @@ export function buildCarryForwardGroups(
       };
     });
   }
-
-  if (Object.keys(sourceGroups || {}).some(key => !expected.includes(key))) {
-    return { ready: false, reason: 'CARRY_FORWARD_UNEXPECTED_GROUP' };
-  }
+ 
   return { ready: true, groups };
 }
 
