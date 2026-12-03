@@ -41,8 +41,8 @@ test('rollover plan rejects string-coercible team ranks', () => {
   assert.equal(validateRolloverPlan(plan({ groups: snapshot }), 1, 2).valid, false);
 });
 
-test('rollover plan rejects non-string and blank team identifiers', () => {
-  for (const id of [1, '', '   ', null]) {
+test('rollover plan rejects non-string, blank, and padded team identifiers', () => {
+  for (const id of [1, '', '   ', null, ' club-1 ']) {
     const snapshot = groups();
     snapshot['D1-G1'][0].id = id;
     assert.equal(validateRolloverPlan(plan({ groups: snapshot }), 1, 2).valid, false);
@@ -57,6 +57,10 @@ test('carry-forward groups reject coercible ranks and identifiers', () => {
   const numericId = groups();
   numericId['D1-G1'][0].id = 1;
   assert.equal(buildCarryForwardGroups(numericId).ready, false);
+
+  const paddedId = groups();
+  paddedId['D1-G1'][0].id = ' club-1 ';
+  assert.equal(buildCarryForwardGroups(paddedId).ready, false);
 });
 
 test('carry-forward groups preserve a complete canonical 120-team pyramid', () => {
