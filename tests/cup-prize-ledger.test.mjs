@@ -52,6 +52,10 @@ test('Cup reward receipt replay rejects mismatched identity, amount, currency, t
   }
   assert.equal(resolveCupPrizeReplayAmount(null, expected), null);
   assert.equal(resolveCupPrizeReplayAmount(receipt, { ...expected, amount: 0 }), null);
+  assert.equal(resolveCupPrizeReplayAmount({ ...receipt, division: '1' }, expected), null,
+    'persisted division must be a canonical number, not a coercible string');
+  assert.equal(resolveCupPrizeReplayAmount(receipt, { ...expected, division: '1' }), null,
+    'expected division must already be a canonical number');
 });
 
 test('Cup prize settlement uses the replay amount instead of recording a false zero on retry', () => {
