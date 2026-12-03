@@ -30,7 +30,7 @@ export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeas
     for (const row of rows) {
       const id = typeof row?.id === 'string' ? row.id.trim() : '';
       const rank = row?.rank;
-      if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
+      if (!id || row.id !== id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
         return { valid: false, reason: 'ROLLOVER_PLAN_SLOT_CONFLICT', group: key, id, rank };
       }
       ranks.add(rank);
@@ -148,7 +148,7 @@ export function buildCarryForwardGroups(
     for (const row of rows) {
       const id = typeof row?.id === 'string' ? row.id.trim() : '';
       const rank = row?.rank;
-      if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
+      if (!id || row.id !== id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
           byRank.has(rank) || seen.has(id)) {
         return { ready: false, reason: 'CARRY_FORWARD_TEAM_OR_RANK_CONFLICT', group: key, id };
       }
