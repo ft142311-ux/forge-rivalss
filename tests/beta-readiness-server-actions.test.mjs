@@ -64,7 +64,8 @@ test('auction settlement supports system PRO lots and youth player arrays', () =
   assert.ok(settlement.includes('resolveAuctionCurrency(lot.currency)'));
   assert.ok(settlement.includes("lot.isYouth === true ? 'youthAcademyPlayers' : 'ownedPlayers'"));
   assert.ok(settlement.includes('hasValidEscrow'));
-  assert.ok(settlement.includes('SPECIAL_AUCTION_SETTLEMENT_REFUND'));
+  assert.ok(settlement.includes('settlementEventPrefix}_SETTLEMENT_REFUND'));
+  assert.match(settlement, /const settlementEventPrefix = lot\.isPro === true \|\| lot\.isYouth === true\s*\? 'SPECIAL_AUCTION'\s*: 'STANDARD_AUCTION'/);
 });
 
 test('legacy tournament routes redirect to the canonical daily tournament catalog', () => {
