@@ -639,7 +639,7 @@ test('Firestore Emulator settles a lot only once under concurrent expiry sweeps'
   assert.equal((await db.collection('market_v7').doc('lot-1').get()).exists, false);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', 'lot-1').get();
   assert.equal(ledger.size, 1);
-  assert.equal(ledger.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_CREDIT');
+  assert.equal(ledger.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_CREDIT');
   const transfers = await db.collection('transfer_history').get();
   assert.equal(transfers.size, 1);
 });
@@ -665,7 +665,7 @@ test('Firestore Emulator refunds recorded escrow when the seller no longer owns 
   assert.equal((await db.collection('market_v7').doc('lot-refund').get()).exists, false);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', 'lot-refund').get();
   assert.equal(ledger.size, 1);
-  assert.equal(ledger.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
+  assert.equal(ledger.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_REFUND');
   assert.equal(ledger.docs[0].get('balanceAfter'), 1000);
 });
 
@@ -847,7 +847,7 @@ test('Firestore Emulator standard transfer-market concurrent bids serialize with
   assert.equal(lot.get('escrowedAmount'), 400);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', 'standard-race').get();
   const rows = ledger.docs.map(doc => doc.data());
-  assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 400);
+  assert.equal(rows.filter(row => row.type === 'STANDARD_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 400);
   assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND').length, 0);
 });
 
@@ -926,8 +926,8 @@ test('Firestore Emulator settles legacy listings without escrow by charging the 
     ['legacy-player'],
   );
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', 'legacy-no-escrow').get();
-  assert.equal(ledger.docs.filter(doc => doc.get('type') === 'SPECIAL_AUCTION_SETTLEMENT_DEBIT').length, 1);
-  assert.equal(ledger.docs.filter(doc => doc.get('type') === 'SPECIAL_AUCTION_SETTLEMENT_CREDIT').length, 1);
+  assert.equal(ledger.docs.filter(doc => doc.get('type') === 'STANDARD_AUCTION_SETTLEMENT_DEBIT').length, 1);
+  assert.equal(ledger.docs.filter(doc => doc.get('type') === 'STANDARD_AUCTION_SETTLEMENT_CREDIT').length, 1);
   assert.equal((await db.collection('transfer_history').get()).size, 1);
 });
 
@@ -953,7 +953,7 @@ test('Firestore Emulator refunds escrow when the seller account has disappeared'
   assert.equal((await lotRef.get()).exists, false);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', 'missing-seller').get();
   assert.equal(ledger.size, 1);
-  assert.equal(ledger.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
+  assert.equal(ledger.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_REFUND');
   assert.equal((await db.collection('transfer_history').get()).size, 0);
 });
 
@@ -1024,7 +1024,7 @@ test('Firestore Emulator refunds a valid escrow when the buyer already owns the 
   assert.equal((await lotRef.get()).exists, false);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', 'duplicate-owner-lot').get();
   assert.equal(ledger.size, 1);
-  assert.equal(ledger.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
+  assert.equal(ledger.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_REFUND');
   assert.equal((await db.collection('transfer_history').get()).size, 0);
 });
 
@@ -1337,7 +1337,7 @@ test('Firestore Emulator keeps a player reserved by a newer listing when an olde
   assert.equal((await db.collection('transfer_history').get()).size, 0);
   const refunds = await db.collection('economy_transactions').where('referenceId', '==', 'older-expired-lot').get();
   assert.equal(refunds.size, 1);
-  assert.equal(refunds.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
+  assert.equal(refunds.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_REFUND');
 });
 
 
@@ -1857,7 +1857,7 @@ test('Firestore Emulator settles a legacy lot through highestBidderUid when high
   assert.deepEqual(buyer.get('ownedPlayers').map(player => player.id), [playerId]);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', lotId).get();
   assert.equal(ledger.size, 1);
-  assert.equal(ledger.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_CREDIT');
+  assert.equal(ledger.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_CREDIT');
   assert.equal((await db.collection('transfer_history').get()).size, 1);
 });
 
@@ -2266,7 +2266,7 @@ test('Firestore Emulator refunds an expired standard lot whose seller no longer 
   assert.equal((await db.collection('transfer_history').get()).size, 0);
   const refunds = await db.collection('economy_transactions').where('referenceId', '==', 'unreserved-expiry-lot').get();
   assert.equal(refunds.size, 1);
-  assert.equal(refunds.docs[0].get('type'), 'SPECIAL_AUCTION_SETTLEMENT_REFUND');
+  assert.equal(refunds.docs[0].get('type'), 'STANDARD_AUCTION_SETTLEMENT_REFUND');
 });
 
 test('Firestore Emulator preserves exact-expiry lockless legacy standard listings through bid and settlement', {
