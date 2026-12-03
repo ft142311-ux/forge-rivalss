@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCarryForwardGroups,
   buildPromotionRelegationGroups,
+  compareRecoveryRolloverPlans,
   expectedRolloverGroups,
   validateRolloverPlan,
 } from '../src/app/actions/season-rollover-plan.ts';
@@ -124,4 +125,43 @@ test('promotion and relegation preserves a complete 120-team pyramid with canoni
     assert.equal(new Set(teams.map(team => team.id)).size, 120);
     assert.ok(teams.every(team => typeof team.id === 'string' && team.id.trim() === team.id));
   }
+});
+
+
+function recoveryPlan(overrides = {}) {
+  return plan({
+    mode: 'recovery_carry_forward',
+    leagueId: 'ALPHA',
+    skippedSeasons: [1],
+    lastTrustedSeason: 1,
+    placementSource: 'recovered_participants',
+    retainedArchiveSeason: 1,
+    promotionRule: 'none',
+    ...overrides,
+  });
+}
+
+test('recovery rollover comparison is idempotent for the same canonical decision', () => {
+  const snapshot = recoveryPlan();
+  assert.deepEqual(compareRecoveryRolloverPlans(snapshot, snapshot), { same: true, reason: null });
+});
+
+test('recovery rollover comparison rejects coercible season metadata', () => {
+  const existing = recoveryPlan();
+  const candidate = recoveryPlan({ sourceSeason: '1' });
+  assert.deepEqual(compareRecoveryRolloverPlans(existing, candidate), {
+    same: false,
+    reason: 'RECOVERY_ROLLOVER_PLAN_METADATA_CONFLICT',
+  });
+});
+
+test('recovery rollover comparison rejects changed persisted placements', () => {
+  const existing = recoveryPlan();
+  const changedGroups = groups();
+  changedGroups['D1-G1'][0].id = 'replacement-club';
+  const candidate = recoveryPlan({ groups: changedGroups });
+  const result = compareRecoveryRolloverPlans(existing, candidate);
+  assert.equal(result.same, false);
+  assert.equal(result.reason, 'RECOVERY_ROLLOVER_PLAN_CONTENT_CONFLICT');
+  assert.equal(result.field, 'groups');
 });
