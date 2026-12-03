@@ -81,6 +81,9 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
         }
         if (!lotSnap.exists) return 'SKIPPED';
         const lot: any = lotSnap.data() || {};
+        const settlementEventPrefix = lot.isPro === true || lot.isYouth === true
+          ? 'SPECIAL_AUCTION'
+          : 'STANDARD_AUCTION';
         if (lot.status === 'settled' || lot.status === 'expired' || isAuctionLotRecoveryLocked(lot)) return 'SKIPPED';
         const expiryMs = resolveMarketBidExpiryMs(lot.expiresAt);
         if (expiryMs !== null && expiryMs > nowMs) return 'SKIPPED';
@@ -382,7 +385,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
               clubCreatedAtMs: buyerClubCreatedAtMs,
               amount: -price,
               currency,
-              type: 'SPECIAL_AUCTION_SETTLEMENT_DEBIT',
+              type: `${settlementEventPrefix}_SETTLEMENT_DEBIT`,
               referenceId: candidate.id,
               description: 'Auction settlement debit (legacy listing without valid escrow)',
               balanceBefore: buyerBalance,
@@ -404,7 +407,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
               clubCreatedAtMs: sellerClubCreatedAtMs,
               amount: sellerIncome,
               currency,
-              type: 'SPECIAL_AUCTION_SETTLEMENT_CREDIT',
+              type: `${settlementEventPrefix}_SETTLEMENT_CREDIT`,
               referenceId: candidate.id,
               description: 'Auction sale proceeds after commission',
               balanceBefore: sellerBefore,
@@ -450,7 +453,7 @@ async function settleCandidate(candidate: any, db: any, nowMs = Date.now()) {
             clubCreatedAtMs: buyerClubCreatedAtMs,
             amount: escrowedAmount,
             currency,
-            type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND',
+            type: `${settlementEventPrefix}_SETTLEMENT_REFUND`,
             referenceId: candidate.id,
             description: 'Refund for an auction that could not be settled',
             balanceBefore: buyerBalance,
