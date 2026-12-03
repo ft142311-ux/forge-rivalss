@@ -73,6 +73,17 @@ test('carry-forward groups reject coercible ranks and identifiers', () => {
   assert.equal(buildCarryForwardGroups(paddedId).ready, false);
 });
 
+test('carry-forward groups reject extra source groups before accepting the canonical pyramid', () => {
+  const snapshot = groups();
+  snapshot['D5-G1'] = [{ id: 'outsider', rank: 1 }];
+  const result = buildCarryForwardGroups(snapshot);
+  assert.equal(result.ready, false);
+  if (!result.ready) {
+    assert.equal(result.reason, 'CARRY_FORWARD_UNEXPECTED_GROUP');
+    assert.equal(result.group, 'D5-G1');
+  }
+});
+
 test('carry-forward groups preserve a complete canonical 120-team pyramid', () => {
   const result = buildCarryForwardGroups(groups());
   assert.equal(result.ready, true);
