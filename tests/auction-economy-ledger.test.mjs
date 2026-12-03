@@ -110,3 +110,15 @@ test('auction bid, refund and settlement receipts retain the exact club generati
   assert.match(buyerRefund, /clubCreatedAtMs: buyerClubCreatedAtMs/);
   assert.match(buyerRefund, /type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND'/);
 });
+
+test('standard transfer-market bids use distinct ledger event types from PRO and Youth auctions', () => {
+  const standardStart = bidCore.indexOf('export async function placeStandardMarketBidWithDb');
+  assert.ok(standardStart >= 0);
+  const standard = bidCore.slice(standardStart);
+  assert.match(standard, /type: 'STANDARD_AUCTION_BID_ESCROW'/);
+  assert.match(standard, /type: 'STANDARD_AUCTION_OUTBID_REFUND'/);
+  assert.doesNotMatch(standard, /type: 'SPECIAL_AUCTION_(?:BID_ESCROW|OUTBID_REFUND)'/);
+  const special = bidCore.slice(0, standardStart);
+  assert.match(special, /type: 'SPECIAL_AUCTION_BID_ESCROW'/);
+  assert.match(special, /type: 'SPECIAL_AUCTION_OUTBID_REFUND'/);
+});
