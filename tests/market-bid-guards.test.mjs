@@ -110,8 +110,10 @@ test('standard market bid action fails closed before writing when expiry or pric
   assert.ok(action.includes("if (amount > maxBid) throw new Error('BID_TOO_HIGH')"));
   assert.ok(action.includes("escrowedAmount: amount"));
   assert.ok(action.includes("escrowCurrency: currency"));
-  assert.ok(action.includes("SPECIAL_AUCTION_BID_ESCROW"));
-  assert.ok(action.includes("SPECIAL_AUCTION_OUTBID_REFUND"));
+  assert.ok(action.includes("STANDARD_AUCTION_BID_ESCROW"));
+  assert.ok(action.includes("STANDARD_AUCTION_OUTBID_REFUND"));
+  assert.ok(!action.includes("SPECIAL_AUCTION_BID_ESCROW"));
+  assert.ok(!action.includes("SPECIAL_AUCTION_OUTBID_REFUND"));
   assert.ok(action.includes("const nextExpiry = expiresAt - now < 10 * 60 * 1000"));
 });
 
