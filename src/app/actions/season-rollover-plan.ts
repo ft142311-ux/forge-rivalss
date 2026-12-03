@@ -91,10 +91,13 @@ export function buildPromotionRelegationGroups(
     if (!Array.isArray(rows) || rows.length !== TEAMS_PER_GROUP) {
       return { ready: false, reason: 'ROLLOVER_STANDINGS_GROUP_SIZE_INVALID', group: key, count: Array.isArray(rows) ? rows.length : 0, groups: placements };
     }
-    for (const team of rows) {
+    for (const [index, team] of rows.entries()) {
       const id = typeof team?.id === 'string' ? team.id.trim() : '';
       if (!id || team.id !== id || seenIds.has(id)) {
         return { ready: false, reason: 'ROLLOVER_STANDINGS_TEAM_ID_INVALID', group: key, count: rows.length, groups: placements };
+      }
+      if (!Number.isSafeInteger(team.rank) || team.rank !== index + 1) {
+        return { ready: false, reason: 'ROLLOVER_STANDINGS_RANK_INVALID', group: key, count: rows.length, groups: placements };
       }
       seenIds.add(id);
     }
