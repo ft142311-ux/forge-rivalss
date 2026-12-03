@@ -204,8 +204,18 @@ test('promotion/relegation mapping blocks a missing parent or child champion', (
   standings['D2-G1'] = standings['D2-G1'].slice(0, 7);
   const result = buildPromotionRelegationGroups(standings);
   assert.equal(result.ready, false);
-  assert.equal(result.reason, 'ROLLOVER_GROUP_SIZE_INVALID');
-  assert.equal(result.group, 'D3-G2');
+  assert.equal(result.reason, 'ROLLOVER_STANDINGS_GROUP_SIZE_INVALID');
+  assert.equal(result.group, 'D2-G1');
+
+  const malformedIdentity = Object.fromEntries(expectedRolloverGroups().map(group => [
+    group,
+    Array.from({ length: 8 }, (_, index) => ({ id: `${group}-R${index + 1}`, rank: index + 1 })),
+  ]));
+  malformedIdentity['D1-G1'][0].id = 123;
+  const rejectedIdentity = buildPromotionRelegationGroups(malformedIdentity);
+  assert.equal(rejectedIdentity.ready, false);
+  assert.equal(rejectedIdentity.reason, 'ROLLOVER_STANDINGS_TEAM_ID_INVALID');
+  assert.equal(rejectedIdentity.group, 'D1-G1');
 });
 
 test('cron controlled failures use a non-success HTTP status', () => {
