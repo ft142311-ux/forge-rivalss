@@ -34,9 +34,10 @@ test('special auction bid and outbid refund ledger entries include exact before 
 
 test('auction settlement records fallback debit, seller proceeds and escrow refund with balances', () => {
   const block = expirySweep;
-  assert.match(block, /SPECIAL_AUCTION_SETTLEMENT_DEBIT[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: buyerBalance - price/);
-  assert.match(block, /SPECIAL_AUCTION_SETTLEMENT_CREDIT[\s\S]*balanceBefore: sellerBefore,[\s\S]*balanceAfter: sellerAfter/);
-  assert.match(block, /SPECIAL_AUCTION_SETTLEMENT_REFUND[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: refundedBalance/);
+  assert.match(block, /const settlementEventPrefix = lot\.isPro === true \|\| lot\.isYouth === true\s*\? 'SPECIAL_AUCTION'\s*: 'STANDARD_AUCTION'/);
+  assert.match(block, /\$\{settlementEventPrefix\}_SETTLEMENT_DEBIT[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: buyerBalance - price/);
+  assert.match(block, /\$\{settlementEventPrefix\}_SETTLEMENT_CREDIT[\s\S]*balanceBefore: sellerBefore,[\s\S]*balanceAfter: sellerAfter/);
+  assert.match(block, /\$\{settlementEventPrefix\}_SETTLEMENT_REFUND[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: refundedBalance/);
   assert.match(block, /auction_settlement_\$\{candidate\.id\}_seller/);
   assert.match(block, /auction_settlement_\$\{candidate\.id\}_refund/);
 });
