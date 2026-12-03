@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCarryForwardGroups,
+  buildPromotionRelegationGroups,
   expectedRolloverGroups,
   validateRolloverPlan,
 } from '../src/app/actions/season-rollover-plan.ts';
@@ -69,5 +70,38 @@ test('carry-forward groups preserve a complete canonical 120-team pyramid', () =
   if (result.ready) {
     assert.equal(Object.keys(result.groups).length, 15);
     assert.equal(Object.values(result.groups).reduce((sum, rows) => sum + rows.length, 0), 120);
+  }
+});
+
+function standings() {
+  return Object.fromEntries(expectedRolloverGroups().map((key, groupIndex) => [
+    key,
+    Array.from({ length: 8 }, (_, index) => ({
+      id: `club-${groupIndex * 8 + index + 1}`,
+      rank: index + 1,
+      points: 24 - index,
+    })),
+  ]));
+}
+
+test('promotion and relegation rejects malformed or duplicate source team identifiers', () => {
+  const numericId = standings();
+  numericId['D1-G1'][0].id = 1;
+  assert.equal(buildPromotionRelegationGroups(numericId).ready, false);
+
+  const duplicateId = standings();
+  duplicateId['D4-G8'][7].id = duplicateId['D1-G1'][0].id;
+  assert.equal(buildPromotionRelegationGroups(duplicateId).ready, false);
+});
+
+test('promotion and relegation preserves a complete 120-team pyramid with canonical IDs', () => {
+  const result = buildPromotionRelegationGroups(standings());
+  assert.equal(result.ready, true);
+  if (result.ready) {
+    assert.equal(Object.keys(result.groups).length, 15);
+    const teams = Object.values(result.groups).flat();
+    assert.equal(teams.length, 120);
+    assert.equal(new Set(teams.map(team => team.id)).size, 120);
+    assert.ok(teams.every(team => typeof team.id === 'string' && team.id.trim() === team.id));
   }
 });
