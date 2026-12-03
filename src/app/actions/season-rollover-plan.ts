@@ -12,7 +12,9 @@ export function expectedRolloverGroups() {
 }
 
 export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeason: number) {
-  if (!plan || plan.ready !== true || Number(plan.sourceSeason) !== sourceSeason || Number(plan.targetSeason) !== targetSeason) {
+  if (!plan || plan.ready !== true || !Number.isSafeInteger(sourceSeason) || !Number.isSafeInteger(targetSeason) ||
+      typeof plan.sourceSeason !== 'number' || !Number.isSafeInteger(plan.sourceSeason) || plan.sourceSeason !== sourceSeason ||
+      typeof plan.targetSeason !== 'number' || !Number.isSafeInteger(plan.targetSeason) || plan.targetSeason !== targetSeason) {
     return { valid: false, reason: 'ROLLOVER_PLAN_METADATA_INVALID' };
   }
   const groups = plan.groups && typeof plan.groups === 'object' ? plan.groups : null;
@@ -26,8 +28,8 @@ export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeas
     if (rows.length !== TEAMS_PER_GROUP) return { valid: false, reason: 'ROLLOVER_PLAN_GROUP_SIZE_INVALID', group: key };
     const ranks = new Set<number>();
     for (const row of rows) {
-      const id = String(row?.id || '');
-      const rank = Number(row?.rank);
+      const id = typeof row?.id === 'string' ? row.id.trim() : '';
+      const rank = row?.rank;
       if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
         return { valid: false, reason: 'ROLLOVER_PLAN_SLOT_CONFLICT', group: key, id, rank };
       }
