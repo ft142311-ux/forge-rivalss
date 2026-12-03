@@ -20,7 +20,7 @@ export function resolveCupPrizeReplayAmount(
   if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return null;
 
   const amount = Number(expected.amount);
-  const division = Number(expected.division);
+  const division = expected.division;
   const clubCreatedAtMs = Number(expected.clubCreatedAtMs);
   if (!String(expected.userId || '').trim() ||
       !Number.isSafeInteger(amount) || amount <= 0 ||
@@ -38,7 +38,7 @@ export function resolveCupPrizeReplayAmount(
       value.currency !== expected.currency ||
       value.type !== expected.type ||
       value.referenceId !== expected.referenceId ||
-      Number(value.division) !== division ||
+      value.division !== division ||
       value.clubCreatedAtMs !== clubCreatedAtMs) {
     return null;
   }
