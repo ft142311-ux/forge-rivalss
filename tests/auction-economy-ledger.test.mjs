@@ -101,15 +101,16 @@ test('auction bid, refund and settlement receipts retain the exact club generati
     assert.ok(end > start, `unterminated ${label} receipt`);
     return expirySweep.slice(start, end);
   };
+  assert.match(expirySweep, /const settlementEventPrefix = lot\.isPro === true \|\| lot\.isYouth === true\s*\? 'SPECIAL_AUCTION'\s*: 'STANDARD_AUCTION'/);
   const buyerDebit = receiptBlock("tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`)", 'buyer debit');
   const sellerCredit = receiptBlock("tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`)", 'seller credit');
   const buyerRefund = receiptBlock('tx.set(refundRef, {', 'buyer refund');
   assert.match(buyerDebit, /clubCreatedAtMs: buyerClubCreatedAtMs/);
-  assert.match(buyerDebit, /type: 'SPECIAL_AUCTION_SETTLEMENT_DEBIT'/);
+  assert.match(buyerDebit, /type: `\$\{settlementEventPrefix\}_SETTLEMENT_DEBIT`/);
   assert.match(sellerCredit, /clubCreatedAtMs: sellerClubCreatedAtMs/);
-  assert.match(sellerCredit, /type: 'SPECIAL_AUCTION_SETTLEMENT_CREDIT'/);
+  assert.match(sellerCredit, /type: `\$\{settlementEventPrefix\}_SETTLEMENT_CREDIT`/);
   assert.match(buyerRefund, /clubCreatedAtMs: buyerClubCreatedAtMs/);
-  assert.match(buyerRefund, /type: 'SPECIAL_AUCTION_SETTLEMENT_REFUND'/);
+  assert.match(buyerRefund, /type: `\$\{settlementEventPrefix\}_SETTLEMENT_REFUND`/);
 });
 
 test('standard transfer-market bids use distinct ledger event types from PRO and Youth auctions', () => {
