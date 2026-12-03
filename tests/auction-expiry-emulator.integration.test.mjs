@@ -766,8 +766,8 @@ test('Firestore Emulator standard transfer-market bids reserve, refund and settl
 
   const bidLedger = await db.collection('economy_transactions').where('referenceId', '==', 'standard-flow').get();
   const bidRows = bidLedger.docs.map(doc => doc.data());
-  assert.equal(bidRows.filter(row => row.type === 'SPECIAL_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 800);
-  assert.equal(bidRows.filter(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND').reduce((sum, row) => sum + row.amount, 0), 300);
+  assert.equal(bidRows.filter(row => row.type === 'STANDARD_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 800);
+  assert.equal(bidRows.filter(row => row.type === 'STANDARD_AUCTION_OUTBID_REFUND').reduce((sum, row) => sum + row.amount, 0), 300);
 
   await lotRef.update({ expiresAt: new Date(now - 1).toISOString() });
   const settlementRuns = await Promise.all([
@@ -794,9 +794,9 @@ test('Firestore Emulator standard transfer-market bids reserve, refund and settl
 
   const finalLedger = await db.collection('economy_transactions').where('referenceId', '==', 'standard-flow').get();
   const rows = finalLedger.docs.map(doc => doc.data());
-  assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 800);
-  assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND').reduce((sum, row) => sum + row.amount, 0), 300);
-  assert.equal(rows.filter(row => row.type === 'SPECIAL_AUCTION_SETTLEMENT_CREDIT').reduce((sum, row) => sum + row.amount, 0), 475);
+  assert.equal(rows.filter(row => row.type === 'STANDARD_AUCTION_BID_ESCROW').reduce((sum, row) => sum - row.amount, 0), 800);
+  assert.equal(rows.filter(row => row.type === 'STANDARD_AUCTION_OUTBID_REFUND').reduce((sum, row) => sum + row.amount, 0), 300);
+  assert.equal(rows.filter(row => row.type === 'STANDARD_AUCTION_SETTLEMENT_CREDIT').reduce((sum, row) => sum + row.amount, 0), 475);
   const expectedGeneration = Date.parse('2026-01-01T00:00:00.000Z');
   assert.ok(rows.every(row => row.clubCreatedAtMs === expectedGeneration), 'standard-market receipts retain bidder and seller generations');
   const transfer = (await db.collection('transfer_history').get()).docs[0];
@@ -2537,8 +2537,8 @@ test('Firestore Emulator binds an outbid refund to the previous bidder generatio
   await placeStandardMarketBidWithDb(db, nextRef.id, lotRef.id, 400);
   const ledger = await db.collection('economy_transactions').where('referenceId', '==', lotRef.id).get();
   const rows = ledger.docs.map(doc => doc.data());
-  const escrow = rows.find(row => row.type === 'SPECIAL_AUCTION_BID_ESCROW');
-  const refund = rows.find(row => row.type === 'SPECIAL_AUCTION_OUTBID_REFUND');
+  const escrow = rows.find(row => row.type === 'STANDARD_AUCTION_BID_ESCROW');
+  const refund = rows.find(row => row.type === 'STANDARD_AUCTION_OUTBID_REFUND');
   assert.equal(escrow.userId, nextRef.id);
   assert.equal(escrow.clubCreatedAtMs, Date.parse(nextGeneration));
   assert.equal(refund.userId, previousRef.id);
