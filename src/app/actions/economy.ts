@@ -145,8 +145,12 @@ export async function purchasePremiumAction(idToken: string, operationId: string
     const db = getAdminDb();
     const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_premium_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
-      await assertStagingSeasonOneResetNotInProgress(t, db);
-      const receiptSnap = await t.get(receiptRef);
+      const playerRef = db.collection('players_v14').doc(uid);
+      const [receiptSnap, playerSnap] = await Promise.all([
+        t.get(receiptRef),
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (receiptSnap.exists) {
         const receipt = receiptSnap.data() || {};
         if (receipt.userId !== uid || receipt.operation !== 'PREMIUM_PURCHASE') {
@@ -154,9 +158,6 @@ export async function purchasePremiumAction(idToken: string, operationId: string
         }
         return { ...(receipt.result || {}), duplicate: true };
       }
-
-      const playerRef = db.collection('players_v14').doc(uid);
-      const playerSnap = await t.get(playerRef);
       if (!playerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const player = playerSnap.data() || {};
       const now = Date.now();
