@@ -171,3 +171,16 @@ test('global chat derives VIP identity from the unexpired entitlement, not the s
   assert.match(action, /resolveClubEntitlements\(profile, requestNow\)\.isVip/);
   assert.doesNotMatch(action, /const isPremium = profile\.isPremium === true/);
 });
+
+
+test('private message sending uses an atomic per-sender cooldown and rolling window', () => {
+  const action = readFileSync(new URL('../src/app/actions/private-messages.ts', import.meta.url), 'utf8');
+  assert.match(action, /PRIVATE_MESSAGE_COOLDOWN_MS = 1_500/);
+  assert.match(action, /PRIVATE_MESSAGE_WINDOW_MS = 60_000/);
+  assert.match(action, /PRIVATE_MESSAGE_MAX_PER_WINDOW = 20/);
+  assert.match(action, /private_message_rate_limits_v1/);
+  assert.match(action, /tx\.get\(rateRef\)/);
+  assert.match(action, /PRIVATE_MESSAGE_RATE_LIMITED/);
+  assert.match(action, /tx\.set\(rateRef/);
+  assert.match(action, /db\.runTransaction/);
+});
