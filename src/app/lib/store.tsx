@@ -354,14 +354,14 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
           projectId: db.app.options.projectId || 'unknown',
           path: `players_v14/${user.uid}`,
         });
-        setState(prev => ({
+        saveToLocal({
           ...DEFAULT_STATE,
-          language: prev.language,
+          language: state.language,
           id: user.uid,
           isLoaded: true,
           isTeamLoaded: false,
           isInitialSyncDone: true,
-        }));
+        });
       }
     }, (error) => {
       console.error('[PLAYER SYNC] Firestore subscription failed', {
