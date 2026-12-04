@@ -162,7 +162,7 @@ export default function SetupPage() {
       } as any);
 
       // Проверка версии серверного registration endpoint
-      if (result.version !== 'v170') {
+      if (result.version !== 'v171') {
         console.error("[SETUP] Outdated function version detected:", result.version);
         throw new Error("REGISTRATION_FUNCTION_OUTDATED");
       }
