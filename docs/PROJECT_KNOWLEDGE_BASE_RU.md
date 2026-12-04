@@ -19,7 +19,7 @@
 
 - Репозиторий: `ft142311-ux/forge-rivalss`.
 - Актуальная Beta-ветка: `feature/beta-fresh-season-one`.
-- Не переносить изменения Beta в `main), не менять default/production branch и не сливать PR без явного разрешения.
+- Не переносить изменения Beta в `main`, не менять default/production branch и не сливать PR без явного разрешения.
 
 ### Vercel — актуальная привязка
 
@@ -104,7 +104,7 @@ Vercel — хостинг/сборка, а не место хранения по
 - Основные локальные URL: `http://127.0.0.1:9002` и Emulator UI `http://127.0.0.1:4000`.
 
 Для Codespaces:
-- использовать ветку `feature/beta-fresh-season-one);
+- использовать ветку `feature/beta-fresh-season-one`;
 - Dev Container устанавливает Node.js 22 и Java 21;
 - игровой сервер — порт 9002, Emulator UI — 4000;
 - состояние эмулятора хранится в игнорируемой папке `.firebase-codespaces-data/`;
@@ -201,7 +201,7 @@ Production Firebase и Production deployment находятся вне разр�
 - `league_slots_v1`;
 - `league_tables_v2`;
 - `players_v14`;
-- `matches_v2).
+- `matches_v2`.
 
 Это список известных исторических коллекций, а не исчерпывающая актуальная схема. Перед изменением схемы сверяться с текущими типами, репозиторием и миграциями.
 
