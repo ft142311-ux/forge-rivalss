@@ -66,11 +66,16 @@ export function getArenaExpansionQuote(seats: number, currentCapacity = ARENA_BA
     durationHours = EXTENDED_DURATION_HOURS[terms - 1];
   }
 
+  const targetCapacity = currentCapacity + seats;
+  if (!Number.isSafeInteger(targetCapacity) || targetCapacity < currentCapacity) {
+    throw new Error('INVALID_ARENA_CAPACITY');
+  }
+
   return {
     seats,
     cost,
     durationHours,
     durationMs: durationHours * 60 * 60 * 1000,
-    targetCapacity: currentCapacity + seats,
+    targetCapacity,
   };
 }

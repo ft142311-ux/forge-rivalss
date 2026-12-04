@@ -80,3 +80,15 @@ test('expansion size and current capacity are validated', () => {
   }
   assert.throws(() => getArenaExpansionQuote(500, 2500), /INVALID_ARENA_CAPACITY/);
 });
+
+
+test('arena expansion rejects unsafe resulting capacity without changing valid boundary calculations', () => {
+  assert.equal(
+    getArenaExpansionQuote(500, Number.MAX_SAFE_INTEGER - 500).targetCapacity,
+    Number.MAX_SAFE_INTEGER,
+  );
+  assert.throws(
+    () => getArenaExpansionQuote(500, Number.MAX_SAFE_INTEGER),
+    /INVALID_ARENA_CAPACITY/,
+  );
+});
