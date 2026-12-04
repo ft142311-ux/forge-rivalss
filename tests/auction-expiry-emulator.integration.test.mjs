@@ -3731,12 +3731,12 @@ test('Firestore Emulator settles only an unbid standard buy-now lot with generat
   assert.equal((await lotRef.get()).exists, false);
   const settlementLedger = await db.collection('economy_transactions').get();
   assert.equal(settlementLedger.size, 2, 'buy-now records the buyer debit and seller proceeds');
-  const buyerDebit = await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_buyer`).get();
+  const buyerDebit = await db.collection('economy_transactions').doc(`market_${lotRef.id}_buyer`).get();
   assert.equal(buyerDebit.exists, true);
   assert.equal(buyerDebit.get('amount'), 1000);
   assert.equal(buyerDebit.get('balanceBefore'), 5000);
   assert.equal(buyerDebit.get('balanceAfter'), 4000);
-  const sellerCredit = await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_seller`).get();
+  const sellerCredit = await db.collection('economy_transactions').doc(`market_${lotRef.id}_seller`).get();
   assert.equal(sellerCredit.exists, true);
   assert.equal(sellerCredit.get('amount'), 950);
   assert.equal(sellerCredit.get('balanceBefore'), 500);
