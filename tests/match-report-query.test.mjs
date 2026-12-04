@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createMatchReportParticipantFilter,
+  getMatchReportGroupIdQueryValues,
   MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS,
   MATCH_REPORT_PARTICIPANT_QUERY_GROUPS,
 } from '../src/app/lib/match-report-query.ts';
@@ -81,4 +82,12 @@ test('unknown, whitespace-shadowed and conflicting explicit match modes are reje
     reportCollection: MATCH_COLLECTIONS.league,
     homeId: 'manager-1',
   }), `${MATCH_COLLECTIONS.league}/canonical-league`);
+});
+
+
+test('league report group queries include string and numeric Firestore values', () => {
+  assert.deepEqual(getMatchReportGroupIdQueryValues('1'), ['1', 1]);
+  assert.deepEqual(getMatchReportGroupIdQueryValues(2), ['2', 2]);
+  assert.deepEqual(getMatchReportGroupIdQueryValues('G1'), ['G1']);
+  assert.deepEqual(getMatchReportGroupIdQueryValues(''), []);
 });
