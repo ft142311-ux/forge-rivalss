@@ -25,6 +25,10 @@ test('legacy store VIP purchase reuses a persisted operation id and the server r
   assert.match(store, /getPendingPremiumOperationId\(userId\)/);
   assert.match(store, /purchasePremiumAction\(idToken, operationId\)/);
   assert.match(store, /clearPendingPremiumOperationId\(userId\)/);
+  assert.match(store, /pendingPremiumOperationIds = new Map/);
+  assert.match(store, /try \{[\s\S]*localStorage\.getItem\(key\)[\s\S]*catch \{/);
+  assert.match(store, /localStorage\.setItem\(key, operationId\)[\s\S]*catch \{/);
+  assert.match(store, /pendingPremiumOperationIds\.delete\(key\)/);
   assert.match(purchase, /shop_operation_receipts/);
   assert.match(purchase, /IDEMPOTENCY_KEY_REUSED/);
   assert.match(purchase, /receiptSnap\.exists/);
