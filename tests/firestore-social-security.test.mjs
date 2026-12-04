@@ -62,6 +62,9 @@ test('private messages are server-created with trusted, time-limited VIP identit
   assert.match(action, /resolveClubEntitlements\(sender, now\)\.isVip/);
   assert.match(action, /createdAt: FieldValue\.serverTimestamp\(\)/);
   assert.match(action, /participants: \[uid, receiverId\]/);
+  const page = readFileSync(new URL('../src/app/chats/private/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /sendPrivateMessageAction\(/);
+  assert.doesNotMatch(page, /addDocumentNonBlocking\(collection\(db, 'private_messages_v3'\)/);
 
   const updateRule = messageRule[1].match(/allow update: if([\s\S]*?);/);
   assert.ok(updateRule, 'private message read receipt rule exists');
