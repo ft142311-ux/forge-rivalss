@@ -158,3 +158,8 @@ Prefer an Always Free eligible Ampere A1 VM with 2 OCPUs and 12 GB RAM (ARM64), 
 ### Limits
 
 Always Free is not an unlimited production SLA. OCI A1 capacity can be unavailable in the home region; idle instances may be reclaimed; CPU, RAM, disk and network are capped. Build and runtime performance must be load-tested before inviting players. Domain registration and some optional OCI services may cost money.
+
+
+## Project knowledge base
+
+The consolidated Russian project context, architecture, game rules, canonical Season 1 safeguards, Firebase environment separation, Vercel linkage, development constraints and roadmap are maintained in [`docs/PROJECT_KNOWLEDGE_BASE_RU.md`](docs/PROJECT_KNOWLEDGE_BASE_RU.md). Update this document when an approved architectural or product decision changes.
