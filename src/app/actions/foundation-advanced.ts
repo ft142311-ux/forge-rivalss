@@ -11,6 +11,7 @@ import { applyFoundationDailyTrainingBonus } from '@/game/foundation/training';
 import { assertFoundationDailyEventRecord } from '@/game/foundation/daily-cycle-integrity';
 import { expectedAttendance } from '@/game/foundation/fans';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { applyArenaAttendanceFacilities, readArenaAttendanceState } from '@/app/lib/arena-attendance-rules';
 import { chooseGoldenPlayer, scoreGoldenPlayer } from '@/game/foundation/awards';
 import { setFoundationTrainingFocusAction as setFoundationTrainingFocusActionCanonical } from './foundation-management';
@@ -147,14 +148,19 @@ export async function castGoldenPlayerVoteAction(idToken: string, seasonId: stri
     const voteRef = db.collection(FOUNDATION_COLLECTIONS.awards).doc(`${normalizedSeasonId}_golden_player_votes_${uid}`);
     const weight = await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
-      const [managerSnap, voteSnap] = await Promise.all([t.get(managerRef), t.get(voteRef)]);
-      if (!managerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+      const profileRef = db.collection('players_v14').doc(uid);
+      const [managerSnap, voteSnap, profileSnap] = await Promise.all([
+        t.get(managerRef),
+        t.get(voteRef),
+        t.get(profileRef),
+      ]);
+      if (!managerSnap.exists || !profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (voteSnap.exists) throw new Error('ALREADY_VOTED');
       const manager = managerSnap.data() || {};
       const level = Number(manager.level || manager.managerLevel || 0);
       const hasLicense = Boolean(manager.licenses?.coaching || manager.coachingLicense || manager.licenses?.tier);
       if (level < 10 && !hasLicense) throw new Error('AWARD_VOTE_LOCKED');
-      const isVip = Boolean(manager.isPremium || manager.vip || manager.premium);
+      const isVip = resolveClubEntitlements(profileSnap.data() || {}).isVip;
       const voterName = String(manager.displayName || manager.managerName || manager.clubName || managerName || 'Manager').trim().slice(0, 80) || 'Manager';
       const voteWeight = isVip ? 2 : 1;
       t.create(voteRef, {
@@ -227,10 +233,13 @@ export async function calculateFoundationPostMatchRatings(idToken: string, match
     const awayStrength = Number(m.sportingStrength?.away || m.awayOverall || 0);
     const opponent = isHome ? awayStrength : homeStrength;
     const own = isHome ? homeStrength : awayStrength;
-    const manager = await getFoundationManagerRef(db, uid).get();
+    const managerRef = getFoundationManagerRef(db, uid);
+    const profileRef = db.collection('players_v14').doc(uid);
+    const [manager, profileSnap] = await Promise.all([managerRef.get(), profileRef.get()]);
+    if (!manager.exists || !profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
     const data = manager.data() || {};
     const tier = Number(data.licenses?.coaching?.tier || data.coachingLicense?.tier || 0);
-    const vip = Boolean(data.isPremium || data.vip);
+    const vip = resolveClubEntitlements(profileSnap.data() || {}).isVip;
     const error = vip ? 0 : Math.max(0, 0.20 - tier * 0.04);
     const direction = ((String(sim?.engineVersion || '').length + String(matchId).length) % 2 === 0) ? 1 : -1;
     const opponentVisible = Math.round(opponent * (1 + direction * error));
@@ -254,14 +263,19 @@ export async function castGoldenJacketVoteAction(idToken: string, seasonId: stri
     const voteRef = db.collection(FOUNDATION_COLLECTIONS.awards).doc(`${normalizedSeasonId}_golden_jacket_votes_${uid}`);
     const weight = await db.runTransaction(async t => {
       await assertStagingSeasonOneResetNotInProgress(t, db);
-      const [voterSnap, voteSnap] = await Promise.all([t.get(voterRef), t.get(voteRef)]);
-      if (!voterSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+      const profileRef = db.collection('players_v14').doc(uid);
+      const [voterSnap, voteSnap, profileSnap] = await Promise.all([
+        t.get(voterRef),
+        t.get(voteRef),
+        t.get(profileRef),
+      ]);
+      if (!voterSnap.exists || !profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (voteSnap.exists) throw new Error('ALREADY_VOTED');
       const voter = voterSnap.data() || {};
       const level = Number(voter.level || voter.managerLevel || 0);
       const licensed = Boolean(voter.licenses?.coaching || voter.coachingLicense || voter.licenses?.tier);
       if (level < 10 && !licensed) throw new Error('AWARD_VOTE_LOCKED');
-      const voteWeight = (voter.isPremium || voter.vip || voter.premium) ? 2 : 1;
+      const voteWeight = resolveClubEntitlements(profileSnap.data() || {}).isVip ? 2 : 1;
       const voterName = String(voter.displayName || voter.managerName || voter.clubName || managerName || 'Manager').trim().slice(0, 80) || 'Manager';
       t.create(voteRef, {
         seasonId: normalizedSeasonId,
