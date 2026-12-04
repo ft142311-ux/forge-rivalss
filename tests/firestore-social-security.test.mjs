@@ -50,20 +50,19 @@ test('notifications are readable only by their recipient and never client-writab
   assert.match(notificationRule[1], /allow create, update, delete: if false/);
 });
 
-test('private message sender Premium state is checked against the authoritative profile', () => {
+test('private messages are server-created with trusted, time-limited VIP identity', () => {
   const messageRule = rules.match(/match \/private_messages_v3\/{msgId}\s*\{([\s\S]*?)\n    \}/);
   assert.ok(messageRule, 'private message rule exists');
-  const createRule = messageRule[1].match(/allow create: if([\s\S]*?);/);
-  assert.ok(createRule, 'private message create rule exists');
-  assert.match(createRule[1], /senderIsPremium\s*==\s*\([\s\S]*?players_v14\/\$\(request\.auth\.uid\)[\s\S]*?data\.isPremium\s*==\s*true/);
-  assert.match(createRule[1], /senderName\s*==\s*managerDisplayName\(request\.auth\.uid\)/);
-  assert.match(createRule[1], /senderClubName\s*==\s*managerClubName\(request\.auth\.uid\)/);
-  assert.match(createRule[1], /senderClubLogo\s*==\s*managerClubLogo\(request\.auth\.uid\)/);
-  assert.match(rules, /function managerDisplayName\(userId\)/);
-  assert.match(rules, /function managerClubName\(userId\)/);
-  assert.match(rules, /function managerClubLogo\(userId\)/);
-  assert.match(createRule[1], /request\.resource\.data\.read\s*==\s*false/);
-  assert.match(createRule[1], /request\.resource\.data\.createdAt is string/);
+  assert.match(messageRule[1], /allow create: if false/);
+
+  const action = readFileSync(new URL('../src/app/actions/private-messages.ts', import.meta.url), 'utf8');
+  assert.match(action, /requireServerActor\(idToken\)/);
+  assert.match(action, /tx\.get\(senderRef\)/);
+  assert.match(action, /tx\.get\(receiverRef\)/);
+  assert.match(action, /resolveClubEntitlements\(sender, now\)\.isVip/);
+  assert.match(action, /createdAt: new Date\(now\)\.toISOString\(\)/);
+  assert.match(action, /participants: \[uid, receiverId\]/);
+
   const updateRule = messageRule[1].match(/allow update: if([\s\S]*?);/);
   assert.ok(updateRule, 'private message read receipt rule exists');
   assert.match(updateRule[1], /request\.auth\.uid == resource\.data\.receiverId/);
