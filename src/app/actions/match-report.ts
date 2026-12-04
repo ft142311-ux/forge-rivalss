@@ -10,7 +10,7 @@ import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-cou
 import { dedupeMatchReportQueueRecords } from '@/app/lib/match-report-queue';
 import { getReportTimestamp } from '@/app/lib/report-unread-cutoff';
 import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';
-import { createMatchReportParticipantFilter, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
+import { createMatchReportParticipantFilter, getMatchReportGroupIdQueryValues, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS, MATCH_REPORT_PARTICIPANT_QUERY_GROUPS } from '@/app/lib/match-report-query';
 
 
 
@@ -113,7 +113,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
       .where('season', '==', season)
       .where('leagueId', '==', leagueId)
       .where('level', '==', level)
-      .where('groupId', '==', groupId)
+      .where('groupId', 'in', getMatchReportGroupIdQueryValues(groupId))
       .get(),
     db.collection(MATCH_COLLECTIONS.league)
       .where(createMatchReportParticipantFilter(uid, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS))
@@ -194,7 +194,7 @@ export async function getMyUnreadMatchReportsCountAction(
       .where('season', '==', season)
       .where('leagueId', '==', league.leagueId)
       .where('level', '==', league.level)
-      .where('groupId', '==', league.groupId)
+      .where('groupId', 'in', getMatchReportGroupIdQueryValues(league.groupId))
       .get(),
     ...MATCH_REPORT_PARTICIPANT_QUERY_GROUPS.map(({ collectionName, fields }) =>
       db.collection(collectionName)
