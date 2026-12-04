@@ -30,6 +30,15 @@ function safeNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function readCurrencyBalance(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('INVALID_BALANCE');
+  if (typeof value === 'string' && value.trim().length === 0) throw new Error('INVALID_BALANCE');
+  const balance = Number(value);
+  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error('INVALID_BALANCE');
+  return balance;
+}
+
 function validOperationId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{12,100}$/.test(value);
 }
@@ -71,7 +80,7 @@ async function commitCarePurchase(
     }
 
     const profile = profileSnap.data() || {};
-    const balance = safeNumber(profile[currency]);
+    const balance = readCurrencyBalance(profile[currency]);
     if (balance < cost) throw new Error('INSUFFICIENT_FUNDS');
 
     const mutation = mutate(profile);
