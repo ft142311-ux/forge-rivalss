@@ -44,6 +44,6 @@ export function getMatchReportGroupIdQueryValues(groupId: string | number): Arra
   const normalized = String(groupId ?? '').trim();
   if (!normalized) return [];
   const numeric = Number(normalized);
-  if (Number.isSafeInteger(numeric)) return normalized === String(numeric) ? [normalized, numeric] : [normalized, numeric];
+  if (Number.isSafeInteger(numeric)) return [normalized, numeric];
   return [normalized];
 }
