@@ -255,3 +255,22 @@ test('all infrastructure upgrade descriptions disclose their implemented gamepla
     '5% per level', '2% per level',
   ]) assert.ok(medical.includes(phrase), `medical description missing: ${phrase}`);
 });
+
+test('infrastructure currency balances fail closed for malformed or unsafe values', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8');
+  assert.match(source, /function readCurrencyBalance\(value: unknown\): number/);
+  assert.match(source, /typeof value !== 'number' && typeof value !== 'string'/);
+  assert.match(source, /typeof value === 'string' && value\.trim\(\)\.length === 0/);
+  assert.match(source, /!Number\.isSafeInteger\(balance\) \|\| balance < 0/);
+  assert.match(source, /const credits = readCurrencyBalance\(p\.credits\);/);
+  assert.match(source, /const crystals = readCurrencyBalance\(p\.crystals\);/);
+  assert.equal((source.match(/readCurrencyBalance\(p\.credits\)/g) || []).length, 2);
+  assert.equal((source.match(/readCurrencyBalance\(p\.crystals\)/g) || []).length, 1);
+  for (const action of ['startConstructionAction', 'startCapacityExpansionAction', 'accelerateConstructionAction']) {
+    const start = source.indexOf(`export async function ${action}`);
+    const next = source.indexOf('export async function ', start + 1);
+    const body = source.slice(start, next < 0 ? source.length : next);
+    assert.match(body, /readCurrencyBalance\(p\.(?:credits|crystals)\)/, `${action} must validate its balance`);
+  }
+});

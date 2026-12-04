@@ -20,6 +20,15 @@ function errorMessage(error: any) {
   return error instanceof Error ? error.message : String(error || 'CONSTRUCTION_FAILED');
 }
 
+function readCurrencyBalance(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('INVALID_BALANCE');
+  if (typeof value === 'string' && value.trim().length === 0) throw new Error('INVALID_BALANCE');
+  const balance = Number(value);
+  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error('INVALID_BALANCE');
+  return balance;
+}
+
 export async function startConstructionAction(idToken: string, section: ConstructionSection, id: string) {
   try {
     const { uid } = await requireServerActor(idToken);
@@ -46,7 +55,7 @@ export async function startConstructionAction(idToken: string, section: Construc
 
       const quote = getInfrastructureConstructionQuote(section, id, sectionState[id], p);
       const { nextLevel, grossCost, cost, discountAmount, durationMs } = quote;
-      const credits = Number(p.credits || 0);
+      const credits = readCurrencyBalance(p.credits);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
       const startIso = new Date(now).toISOString();
@@ -115,8 +124,7 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
       const startBlocker = getConstructionStartBlocker(finishes, now);
       if (startBlocker) throw new Error(startBlocker);
 
-      const credits = Number(p.credits ?? 0);
-      if (!Number.isSafeInteger(credits) || credits < 0) throw new Error('INVALID_BALANCE');
+      const credits = readCurrencyBalance(p.credits);
       const cost = applyInfrastructureCostDiscount(quote.cost, p);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
@@ -210,7 +218,7 @@ export async function accelerateConstructionAction(idToken: string, section: str
       const targetLevel = resolution.target;
       if (sectionState.isAccelerated?.[id]) throw new Error('CONSTRUCTION_ALREADY_ACCELERATED');
 
-      const crystals = Number(p.crystals || 0);
+      const crystals = readCurrencyBalance(p.crystals);
       if (crystals < serverPrice) throw new Error('INSUFFICIENT_CRYSTALS');
       const remaining = getConstructionFinishMillis(finish) - now;
       const newFinish = new Date(now + Math.ceil(remaining / multiplier)).toISOString();
