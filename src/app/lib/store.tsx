@@ -301,7 +301,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       projectId: db.app.options.projectId || 'unknown',
       path: `players_v14/${user.uid}`,
     });
-    const unsubscribe = onSnapshot(playerRef, (snapshot) => {
+    const unsubscribe = onSnapshot(playerRef, { includeMetadataChanges: true }, (snapshot) => {
       if (snapshot.exists()) {
         const d = snapshot.data();
         const normalizedManagerProgress = normalizeManagerProgress(d);
@@ -331,25 +331,37 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
           credits: Number(d.credits),
           crystals: Number(d.crystals)
         } as any);
+      } else if (snapshot.metadata.fromCache) {
+        // An empty local cache is not proof that the server profile is missing.
+        // Request metadata events so the authoritative server result is handled
+        // even when the document remains absent and only fromCache changes.
+        console.info('[PLAYER SYNC] cached profile absence; awaiting server confirmation', {
+          uid: user.uid,
+          projectId: db.app.options.projectId || 'unknown',
+        });
+        setState(prev => {
+          const hasCachedProfile =
+            prev.id === user.uid && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
+          return {
+            ...prev,
+            isTeamLoaded: hasCachedProfile,
+            isInitialSyncDone: hasCachedProfile ? prev.isInitialSyncDone : false,
+          };
+        });
       } else {
-        console.error('[PLAYER SYNC] profile document is missing', {
+        console.error('[PLAYER SYNC] server-confirmed profile document is missing', {
           uid: user.uid,
           projectId: db.app.options.projectId || 'unknown',
           path: `players_v14/${user.uid}`,
         });
-        setState(prev => {
-          // A missing realtime document must not erase a profile already
-          // verified and hydrated by the authenticated server bootstrap.
-          // Keep the current session usable; AuthGuard can still redirect a
-          // genuinely new account when no matching profile is present.
-          const hasVerifiedLocalProfile =
-            prev.id === user.uid && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
-          return {
-            ...prev,
-            isTeamLoaded: hasVerifiedLocalProfile,
-            isInitialSyncDone: true,
-          };
-        });
+        setState(prev => ({
+          ...DEFAULT_STATE,
+          language: prev.language,
+          id: user.uid,
+          isLoaded: true,
+          isTeamLoaded: false,
+          isInitialSyncDone: true,
+        }));
       }
     }, (error) => {
       console.error('[PLAYER SYNC] Firestore subscription failed', {
