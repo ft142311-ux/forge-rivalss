@@ -18,6 +18,23 @@ import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchRepor
 import { notifyMatchReportViewed } from './match-report-events';
 import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
+
+const PREMIUM_OPERATION_PREFIX = 'forge-rivals:shop-operation:entitlement';
+
+function getPendingPremiumOperationId(userId: string): string {
+  const key = `${PREMIUM_OPERATION_PREFIX}:${userId}:premium`;
+  const existing = window.localStorage.getItem(key);
+  if (existing) return existing;
+  const operationId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID().replace(/-/g, '')
+    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  window.localStorage.setItem(key, operationId);
+  return operationId;
+}
+
+function clearPendingPremiumOperationId(userId: string): void {
+  window.localStorage.removeItem(`${PREMIUM_OPERATION_PREFIX}:${userId}:premium`);
+}
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
 import { updateLineupAction, startDailyTrainingAction, listPlayerOnMarketAction } from '@/app/actions/gameplay';
 import { setFoundationTrainingFocusAction } from '@/app/actions/foundation-management';
@@ -389,9 +406,20 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const purchasePremium = useCallback(() => {
     if (!user?.uid) return false;
-    user.getIdToken().then(purchasePremiumAction).then(res => {
-      if (!res.success) toast({ variant: "destructive", title: ('error' in res ? String(res.error) : 'PREMIUM_PURCHASE_FAILED') });
-    });
+    const userId = user.uid;
+    const operationId = getPendingPremiumOperationId(userId);
+    user.getIdToken()
+      .then(idToken => purchasePremiumAction(idToken, operationId))
+      .then(res => {
+        if (res.success) {
+          clearPendingPremiumOperationId(userId);
+          return;
+        }
+        toast({ variant: "destructive", title: ('error' in res ? String(res.error) : 'PREMIUM_PURCHASE_FAILED') });
+      })
+      .catch(error => {
+        toast({ variant: "destructive", title: String(error?.message || 'PREMIUM_PURCHASE_FAILED') });
+      });
     return true;
   }, [user?.uid, toast]);
 
