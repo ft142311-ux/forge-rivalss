@@ -3958,10 +3958,7 @@ test('Firestore Emulator keeps a page cursor before a transiently failed settlem
 
   const originalRunTransaction = db.runTransaction;
   let failOnce = true;
-  db.runTransaction = callback => getFirestore(
-    // Reuse the isolated test app through the collection reference's Firestore instance.
-    sellerRef.firestore.app,
-  ).runTransaction(tx => callback(new Proxy(tx, {
+  db.runTransaction = callback => sellerRef.firestore.runTransaction(tx => callback(new Proxy(tx, {
     get(target, property) {
       if (property === 'get') {
         return async ref => {
