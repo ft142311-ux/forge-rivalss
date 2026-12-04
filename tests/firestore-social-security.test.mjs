@@ -60,7 +60,7 @@ test('private messages are server-created with trusted, time-limited VIP identit
   assert.match(action, /tx\.get\(senderRef\)/);
   assert.match(action, /tx\.get\(receiverRef\)/);
   assert.match(action, /resolveClubEntitlements\(sender, now\)\.isVip/);
-  assert.match(action, /createdAt: new Date\(now\)\.toISOString\(\)/);
+  assert.match(action, /createdAt: FieldValue\.serverTimestamp\(\)/);
   assert.match(action, /participants: \[uid, receiverId\]/);
 
   const updateRule = messageRule[1].match(/allow update: if([\s\S]*?);/);
