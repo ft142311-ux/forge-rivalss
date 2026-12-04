@@ -3729,7 +3729,14 @@ test('Firestore Emulator settles only an unbid standard buy-now lot with generat
   assert.equal((await buyerRef.get()).get('ownedPlayers')[0].transferMarketId, null);
   assert.equal((await sellerRef.get()).get('ownedPlayers').length, 0);
   assert.equal((await lotRef.get()).exists, false);
-  assert.equal((await db.collection('economy_transactions').get()).size, 2);
+  const settlementLedger = await db.collection('economy_transactions').get();
+  assert.equal(settlementLedger.size, 1, 'a pre-funded escrow is not debited again during settlement');
+  assert.equal((await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_buyer`).get()).exists, false);
+  const sellerCredit = await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_seller`).get();
+  assert.equal(sellerCredit.exists, true);
+  assert.equal(sellerCredit.get('amount'), 285);
+  assert.equal(sellerCredit.get('balanceBefore'), 100);
+  assert.equal(sellerCredit.get('balanceAfter'), 385);
   assert.equal((await db.collection('transfer_history').get()).size, 1);
 });
 
