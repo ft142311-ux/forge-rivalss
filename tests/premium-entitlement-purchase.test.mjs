@@ -16,3 +16,18 @@ test('legacy premium purchase activates the entitlement in the same transaction 
   assert.match(purchase, /db\.runTransaction/);
   assert.doesNotMatch(purchase, /applyTransaction/);
 });
+
+
+test('legacy store VIP purchase reuses a persisted operation id and the server records an idempotency receipt', () => {
+  const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
+  const start = action.indexOf('export async function purchasePremiumAction');
+  const purchase = action.slice(start);
+  assert.match(store, /getPendingPremiumOperationId\(userId\)/);
+  assert.match(store, /purchasePremiumAction\(idToken, operationId\)/);
+  assert.match(store, /clearPendingPremiumOperationId\(userId\)/);
+  assert.match(purchase, /shop_operation_receipts/);
+  assert.match(purchase, /IDEMPOTENCY_KEY_REUSED/);
+  assert.match(purchase, /receiptSnap\.exists/);
+  assert.match(purchase, /t\.create\(receiptRef/);
+  assert.match(purchase, /INVALID_OPERATION_ID/);
+});
