@@ -20,20 +20,43 @@ import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAct
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
 
 const PREMIUM_OPERATION_PREFIX = 'forge-rivals:shop-operation:entitlement';
+const pendingPremiumOperationIds = new Map<string, string>();
 
 function getPendingPremiumOperationId(userId: string): string {
   const key = `${PREMIUM_OPERATION_PREFIX}:${userId}:premium`;
-  const existing = window.localStorage.getItem(key);
-  if (existing) return existing;
+  const inMemory = pendingPremiumOperationIds.get(key);
+  if (inMemory) return inMemory;
+
+  try {
+    const existing = window.localStorage.getItem(key);
+    if (existing) {
+      pendingPremiumOperationIds.set(key, existing);
+      return existing;
+    }
+  } catch {
+    // Browser storage can be disabled; retain the operation identity in memory.
+  }
+
   const operationId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID().replace(/-/g, '')
     : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
-  window.localStorage.setItem(key, operationId);
+  pendingPremiumOperationIds.set(key, operationId);
+  try {
+    window.localStorage.setItem(key, operationId);
+  } catch {
+    // The in-memory key still protects retries during this page session.
+  }
   return operationId;
 }
 
 function clearPendingPremiumOperationId(userId: string): void {
-  window.localStorage.removeItem(`${PREMIUM_OPERATION_PREFIX}:${userId}:premium`);
+  const key = `${PREMIUM_OPERATION_PREFIX}:${userId}:premium`;
+  pendingPremiumOperationIds.delete(key);
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Clearing browser storage is best-effort; the server receipt is authoritative.
+  }
 }
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
 import { updateLineupAction, startDailyTrainingAction, listPlayerOnMarketAction } from '@/app/actions/gameplay';
