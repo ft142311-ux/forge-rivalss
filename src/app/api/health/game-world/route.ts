@@ -74,10 +74,11 @@ export async function GET() {
     }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
-  } catch (error: any) {
+  } catch {
+    // Keep infrastructure details in server-side logs; this endpoint is public.
     return NextResponse.json({
       status: 'DEGRADED',
-      error: error.message,
+      error: 'GAME_WORLD_HEALTH_CHECK_FAILED',
     }, { status: 500 });
   }
 }
