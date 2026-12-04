@@ -612,6 +612,10 @@ export async function runTransferMarketExpirySweepWithDb(
           const outcome = outcomes[outcomeIndex];
           if (outcome.error) {
             if (errors.length < 50) errors.push(outcome.error);
+            // Keep the cursor before this page. Successful siblings are safe to
+            // replay (their settlement artifacts make them idempotent), while
+            // the failed candidate must remain reachable on the next sweep.
+            pageCompleted = false;
           } else if (outcome.result === 'SOLD') {
             settled++;
             sold++;
@@ -628,10 +632,12 @@ export async function runTransferMarketExpirySweepWithDb(
             skipped++;
           }
         }
+        if (!pageCompleted) break;
       }
 
-      // Never advance beyond a partially processed page. Settled lots are
-      // idempotently skipped on retry, while unprocessed lots remain reachable.
+      // Never advance beyond a partially processed page or a failed settlement.
+      // Settled lots are idempotently skipped on retry, while failed/unprocessed
+      // lots remain reachable from the previously persisted cursor.
       if (!pageCompleted) break;
 
       cursorId = page.docs[page.docs.length - 1].id;

@@ -3921,3 +3921,80 @@ test('Firestore Emulator refuses to release a first-team player with a market lo
   assert.equal((await duplicateRef.get()).get('ownedPlayers').length, 1);
   assert.equal((await duplicateRef.get()).get('youthAcademyPlayers').length, 1);
 });
+
+
+test('Firestore Emulator keeps a page cursor before a transiently failed settlement and retries it', {
+  skip: !emulatorHost,
+}, async t => {
+  const { db } = await withIsolatedFirestore(t);
+  const generation = '2026-01-01T00:00:00.000Z';
+  const generationMs = Date.parse(generation);
+  const sellerRef = db.collection('players_v14').doc('retry-page-seller');
+  const buyerRef = db.collection('players_v14').doc('retry-page-buyer');
+  const lotRef = db.collection('market_v7').doc('retry-page-lot');
+  const expiry = new Date(Date.now() - 60_000).toISOString();
+  const player = {
+    id: 'retry-page-player',
+    name: 'Retry Page Player',
+    overallRating: 50,
+    proStats: {},
+    transferMarketId: lotRef.id,
+    onTransferUntil: expiry,
+  };
+
+  await sellerRef.set({ createdAt: generation, credits: 100, ownedPlayers: [player], youthAcademyPlayers: [] });
+  await buyerRef.set({ createdAt: generation, credits: 1000, ownedPlayers: [], youthAcademyPlayers: [] });
+  await lotRef.set(expiredLot({
+    sellerId: sellerRef.id,
+    sellerClubCreatedAtMs: generationMs,
+    highestBidderId: buyerRef.id,
+    highestBidderClubCreatedAtMs: generationMs,
+    currentBid: 300,
+    startingPrice: 300,
+    escrowedAmount: 300,
+    expiresAt: expiry,
+    heroData: { id: player.id, name: player.name },
+  }));
+
+  const originalRunTransaction = db.runTransaction;
+  let failOnce = true;
+  db.runTransaction = callback => getFirestore(
+    // Reuse the isolated test app through the collection reference's Firestore instance.
+    sellerRef.firestore.app,
+  ).runTransaction(tx => callback(new Proxy(tx, {
+    get(target, property) {
+      if (property === 'get') {
+        return async ref => {
+          if (failOnce && ref?.id === lotRef.id) {
+            failOnce = false;
+            throw new Error('TRANSIENT_SETTLEMENT_READ_FAILURE');
+          }
+          return target.get(ref);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  })));
+
+  const first = await runTransferMarketExpirySweepWithDb(db, { pageSize: 10, concurrency: 1 });
+  assert.equal(first.success, false);
+  assert.equal(first.complete, false);
+  assert.equal(first.continuation, true);
+  assert.equal(first.errors[0]?.error, 'TRANSIENT_SETTLEMENT_READ_FAILURE');
+  assert.equal((await lotRef.get()).exists, true);
+
+  const stateAfterFailure = await db.collection('system_jobs_v1').doc('market_expiry_sweep').get();
+  assert.equal(stateAfterFailure.get('cursorId') ?? null, null, 'failed page must not advance the persisted cursor');
+
+  db.runTransaction = originalRunTransaction;
+  const second = await runTransferMarketExpirySweepWithDb(db, { pageSize: 10, concurrency: 1 });
+  assert.equal(second.success, true);
+  assert.equal(second.complete, true);
+  assert.equal(second.sold, 1);
+  assert.equal((await lotRef.get()).exists, false);
+  assert.equal((await buyerRef.get()).get('credits'), 700);
+  assert.equal((await sellerRef.get()).get('credits'), 400);
+  assert.equal((await db.collection('economy_transactions').get()).size, 2);
+  assert.equal((await db.collection('transfer_history').get()).size, 1);
+});
