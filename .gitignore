@@ -121,3 +121,12 @@ node_modules.install-broken-*/
 # Local development backups and logs
 /.local-backups/
 /.local-logs/
+
+# GitHub Codespaces persistent emulator state and logs
+/.firebase-codespaces-data/
+/.codespaces-logs/
+
+# Oracle Beta deployment credentials and runtime state
+.env.oracle
+.secrets/*
+!.secrets/.gitkeep

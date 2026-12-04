@@ -3,10 +3,21 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 
 const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 const text = (value: unknown, max = 80) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const isoNow = () => new Date().toISOString();
+
+function readCurrencyBalance(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('INVALID_BALANCE');
+  if (typeof value === 'string' && value.trim().length === 0) throw new Error('INVALID_BALANCE');
+  const balance = Number(value);
+  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error('INVALID_BALANCE');
+  return balance;
+}
 
 function requestsOf(data: any): any[] {
   if (Array.isArray(data?.requests)) return data.requests.filter((item: any) => item && typeof item === 'object');
@@ -37,9 +48,7 @@ function membersOf(data: any): any[] {
 }
 
 function assertJoinPermission(profile: any) {
-  const premium = profile?.isPremium === true;
-  const tier = Number(profile?.activeLicenseTier);
-  if (!premium && !(Number.isFinite(tier) && tier <= 3 && tier >= 1)) throw new Error('JOIN_LICENSE_REQUIRED');
+  if (!resolveClubEntitlements(profile).canJoinAssociation) throw new Error('JOIN_LICENSE_REQUIRED');
   const lastJoin = profile?.lastJoinedAssocAt ? new Date(profile.lastJoinedAssocAt).getTime() : 0;
   if (Number.isFinite(lastJoin) && Date.now() < lastJoin + COOLDOWN_MS) throw new Error('ASSOCIATION_JOIN_COOLDOWN');
 }
@@ -54,6 +63,7 @@ export async function createAssociationAction(idToken: string, name: string, des
     const profileRef = db.collection('players_v14').doc(uid);
     const assocRef = db.collection('associations_v4').doc();
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const profileSnap = await tx.get(profileRef);
       if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const profile = profileSnap.data() || {};
@@ -61,11 +71,9 @@ export async function createAssociationAction(idToken: string, name: string, des
       if (profile.pendingAssociationId) throw new Error('ASSOCIATION_REQUEST_PENDING');
       const lastJoin = profile.lastJoinedAssocAt ? new Date(profile.lastJoinedAssocAt).getTime() : 0;
       if (Number.isFinite(lastJoin) && Date.now() < lastJoin + COOLDOWN_MS) throw new Error('ASSOCIATION_JOIN_COOLDOWN');
-      const premium = profile.isPremium === true;
-      const tier = Number(profile.activeLicenseTier);
-      if (!premium && tier !== 1) throw new Error('CREATE_LICENSE_REQUIRED');
-      const crystals = Number(profile.crystals || 0);
-      if (!Number.isFinite(crystals) || crystals < 500) throw new Error('INSUFFICIENT_CRYSTALS');
+      if (!resolveClubEntitlements(profile).canCreateAssociation) throw new Error('CREATE_LICENSE_REQUIRED');
+      const crystals = readCurrencyBalance(profile.crystals);
+      if (crystals < 500) throw new Error('INSUFFICIENT_CRYSTALS');
       const now = isoNow();
       const displayName = text(profile.displayName, 80) || 'Manager';
       tx.create(assocRef, {
@@ -101,6 +109,7 @@ export async function requestAssociationMembershipAction(idToken: string, associ
     const profileRef = db.collection('players_v14').doc(uid);
     const assocRef = db.collection('associations_v4').doc(associationId);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [profileSnap, assocSnap] = await Promise.all([tx.get(profileRef), tx.get(assocRef)]);
       if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       if (!assocSnap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
@@ -126,6 +135,7 @@ export async function cancelAssociationRequestAction(idToken: string, associatio
     const profileRef = db.collection('players_v14').doc(uid);
     const assocRef = db.collection('associations_v4').doc(associationId);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [profileSnap, assocSnap] = await Promise.all([tx.get(profileRef), tx.get(assocRef)]);
       if (!profileSnap.exists || !assocSnap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
       const requests = requestsOf(assocSnap.data());
@@ -153,6 +163,7 @@ export async function processAssociationRequestAction(idToken: string, associati
     const actorRef = db.collection('players_v14').doc(uid);
     const applicantRef = db.collection('players_v14').doc(applicantId);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [assocSnap, actorSnap, applicantSnap] = await Promise.all([tx.get(assocRef), tx.get(actorRef), tx.get(applicantRef)]);
       if (!assocSnap.exists || !actorSnap.exists || !applicantSnap.exists) throw new Error('ASSOCIATION_OR_PLAYER_NOT_FOUND');
       const assoc = assocSnap.data() || {};
@@ -196,6 +207,7 @@ export async function leaveAssociationAction(idToken: string, associationId: str
     const assocRef = db.collection('associations_v4').doc(associationId);
     const profileRef = db.collection('players_v14').doc(uid);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [assocSnap, profileSnap] = await Promise.all([tx.get(assocRef), tx.get(profileRef)]);
       if (!assocSnap.exists || !profileSnap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
       const assoc = assocSnap.data() || {};
@@ -228,6 +240,7 @@ export async function kickAssociationMemberAction(idToken: string, associationId
     const actorRef = db.collection('players_v14').doc(uid);
     const targetRef = db.collection('players_v14').doc(memberId);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const [assocSnap, actorSnap, targetSnap] = await Promise.all([tx.get(assocRef), tx.get(actorRef), tx.get(targetRef)]);
       if (!assocSnap.exists || !actorSnap.exists || !targetSnap.exists) throw new Error('ASSOCIATION_OR_PLAYER_NOT_FOUND');
       const assoc = assocSnap.data() || {};
@@ -256,6 +269,7 @@ export async function setAssociationDeputyAction(idToken: string, associationId:
     const db = getAdminDb();
     const assocRef = db.collection('associations_v4').doc(associationId);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const snap = await tx.get(assocRef);
       if (!snap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
       const assoc = snap.data() || {};
@@ -281,6 +295,7 @@ export async function disbandAssociationAction(idToken: string, associationId: s
     const db = getAdminDb();
     const assocRef = db.collection('associations_v4').doc(associationId);
     await db.runTransaction(async (tx) => {
+      await assertStagingSeasonOneResetNotInProgress(tx, db);
       const assocSnap = await tx.get(assocRef);
       if (!assocSnap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
       const assoc = assocSnap.data() || {};
@@ -298,4 +313,42 @@ export async function disbandAssociationAction(idToken: string, associationId: s
     });
     return { success: true };
   } catch (error: any) { return { success: false, error: error?.message || 'ASSOCIATION_DISBAND_FAILED' }; }
+}
+
+
+/** Returns only the public club roster fields to verified members of the same association. */
+export async function getAssociationRosterAction(idToken: string, associationId: string) {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    if (typeof associationId !== 'string' || !associationId.trim() || associationId.length > 128) {
+      throw new Error('INVALID_ASSOCIATION_ID');
+    }
+    const db = getAdminDb();
+    const associationRef = db.collection('associations_v4').doc(associationId);
+    const associationSnap = await associationRef.get();
+    if (!associationSnap.exists) throw new Error('ASSOCIATION_NOT_FOUND');
+    const association = associationSnap.data() || {};
+    const members = membersOf(association);
+    if (!members.some((member) => member.uid === uid)) throw new Error('FORBIDDEN');
+
+    const roster = await Promise.all(members.map(async (member) => {
+      const profileSnap = await db.collection('players_v14').doc(member.uid).get();
+      if (!profileSnap.exists) return null;
+      const profile = profileSnap.data() || {};
+      if (profile.associationId && profile.associationId !== associationId) return null;
+      const entitlements = resolveClubEntitlements(profile);
+      return {
+        uid: member.uid,
+        clubName: text(profile.clubName, 80) || text(profile.displayName, 80) || 'Unnamed club',
+        managerName: text(profile.displayName, 80) || text(member.name, 80) || 'Manager',
+        joinedAt: text(member.joinedAt, 40),
+        role: member.uid === association.ownerId ? 'owner' : member.uid === association.deputyId ? 'deputy' : 'member',
+        licenseTier: entitlements.licenseTier,
+        isVip: entitlements.isVip,
+      };
+    }));
+    return { success: true, roster: roster.filter(Boolean) };
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'ASSOCIATION_ROSTER_UNAVAILABLE' };
+  }
 }

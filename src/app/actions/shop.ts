@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { generateUniquePlayer, Player, Role } from '@/app/lib/moba-data';
 
 const ROLES: Role[] = ['Carry', 'Midlaner', 'Tank', 'Jungler', 'Support'];
@@ -36,16 +38,50 @@ function readCurrencyBalance(value: unknown) {
   return balance;
 }
 
+function readTimestampMillis(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (value && typeof value === 'object') {
+    const timestamp = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number; _seconds?: number };
+    try {
+      if (typeof timestamp.toMillis === 'function') return timestamp.toMillis();
+      if (typeof timestamp.toDate === 'function') return timestamp.toDate().getTime();
+    } catch {
+      return 0;
+    }
+    const seconds = Number(timestamp.seconds ?? timestamp._seconds);
+    if (Number.isFinite(seconds)) return seconds * 1000;
+  }
+  return 0;
+}
 
-export async function purchaseLicenseAction(idToken: string, requestedTier: number) {
+
+export async function purchaseLicenseAction(idToken: string, requestedTier: number, operationId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
     const tier = Number(requestedTier);
     const cost = LICENSE_COSTS[tier];
     if (!cost) throw new Error('INVALID_LICENSE_TIER');
+    const normalizedOperationId = String(operationId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{16,80}$/.test(normalizedOperationId)) throw new Error('INVALID_OPERATION_ID');
 
     const db = getAdminDb();
+    const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_license_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
+      const receiptSnap = await t.get(receiptRef);
+      if (receiptSnap.exists) {
+        const receipt = receiptSnap.data() || {};
+        if (receipt.userId !== uid || receipt.operation !== 'LICENSE_PURCHASE' || Number(receipt.tier) !== tier) {
+          throw new Error('IDEMPOTENCY_KEY_REUSED');
+        }
+        return { ...(receipt.result || {}), duplicate: true };
+      }
+
       const ref = db.collection('players_v14').doc(uid);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
@@ -61,7 +97,7 @@ export async function purchaseLicenseAction(idToken: string, requestedTier: numb
         updatedAt: FieldValue.serverTimestamp(),
       });
       const tx = db.collection('economy_transactions').doc();
-      t.set(tx, {
+      t.create(tx, {
         userId: uid,
         amount: -cost,
         currency: 'crystals',
@@ -72,30 +108,52 @@ export async function purchaseLicenseAction(idToken: string, requestedTier: numb
         balanceAfter: crystals - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
-      return { success: true, tier, crystals: crystals - cost };
+      const result = { success: true, tier, crystals: crystals - cost };
+      t.create(receiptRef, {
+        userId: uid,
+        operation: 'LICENSE_PURCHASE',
+        tier,
+        result,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return result;
     });
   } catch (e) {
     return { success: false, error: errorMessage(e) };
   }
 }
 
-export async function purchasePremiumShopAction(idToken: string) {
+export async function purchasePremiumShopAction(idToken: string, operationId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
+    const normalizedOperationId = String(operationId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{16,80}$/.test(normalizedOperationId)) throw new Error('INVALID_OPERATION_ID');
     const db = getAdminDb();
+    const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_premium_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
+      const receiptSnap = await t.get(receiptRef);
+      if (receiptSnap.exists) {
+        const receipt = receiptSnap.data() || {};
+        if (receipt.userId !== uid || receipt.operation !== 'PREMIUM_PURCHASE') {
+          throw new Error('IDEMPOTENCY_KEY_REUSED');
+        }
+        return { ...(receipt.result || {}), duplicate: true };
+      }
+
       const ref = db.collection('players_v14').doc(uid);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = snap.data() || {};
       const now = Date.now();
-      const currentUntil = data.premiumUntil ? new Date(String(data.premiumUntil)).getTime() : 0;
-      if (data.isPremium === true && currentUntil > now) throw new Error('PREMIUM_ALREADY_ACTIVE');
+      const currentUntil = data.isPremium === true ? readTimestampMillis(data.premiumUntil) : 0;
 
       const cost = 5000;
       const crystals = readCurrencyBalance(data.crystals);
       if (crystals < cost) throw new Error('INSUFFICIENT_FUNDS');
-      const premiumUntil = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+      // A renewal extends an active VIP period; an expired period restarts from now.
+      const extensionBase = currentUntil > now ? currentUntil : now;
+      const premiumUntil = new Date(extensionBase + 30 * 24 * 60 * 60 * 1000).toISOString();
 
       t.update(ref, {
         crystals: crystals - cost,
@@ -104,7 +162,7 @@ export async function purchasePremiumShopAction(idToken: string) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       const tx = db.collection('economy_transactions').doc();
-      t.set(tx, {
+      t.create(tx, {
         userId: uid,
         amount: -cost,
         currency: 'crystals',
@@ -115,7 +173,14 @@ export async function purchasePremiumShopAction(idToken: string) {
         balanceAfter: crystals - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
-      return { success: true, premiumUntil, crystals: crystals - cost };
+      const result = { success: true, premiumUntil, crystals: crystals - cost };
+      t.create(receiptRef, {
+        userId: uid,
+        operation: 'PREMIUM_PURCHASE',
+        result,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return result;
     });
   } catch (e) {
     return { success: false, error: errorMessage(e) };
@@ -141,6 +206,7 @@ export async function purchaseDiamondPackAction(idToken: string, amount: number,
 
     if (!isEmulator) {
       return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
         const receiptSnap = await t.get(receiptRef);
         if (receiptSnap.exists) {
           const receipt = receiptSnap.data() || {};
@@ -173,6 +239,7 @@ export async function purchaseDiamondPackAction(idToken: string, amount: number,
     }
 
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const receiptSnap = await t.get(receiptRef);
       if (receiptSnap.exists) {
         const receipt = receiptSnap.data() || {};
@@ -229,6 +296,7 @@ export async function exchangeCrystalsForCreditsAction(idToken: string, crystals
     const db = getAdminDb();
     const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_exchange_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const receiptSnap = await t.get(receiptRef);
       if (receiptSnap.exists) {
         const receipt = receiptSnap.data() || {};
@@ -283,6 +351,7 @@ export async function changeClubNameAction(idToken: string, name: string) {
     if (clean.length < 3 || clean.length > 25) throw new Error('INVALID_CLUB_NAME');
     const db = getAdminDb();
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const ref = db.collection('players_v14').doc(uid);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
@@ -308,6 +377,7 @@ export async function changeClubCountryAction(idToken: string, country: unknown)
     const parsed = CountrySchema.parse(country);
     const db = getAdminDb();
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const ref = db.collection('players_v14').doc(uid);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
@@ -358,6 +428,7 @@ export async function createShopPlayerAction(
     const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_player_${normalizedOperationId}`);
     const playerId = `shop_${uid}_${randomUUID()}`;
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const receiptSnap = await t.get(receiptRef);
       if (receiptSnap.exists) {
         const receipt = receiptSnap.data() || {};
@@ -383,6 +454,7 @@ export async function createShopPlayerAction(
       if (crystals < creationCost) throw new Error('INSUFFICIENT_FUNDS');
       const owned: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
       const youth: Player[] = Array.isArray(data.youthAcademyPlayers) ? data.youthAcademyPlayers : [];
+      if (age >= 18 && owned.length >= resolveClubEntitlements(data).squadLimit) throw new Error('SQUAD_LIMIT_REACHED');
       if ([...owned, ...youth].some((p: any) => String(p?.name || '').toLowerCase() === nickname.toLowerCase())) throw new Error('PLAYER_NAME_ALREADY_EXISTS');
 
       const player = generateUniquePlayer(parsedRole, owned.length + youth.length, false, playerId);

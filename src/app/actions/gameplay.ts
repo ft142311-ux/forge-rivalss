@@ -4,11 +4,20 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { z } from 'zod';
-import { Player, calculatePlayerMarketValue } from '@/app/lib/moba-data';
+import { Player } from '@/app/lib/moba-data';
 import { requireServerActor } from '@/lib/server-auth';
 import { hash32 } from '@/app/lib/hash-utils';
 import { MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
+import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { placeStandardMarketBidWithDb } from '@/app/lib/auction-bid';
+import { createStandardMarketListingWithDb } from '@/app/lib/market-listing';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { startDailyTrainingWithDb } from '@/app/lib/youth-academy';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { isFoundationSkill } from '@/game/foundation/skills';
+import { readFoundationRoster } from '@/game/foundation/guards';
+import { resolveMatchConsequencePlayerIds } from '@/app/lib/match-consequence-rules';
+import { isPlayerInjuredAt, resolveMatchInjury } from '@/app/lib/player-injury-rules';
 
 /**
  * @fileOverview Защищенный слой игровых действий.
@@ -69,8 +78,11 @@ export async function updateLineupAction(idToken: string, updates: Record<string
   const playerRef = db.collection('players_v14').doc(userId);
 
   try {
-    await db.runTransaction(async (t) => {
-      const pSnap = await t.get(playerRef);
+    await db.runTransaction(async t => {
+      const [pSnap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!pSnap.exists) throw new Error("PLAYER_NOT_FOUND");
       
       const pData = pSnap.data()!;
@@ -79,14 +91,18 @@ export async function updateLineupAction(idToken: string, updates: Record<string
       const ownedIds = new Set(ownedPlayers.map(p => p.id));
 
       const newLineup = { ...currentLineup };
+      const activeSlots = ['carry', 'mid', 'offlane', 'support', 'full_support'];
       
       for (const [slot, playerId] of Object.entries(updates)) {
         if (!LineupSlotSchema.safeParse(slot).success) continue;
         if (playerId && !ownedIds.has(playerId)) throw new Error("UNIT_NOT_OWNED");
+        if (playerId && activeSlots.includes(slot)) {
+          const selectedPlayer = ownedPlayers.find(player => player.id === playerId);
+          if (selectedPlayer && isPlayerInjuredAt(selectedPlayer, Date.now())) throw new Error('PLAYER_INJURED');
+        }
         newLineup[slot] = playerId;
       }
 
-      const activeSlots = ['carry', 'mid', 'offlane', 'support', 'full_support'];
       const activeIds = activeSlots.map(slot => newLineup[slot]).filter(Boolean) as string[];
       if (new Set(activeIds).size !== activeIds.length) throw new Error("DUPLICATE_STARTER");
       const activePlayers = activeIds.map(id => ownedPlayers.find(p => p.id === id)).filter(Boolean) as Player[];
@@ -131,11 +147,15 @@ export async function updateTacticsAction(idToken: string, strategy: string, tac
   const safeTactics = parsedTactics.data;
   const db = getAdminDb();
   try {
-    await db.collection('players_v14').doc(userId).update({
-      strategy: safeStrategy,
-      tactics: safeTactics,
-      tacticalSettings: safeTactics,
-      updatedAt: FieldValue.serverTimestamp()
+    const playerRef = db.collection('players_v14').doc(userId);
+    await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
+      t.update(playerRef, {
+        strategy: safeStrategy,
+        tactics: safeTactics,
+        tacticalSettings: safeTactics,
+        updatedAt: FieldValue.serverTimestamp()
+      });
     });
     return { success: true };
   } catch (e: any) {
@@ -146,18 +166,32 @@ export async function updateTacticsAction(idToken: string, strategy: string, tac
 /** Persist the player's long-term training focus. */
 export async function setTrainingFocusAction(idToken: string, playerId: string, focus: string | null) {
   const { uid: userId } = await requireServerActor(idToken);
-  const db = getAdminDb();
   try {
+    const safePlayerId = typeof playerId === 'string' ? playerId.trim() : '';
+    if (!safePlayerId || safePlayerId.length > 128) throw new Error('INVALID_PLAYER_ID');
+    if (focus !== null && !isFoundationSkill(focus)) throw new Error('TRAINING_FOCUS_INVALID');
+
+    const db = getAdminDb();
     await db.runTransaction(async t => {
       const ref = db.collection('players_v14').doc(userId);
-      const snap = await t.get(ref);
+      const [snap] = await Promise.all([
+        t.get(ref),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const data = snap.data() || {};
-      const players: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
-      const idx = players.findIndex(p => p.id === playerId);
+      const players = [...readFoundationRoster(data.ownedPlayers ?? [])];
+      const idx = players.findIndex(p => p.id === safePlayerId);
       if (idx < 0) throw new Error('UNIT_NOT_FOUND');
       const p: any = players[idx];
-      players[idx] = { ...p, trainingFocus: focus, dailyTrainingFocus: focus, trainingProgress: p.trainingProgress || {}, skillCaps: p.skillCaps || {}, skillInclinations: p.skillInclinations || {} };
+      players[idx] = {
+        ...p,
+        trainingFocus: focus,
+        dailyTrainingFocus: focus,
+        trainingProgress: p.trainingProgress || {},
+        skillCaps: p.skillCaps || {},
+        skillInclinations: p.skillInclinations || {},
+      };
       t.update(ref, { ownedPlayers: players, updatedAt: FieldValue.serverTimestamp() });
     });
     return { success: true };
@@ -170,41 +204,11 @@ export async function setTrainingFocusAction(idToken: string, playerId: string, 
  * Тренировка игрока.
  */
 export async function startDailyTrainingAction(idToken: string, playerId: string, focus: string) {
-  const { uid: userId } = await requireServerActor(idToken);
-  const db = getAdminDb();
-  const playerRef = db.collection('players_v14').doc(userId);
-
   try {
-    await db.runTransaction(async (t) => {
-      const pSnap = await t.get(playerRef);
-      if (!pSnap.exists) throw new Error("PLAYER_NOT_FOUND");
-      
-      const pData = pSnap.data()!;
-      const players: Player[] = pData.ownedPlayers || [];
-      const idx = players.findIndex(p => p.id === playerId);
-      if (idx === -1) throw new Error("UNIT_NOT_FOUND");
-
-      const player = players[idx];
-      if (player.dailyTrainingFinishTime) throw new Error("TRAINING_ALREADY_IN_PROGRESS");
-
-      // 24 часа от текущего времени сервера
-      const finishTime = new Date(Date.now() + 24 * 3600000).toISOString();
-      
-      players[idx] = {
-        ...player,
-        dailyTrainingFocus: focus,
-        dailyTrainingFinishTime: finishTime
-      };
-
-      t.update(playerRef, {
-        ownedPlayers: players,
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    });
-
-    return { success: true };
-  } catch (e: any) {
-    return { success: false, error: e.message };
+    const { uid } = await requireServerActor(idToken);
+    return await startDailyTrainingWithDb(getAdminDb(), uid, playerId, focus);
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'TRAINING_START_FAILED' };
   }
 }
 
@@ -213,50 +217,10 @@ export async function startDailyTrainingAction(idToken: string, playerId: string
  */
 export async function listPlayerOnMarketAction(idToken: string, playerId: string) {
   const { uid: userId } = await requireServerActor(idToken);
-  const db = getAdminDb();
-  const playerRef = db.collection('players_v14').doc(userId);
-
   try {
-    return await db.runTransaction(async (t) => {
-      const pSnap = await t.get(playerRef);
-      if (!pSnap.exists) throw new Error("PLAYER_NOT_FOUND");
-      
-      const pData = pSnap.data()!;
-      const players: Player[] = pData.ownedPlayers || [];
-      const idx = players.findIndex(p => p.id === playerId);
-      if (idx === -1) throw new Error("UNIT_NOT_FOUND");
-
-      const player = players[idx];
-      if (player.onTransferUntil) throw new Error("ALREADY_ON_MARKET");
-
-      const expiry = new Date(Date.now() + 12 * 3600000).toISOString();
-      const price = calculatePlayerMarketValue(player);
-      
-      const agentId = `market_${userId}_${Date.now()}`;
-      const marketRef = db.collection('market_v7').doc(agentId);
-
-      // 1. Создаем лот
-      t.set(marketRef, {
-        id: agentId,
-        heroData: player,
-        currentBid: price,
-        startingPrice: price,
-        sellerId: userId,
-        sellerName: pData.displayName || "Manager",
-        marketType: 'player',
-        expiresAt: expiry,
-        bidders: [],
-        createdAt: FieldValue.serverTimestamp(),
-        version: 140
-      });
-      // 2. Блокируем игрока у владельца
-      players[idx] = { ...player, onTransferUntil: expiry, transferMarketId: agentId };
-      t.update(playerRef, { ownedPlayers: players });
-
-      return { success: true, agentId };
-    });
-  } catch (e: any) {
-    return { success: false, error: e.message };
+    return await createStandardMarketListingWithDb(getAdminDb(), userId, playerId);
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'MARKET_LISTING_FAILED' };
   }
 }
 
@@ -305,33 +269,37 @@ export async function applyMatchConsequencesAction(
     const requestedIds = [...new Set(playerIds.map(id => id.trim()))];
     if (requestedIds.length !== playerIds.length) throw new Error('DUPLICATE_MATCH_PLAYER_IDS');
 
-    let matchRef: DocumentReference | null = null;
-    for (const collectionName of MATCH_REPORT_COLLECTIONS) {
-      const candidate = db.collection(collectionName).doc(safeMatchId);
-      const snapshot = await candidate.get();
-      if (snapshot.exists) {
-        matchRef = candidate;
-        break;
-      }
-    }
+    const matchCandidates = MATCH_REPORT_COLLECTIONS.map(collectionName => ({
+      ref: db.collection(collectionName).doc(safeMatchId),
+    }));
+    const matchSnapshots = await Promise.all(
+      matchCandidates.map(({ ref }) => ref.get()),
+    );
+    // findIndex preserves MATCH_REPORT_COLLECTIONS priority if legacy duplicate
+    // reports exist, while all candidate reads complete in parallel.
+    const matchIndex = matchSnapshots.findIndex(snapshot => snapshot.exists);
+    const matchRef: DocumentReference | null = matchIndex >= 0
+      ? matchCandidates[matchIndex].ref
+      : null;
     if (!matchRef) throw new Error('MATCH_NOT_FOUND');
     const resolvedMatchRef = matchRef;
 
     const receiptRef = db.collection('match_consequence_receipts').doc(`${userId}_${safeMatchId}`);
     const transactionResult = await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const profileRef = db.collection('players_v14').doc(userId);
       const [matchSnap, profileSnap, receiptSnap] = await Promise.all([
         t.get(resolvedMatchRef),
         t.get(profileRef),
         t.get(receiptRef),
       ]);
-      if (receiptSnap.exists) return { duplicate: true };
+      if (receiptSnap.exists) return { duplicate: true, newlyInjuredPlayerIds: [] as string[] };
       if (!matchSnap.exists) throw new Error('MATCH_NOT_FOUND');
       if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const match: any = matchSnap.data() || {};
       const storedMatchType = String(match.matchType || match.type || 'league').toLowerCase();
       if (storedMatchType !== safeMatchType) throw new Error('MATCH_TYPE_MISMATCH');
-      if (match.isFinished !== true && !['finished', 'completed'].includes(String(match.status || '').toLowerCase())) {
+      if (!isMatchReportFinished(match)) {
         throw new Error('MATCH_NOT_FINISHED');
       }
 
@@ -346,13 +314,6 @@ export async function applyMatchConsequencesAction(
       if (!Array.isArray(actualRoles) || actualRoles.length === 0) {
         throw new Error('MATCH_LINEUP_SNAPSHOT_MISSING');
       }
-      const actualPlayerIds = [...new Set(actualRoles
-        .map((role: any) => String(role?.playerId || ''))
-        .filter((id: string) => id && !id.startsWith('BOT_') && !id.startsWith('bot_')))];
-      if (requestedIds.some(id => !actualPlayerIds.includes(id))) {
-        throw new Error('MATCH_PLAYER_NOT_USED');
-      }
-
       const games = Array.isArray(match.games) ? match.games : Array.isArray(simulation.games) ? simulation.games : [];
       const minutesPlayed = games.reduce((total: number, game: any) => {
         const duration = String(game?.duration || '');
@@ -365,15 +326,19 @@ export async function applyMatchConsequencesAction(
       const verifiedMinutesPlayed = Math.min(120, Math.round(minutesPlayed));
 
       const data = profileSnap.data() || {};
-      const players: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
+      const infrastructure = getInfrastructureEffects(data);
+      const isUnofficialMatch = ['friendly', 'trial', 'training'].includes(safeMatchType);
+      const trainingMultiplier = infrastructure.seniorTrainingMultiplier * (isUnofficialMatch ? infrastructure.unofficialTrainingMultiplier : 1);
+      const players = readFoundationRoster(data.ownedPlayers ?? []) as unknown as Player[];
       const ownedIds = new Set(players.map(player => String(player.id)));
-      const ids = new Set(requestedIds.length ? requestedIds : actualPlayerIds.filter(id => ownedIds.has(id)));
-      for (const id of ids) {
-        if (!ownedIds.has(id)) throw new Error('MATCH_PLAYER_NOT_OWNED');
-      }
+      // The persisted simulation is authoritative. The legacy client list is
+      // checked for forged IDs, but cannot omit teammates to avoid fatigue or training.
+      const verifiedPlayerIds = resolveMatchConsequencePlayerIds(actualRoles, ownedIds, requestedIds);
+      const ids = new Set(verifiedPlayerIds);
       const now = Date.now();
       const hash = (value: string) => hash32(value) / 4294967296;
 
+      const newlyInjuredPlayerIds: string[] = [];
       const updated = players.map(player => {
         if (!ids.has(player.id)) return player;
         const focus = player.trainingFocus || player.dailyTrainingFocus;
@@ -382,7 +347,8 @@ export async function applyMatchConsequencesAction(
         const inclinations = { ...(player.skillInclinations || {}) };
         const stats = { ...(player.proStats || {}) } as Record<string, number>;
         const talents = { ...(player.proTalents || {}) } as Record<string, number>;
-        let nextFatigue = Math.max(0, Number(player.fatigue ?? 100) - (['league', 'cup', 'association'].includes(safeMatchType) ? 16 : 9));
+        const fatigueCost = ['league', 'cup', 'association'].includes(safeMatchType) ? 16 : 9;
+        let nextFatigue = Math.min(100, Math.max(0, Number(player.fatigue ?? 100) - fatigueCost + infrastructure.postMatchFatigueRecovery));
         let nextForm = Math.max(35, Math.min(100, Number(player.form ?? 100) + (verifiedMinutesPlayed >= 45 ? 1 : -1)));
         let tilt = Math.max(0, Number(player.tilt || 0));
 
@@ -397,7 +363,7 @@ export async function applyMatchConsequencesAction(
           const talentFactor = 0.70 + talent / 100;
           const ceilingFactor = current >= cap * 0.90 ? 0.25 : current >= cap * 0.80 ? 0.55 : 1;
           const minutesFactor = Math.max(0, Math.min(1.25, verifiedMinutesPlayed / 90));
-          const gain = 0.35 * ageFactor * talentFactor * ceilingFactor * minutesFactor;
+          const gain = 0.35 * ageFactor * talentFactor * ceilingFactor * minutesFactor * trainingMultiplier;
           const nextProgress = currentProgress + gain;
           if (nextProgress >= 1 && current < cap) {
             stats[focus] = Math.min(cap, current + Math.max(1, Math.floor(nextProgress)));
@@ -421,24 +387,36 @@ export async function applyMatchConsequencesAction(
           tilt = Math.max(0, tilt - 6);
         }
 
-        return { ...player, proStats: stats, trainingProgress: progress, skillCaps: caps, skillInclinations: inclinations, fatigue: nextFatigue, form: nextForm, tilt };
+        const injury = resolveMatchInjury(player, {
+          matchId: safeMatchId,
+          matchType: safeMatchType,
+          minutesPlayed: verifiedMinutesPlayed,
+          injuryRiskMultiplier: infrastructure.injuryRiskMultiplier,
+          healingSpeedMultiplier: infrastructure.healingSpeedMultiplier,
+          tactics: data.tactics || data.tacticalSettings || {},
+          nowMs: now,
+        });
+        if (injury) newlyInjuredPlayerIds.push(String(player.id));
+
+        return { ...player, ...(injury || {}), proStats: stats, trainingProgress: progress, skillCaps: caps, skillInclinations: inclinations, fatigue: nextFatigue, form: nextForm, tilt };
       });
       t.update(profileRef, {
         ownedPlayers: updated,
         updatedAt: FieldValue.serverTimestamp(),
-        lastMatchConsequences: { matchId: safeMatchId, matchType: safeMatchType, minutesPlayed: verifiedMinutesPlayed },
+        lastMatchConsequences: { matchId: safeMatchId, matchType: safeMatchType, minutesPlayed: verifiedMinutesPlayed, trainingMultiplier, fatigueRecoveryBonus: infrastructure.postMatchFatigueRecovery, newlyInjuredPlayerIds, injuryCount: newlyInjuredPlayerIds.length },
       });
       t.create(receiptRef, {
         userId,
         matchId: safeMatchId,
         matchType: safeMatchType,
         playerIds: [...ids],
+        injuredPlayerIds: newlyInjuredPlayerIds,
         minutesPlayed: verifiedMinutesPlayed,
         createdAt: FieldValue.serverTimestamp(),
       });
-      return { duplicate: false };
+      return { duplicate: false, newlyInjuredPlayerIds };
     });
-    return { success: true, duplicate: transactionResult.duplicate };
+    return { success: true, duplicate: transactionResult.duplicate, newlyInjuredPlayerIds: transactionResult.newlyInjuredPlayerIds || [] };
   } catch (e: any) {
     return { success: false, error: e?.message || 'MATCH_CONSEQUENCES_FAILED' };
   }

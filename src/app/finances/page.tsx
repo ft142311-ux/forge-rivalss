@@ -1,7 +1,10 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useGameState } from '../lib/store';
+import { useUser } from '@/firebase';
+import { getMyFinanceLedgerAction } from '@/app/actions/finances-server';
+import { buildFinanceLedgerAnalytics } from '@/app/lib/finance-ledger-utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { 
@@ -9,9 +12,9 @@ import {
   TrendingUp, FileText, BarChart3, Wallet, 
   Landmark, PiggyBank, History,
   CheckCircle2, XCircle, ArrowUpRight,
-  ShoppingCart, Info, Crown
+  ShoppingCart, Crown
 } from 'lucide-react';
-import { cn, formatCurrency } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { getMoscowTime } from '@/app/lib/time-utils';
@@ -35,10 +38,53 @@ type FinanceTab =
   | 'match_reports';
 
 export default function FinancesPage() {
+  const { user, isUserLoading } = useUser();
   const { language, isLoaded, credits, ownedPlayers, staff, arena, managerSkills, isPremium } = useGameState();
   const [activeTab, setActiveTab] = useState<FinanceTab>('menu');
+  const [ledger, setLedger] = useState<any[]>([]);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState<string | null>(null);
+  const [ledgerTruncated, setLedgerTruncated] = useState(false);
 
-  if (!isLoaded) return <LoadingScreen />;
+  useEffect(() => {
+    if (!isLoaded || isUserLoading || !user) {
+      setLedger([]);
+      setLedgerLoading(false);
+      setLedgerError(null);
+      setLedgerTruncated(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLedgerLoading(true);
+    setLedgerError(null);
+    (async () => {
+      try {
+        const result = await getMyFinanceLedgerAction(await user.getIdToken());
+        if (!result?.success) throw new Error(result?.error || 'FINANCE_HISTORY_UNAVAILABLE');
+        if (!cancelled) {
+          setLedger(Array.isArray(result.transactions) ? result.transactions : []);
+          setLedgerTruncated(result.truncated === true);
+        }
+      } catch (error: any) {
+        if (!cancelled) {
+          setLedger([]);
+          setLedgerError(String(error?.message || 'FINANCE_HISTORY_UNAVAILABLE'));
+        }
+      } finally {
+        if (!cancelled) setLedgerLoading(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [isLoaded, isUserLoading, user]);
+
+  const financeAnalytics = useMemo(
+    () => buildFinanceLedgerAnalytics(ledger),
+    [ledger],
+  );
+
+  if (!isLoaded || isUserLoading) return <LoadingScreen />;
 
   const translations = {
     en: {
@@ -107,19 +153,11 @@ export default function FinancesPage() {
 
   const t = translations[language as keyof typeof translations] || translations.ru;
 
-  const chartData = [
-    { day: "1", credits: credits * 0.7 },
-    { day: "2", credits: credits * 0.8 },
-    { day: "3", credits: credits * 0.75 },
-    { day: "4", credits: credits * 0.9 },
-    { day: "5", credits: credits * 0.85 },
-    { day: "6", credits: credits * 0.95 },
-    { day: "7", credits: credits },
-  ];
+  const chartData = financeAnalytics.chartData;
 
   const chartConfig = {
-    credits: {
-      label: "Credits",
+    netChange: {
+      label: "Net credit flow",
       color: "hsl(var(--primary))",
     },
   } satisfies ChartConfig;
@@ -230,56 +268,50 @@ export default function FinancesPage() {
       case 'charts':
         return (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500 pb-6">
-            <Card className="glass-card border-white/5">
-              <CardContent className="p-4">
-                <h3 className="text-[10px] font-black uppercase tracking-widest text-accent mb-6">Cashflow Dynamics (Weekly)</h3>
-                <div className="h-64 w-full">
-                   <ChartContainer config={chartConfig}>
-                    <AreaChart
-                      data={chartData}
-                      margin={{ left: -20, right: 12, top: 10, bottom: 0 }}
-                    >
-                      <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis 
-                        dataKey="day" 
-                        tickLine={false} 
-                        axisLine={false} 
-                        tickMargin={8}
-                        tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 10 }}
-                      />
-                      <YAxis 
-                        tickLine={false} 
-                        axisLine={false}
-                        tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 10 }}
-                        tickFormatter={(val) => `${(val / 1000000).toFixed(1)}M`}
-                      />
-                      <ChartTooltip content={<ChartTooltipContent />} />
-                      <Area
-                        type="monotone"
-                        dataKey="credits"
-                        stroke="var(--color-credits)"
-                        fill="var(--color-credits)"
-                        fillOpacity={0.1}
-                        strokeWidth={2}
-                      />
-                    </AreaChart>
-                  </ChartContainer>
+            {ledgerLoading ? (
+              <p className="text-xs text-muted-foreground text-center py-8">{language === 'ru' ? 'Загружаем финансовый журнал…' : 'Loading finance ledger…'}</p>
+            ) : ledgerError ? (
+              <Card className="border-destructive/30 bg-destructive/5"><CardContent className="p-4 text-xs text-destructive">{ledgerError}</CardContent></Card>
+            ) : (
+              <>
+                <Card className="glass-card border-white/5">
+                  <CardContent className="p-4">
+                    <h3 className="text-[10px] font-black uppercase tracking-widest text-accent mb-2">{language === 'ru' ? 'ФАКТИЧЕСКОЕ ДВИЖЕНИЕ КРЕДИТОВ · 7 ДНЕЙ' : 'ACTUAL CREDIT FLOW · 7 DAYS'}</h3>
+                    <p className="text-[9px] text-muted-foreground mb-5">{language === 'ru' ? 'Суммы взяты из проведённых операций, а не из прогнозной модели.' : 'Amounts come from posted ledger entries, not a forecast model.'}</p>
+                    {financeAnalytics.hasActivity ? (
+                      <div className="h-64 w-full">
+                        <ChartContainer config={chartConfig}>
+                          <AreaChart data={chartData} margin={{ left: -20, right: 12, top: 10, bottom: 0 }}>
+                            <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                            <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 10 }} />
+                            <YAxis tickLine={false} axisLine={false} tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 10 }} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
+                            <ChartTooltip content={<ChartTooltipContent />} />
+                            <Area type="monotone" dataKey="netChange" stroke="var(--color-netChange)" fill="var(--color-netChange)" fillOpacity={0.1} strokeWidth={2} />
+                          </AreaChart>
+                        </ChartContainer>
+                      </div>
+                    ) : (
+                      <p className="py-12 text-center text-xs text-muted-foreground">{language === 'ru' ? 'За последние 7 дней операций по кредитам не было.' : 'No credit transactions were posted in the last 7 days.'}</p>
+                    )}
+                  </CardContent>
+                </Card>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl border border-green-500/20 bg-green-500/10 p-3 text-center">
+                    <p className="text-[8px] uppercase text-muted-foreground font-black">{language === 'ru' ? 'Доходы' : 'Income'}</p>
+                    <p className="text-sm font-bold text-green-400">+{financeAnalytics.income.toLocaleString()} €</p>
+                  </div>
+                  <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-center">
+                    <p className="text-[8px] uppercase text-muted-foreground font-black">{language === 'ru' ? 'Расходы' : 'Expenses'}</p>
+                    <p className="text-sm font-bold text-red-400">−{financeAnalytics.expenses.toLocaleString()} €</p>
+                  </div>
+                  <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-center">
+                    <p className="text-[8px] uppercase text-muted-foreground font-black">{language === 'ru' ? 'Итог' : 'Net'}</p>
+                    <p className={cn('text-sm font-bold', financeAnalytics.netChange >= 0 ? 'text-primary' : 'text-red-400')}>{financeAnalytics.netChange > 0 ? '+' : ''}{financeAnalytics.netChange.toLocaleString()} €</p>
+                  </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <div className="grid grid-cols-2 gap-3">
-               <div className="bg-green-500/10 p-4 rounded-xl border border-green-500/20 text-center">
-                  <ArrowUpRight className="w-5 h-5 text-green-400 mx-auto mb-1" />
-                  <p className="text-[8px] uppercase text-muted-foreground font-black">Net Growth</p>
-                  <p className="text-sm font-bold text-green-400">+12.5%</p>
-               </div>
-               <div className="bg-blue-500/10 p-4 rounded-xl border border-blue-500/20 text-center">
-                  <TrendingUp className="w-5 h-5 text-blue-400 mx-auto mb-1" />
-                  <p className="text-[8px] uppercase text-muted-foreground font-black">Efficiency</p>
-                  <p className="text-sm font-bold text-blue-400">Optimal</p>
-               </div>
-            </div>
+                {ledgerTruncated && <p className="text-[9px] text-amber-400">{language === 'ru' ? 'Показаны последние 500 операций за период; итог может быть неполным.' : 'Showing the latest 500 entries; totals may be incomplete.'}</p>}
+              </>
+            )}
           </div>
         );
 
@@ -309,18 +341,64 @@ export default function FinancesPage() {
         );
       }
 
-      case 'match_reports':
-      case 'budget':
+      case 'reports':
         return (
-          <div className="py-20 text-center opacity-30 animate-in fade-in duration-500 pb-6">
-            <div className="w-16 h-16 rounded-full border-2 border-dashed border-muted-foreground mx-auto mb-4 flex items-center justify-center">
-              <FileText className="w-8 h-8" />
-            </div>
-            <p className="text-xs font-black uppercase tracking-widest leading-relaxed">
-              Section data is being synthesized.<br/>Check back after the next match.
-            </p>
+          <div className="space-y-3 pb-6">
+            {ledgerLoading ? <p className="py-8 text-center text-xs text-muted-foreground">{language === 'ru' ? 'Загружаем операции…' : 'Loading transactions…'}</p>
+              : ledgerError ? <Card className="border-destructive/30 bg-destructive/5"><CardContent className="p-4 text-xs text-destructive">{ledgerError}</CardContent></Card>
+              : financeAnalytics.recentTransactions.length ? financeAnalytics.recentTransactions.map((entry: any) => (
+                <Card key={entry.id} className="glass-card border-white/5">
+                  <CardContent className="p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate">{entry.description || entry.type}</p>
+                      <p className="mt-1 text-[9px] text-muted-foreground">{entry.type} · {entry.timestamp ? new Date(entry.timestamp).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-GB') : '—'}</p>
+                    </div>
+                    <span className={cn('shrink-0 text-xs font-black', entry.amount >= 0 ? 'text-green-400' : 'text-red-400')}>{entry.amount > 0 ? '+' : ''}{entry.amount.toLocaleString()} {entry.currency === 'crystals' ? '💎' : '€'}</span>
+                  </CardContent>
+                </Card>
+              )) : <p className="py-12 text-center text-xs text-muted-foreground">{language === 'ru' ? 'За последние 7 дней операций нет.' : 'No transactions were posted in the last 7 days.'}</p>}
+            {ledgerTruncated && <p className="text-[9px] text-amber-400">{language === 'ru' ? 'Отображаются последние 500 операций.' : 'Showing the latest 500 transactions.'}</p>}
           </div>
         );
+
+      case 'match_reports':
+        return (
+          <div className="space-y-3 pb-6">
+            {ledgerLoading ? <p className="py-8 text-center text-xs text-muted-foreground">{language === 'ru' ? 'Загружаем доходы от матчей…' : 'Loading match revenue…'}</p>
+              : ledgerError ? <Card className="border-destructive/30 bg-destructive/5"><CardContent className="p-4 text-xs text-destructive">{ledgerError}</CardContent></Card>
+              : financeAnalytics.matchRevenue.length ? financeAnalytics.matchRevenue.map((entry: any) => (
+                <Card key={entry.id} className="glass-card border-white/5">
+                  <CardContent className="p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate">{entry.description || (language === 'ru' ? 'Доход от матча' : 'Match revenue')}</p>
+                      <p className="mt-1 text-[9px] text-muted-foreground">{entry.referenceId || '—'} · {entry.timestamp ? new Date(entry.timestamp).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-GB') : '—'}</p>
+                    </div>
+                    <span className="shrink-0 text-xs font-black text-green-400">+{entry.amount.toLocaleString()} €</span>
+                  </CardContent>
+                </Card>
+              )) : <p className="py-12 text-center text-xs text-muted-foreground">{language === 'ru' ? 'Доходов от матчей за последние 7 дней пока нет.' : 'No match revenue was posted in the last 7 days.'}</p>}
+          </div>
+        );
+
+      case 'budget': {
+        const playerSalary = ownedPlayers.reduce((sum: number, player: any) => sum + Math.max(0, Number(player.salary || 0)), 0);
+        const staffSalary = Object.values(staff || {}).reduce((sum: number, member: any) => sum + Math.max(0, Number((member as any)?.salary || 0)), 0);
+        const nextPayroll = playerSalary + staffSalary;
+        const afterPayroll = credits - nextPayroll;
+        return (
+          <div className="space-y-4 pb-6">
+            <Card className="glass-card border-primary/20 bg-primary/5"><CardContent className="p-5">
+              <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">{language === 'ru' ? 'Баланс клуба' : 'Club balance'}</p>
+              <p className="mt-1 text-2xl font-black text-primary">{credits.toLocaleString()} €</p>
+            </CardContent></Card>
+            <div className="grid grid-cols-2 gap-3">
+              <Card className="glass-card"><CardContent className="p-4"><p className="text-[9px] uppercase text-muted-foreground">{language === 'ru' ? 'Следующая зарплата' : 'Next payroll'}</p><p className="mt-1 text-lg font-black">{nextPayroll.toLocaleString()} €</p></CardContent></Card>
+              <Card className="glass-card"><CardContent className="p-4"><p className="text-[9px] uppercase text-muted-foreground">{language === 'ru' ? 'После зарплаты' : 'After payroll'}</p><p className={cn('mt-1 text-lg font-black', afterPayroll >= 0 ? 'text-green-400' : 'text-red-400')}>{afterPayroll.toLocaleString()} €</p></CardContent></Card>
+            </div>
+            <p className="text-[9px] text-muted-foreground">{language === 'ru' ? 'Расчёт учитывает текущий состав и нанятый персонал. Это оценка ближайшего списания, не резервирование средств.' : 'Estimate based on the current roster and hired staff. This is the next payroll estimate, not a reserved balance.'}</p>
+          </div>
+        );
+      }
 
       default: return null;
     }
@@ -349,8 +427,8 @@ export default function FinancesPage() {
            </Card>
            <Card className="glass-card bg-accent/5 border-accent/20">
              <CardContent className="p-4 text-center">
-                <p className="text-[8px] font-black text-muted-foreground uppercase mb-1">Weekly Profit</p>
-                <p className="text-xl font-headline font-black italic text-accent">+1.2M €</p>
+                <p className="text-[8px] font-black text-muted-foreground uppercase mb-1">{language === 'ru' ? 'Чистый поток · 7 дней' : '7-day net flow'}</p>
+                <p className={cn("text-xl font-headline font-black italic", financeAnalytics.netChange >= 0 ? "text-accent" : "text-red-400")}>{financeAnalytics.netChange > 0 ? '+' : ''}{financeAnalytics.netChange.toLocaleString()} €</p>
              </CardContent>
            </Card>
         </div>

@@ -1,5 +1,16 @@
 export type AuctionCurrency = 'credits' | 'crystals';
 
+/** Normalize manager IDs from persisted auction documents; blank legacy fields are not identities. */
+export function normalizeAuctionUserId(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Resolve canonical and legacy bidder fields without letting a blank canonical value mask a valid UID alias. */
+export function resolveAuctionBidderId(lot: any): string {
+  if (!lot || typeof lot !== 'object') return '';
+  return normalizeAuctionUserId(lot.highestBidderId) || normalizeAuctionUserId(lot.highestBidderUid);
+}
+
 /** Legacy lots without a currency field are credit-denominated. */
 export function resolveAuctionCurrency(value: unknown): AuctionCurrency {
   if (value === undefined || value === null || value === '') return 'credits';
@@ -9,7 +20,12 @@ export function resolveAuctionCurrency(value: unknown): AuctionCurrency {
 
 /** A system seller is valid only when the lot is explicitly marked as a system lot. */
 export function isSystemAuctionSeller(sellerId: unknown, isSystem: unknown): boolean {
-  return sellerId === 'system' && isSystem === true;
+  return normalizeAuctionUserId(sellerId) === 'system' && isSystem === true;
+}
+
+/** A quarantined lot is immutable to ordinary market workflows until reconciled. */
+export function isAuctionLotRecoveryLocked(lot: any): boolean {
+  return Boolean(lot && typeof lot === 'object' && lot.status === 'recovery_required');
 }
 
 export function normalizeAuctionBalance(value: unknown): number {
@@ -39,7 +55,7 @@ export function resolveAuctionPrice(currentBid: unknown, startingPrice: unknown,
   return amount;
 }
 
-function resolveRecordedEscrowAmount(value: unknown): number {
+export function resolveRecordedAuctionEscrowAmount(value: unknown): number {
   if (value === undefined || value === null || value === '') return 0;
   if (typeof value !== 'number' && typeof value !== 'string') {
     throw new Error('AUCTION_ESCROW_AMOUNT_INVALID');
@@ -69,6 +85,44 @@ export function resolveAuctionMaxBid(value: unknown, fallback: number): number {
   return amount;
 }
 
+/**
+ * Resolve the single authoritative bid ceiling shared by server transactions
+ * and the transfer-market UI. Standard and PRO lots scale from the live bid
+ * (or a higher opening price); Youth lots retain their four-times-current-bid
+ * cap. A persisted lot ceiling may narrow, but never expand, entitlements.
+ */
+export function resolveAuctionBidLimits({
+  currentBid,
+  startingPrice,
+  configuredMaxBid,
+  maxBidMultiplier,
+  marketKind,
+}: {
+  currentBid: number;
+  startingPrice: unknown;
+  configuredMaxBid: unknown;
+  maxBidMultiplier: number;
+  marketKind: 'standard' | 'pro' | 'youth';
+}): { currentBid: number; maxBid: number } {
+  if (!Number.isSafeInteger(currentBid) || currentBid < 0 ||
+      !Number.isFinite(maxBidMultiplier) || maxBidMultiplier <= 0) {
+    throw new Error('MARKET_BID_LIMITS_INVALID');
+  }
+  const maxBidBase = marketKind === 'youth'
+    ? currentBid
+    : Math.max(currentBid, resolveAuctionMaxBid(startingPrice, currentBid));
+  const entitlementMaxBid = Math.floor(maxBidBase * maxBidMultiplier);
+  const defaultMaxBid = marketKind === 'youth'
+    ? Math.min(currentBid * 4, entitlementMaxBid)
+    : entitlementMaxBid;
+  if (!Number.isSafeInteger(entitlementMaxBid) || !Number.isSafeInteger(defaultMaxBid)) {
+    throw new Error('MARKET_BID_LIMITS_INVALID');
+  }
+  const maxBid = Math.min(resolveAuctionMaxBid(configuredMaxBid, defaultMaxBid), entitlementMaxBid);
+  if (!Number.isSafeInteger(maxBid) || maxBid < 0) throw new Error('MARKET_BID_LIMITS_INVALID');
+  return { currentBid, maxBid };
+}
+
 export function resolveAuctionEscrow({
   currency,
   escrowCurrency,
@@ -84,7 +138,7 @@ export function resolveAuctionEscrow({
   bidderId: string;
   buyerExists: boolean;
 }) {
-  const amount = resolveRecordedEscrowAmount(escrowedAmount);
+  const amount = resolveRecordedAuctionEscrowAmount(escrowedAmount);
   if (amount <= 0) {
     return { amount: 0, hasRecordedEscrow: false, hasValidEscrow: false };
   }
@@ -118,7 +172,7 @@ export function resolvePreviousAuctionBidEscrow({
   currentBid: number;
   previousBidderId: string;
 }) {
-  const amount = resolveRecordedEscrowAmount(escrowedAmount);
+  const amount = resolveRecordedAuctionEscrowAmount(escrowedAmount);
   if (amount <= 0) return 0;
   if (escrowCurrency !== currency) {
     throw new Error('AUCTION_ESCROW_CURRENCY_MISMATCH');
@@ -138,7 +192,8 @@ export function resolvePreviousAuctionBidEscrow({
  */
 export function canPruneUnbidSystemAuctionLot(lot: any): boolean {
   if (!lot || typeof lot !== 'object') return false;
-  if (String(lot.highestBidderId || lot.highestBidderUid || '').trim()) return false;
+  if (isAuctionLotRecoveryLocked(lot)) return false;
+  if (resolveAuctionBidderId(lot)) return false;
   const rawEscrow = lot.escrowedAmount;
   if (rawEscrow === undefined || rawEscrow === null || rawEscrow === 0 || rawEscrow === '0' || rawEscrow === '') {
     return true;

@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
-import { useGameState, Gift } from '@/app/lib/store';
+import { useGameState, Gift, GiftHistoryEntry } from '@/app/lib/store';
 import { collection, query, where, doc, getDocs, writeBatch } from 'firebase/firestore';
 import { 
   ChevronLeft, UserCheck, Shield, User,
@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { cn } from '@/lib/utils';
 import { getMoscowTime } from '@/app/lib/time-utils';
+import { normalizeFriendConnections } from '@/app/lib/friends';
 import { useToast } from '@/hooks/use-toast';
 import {
   Dialog,
@@ -32,10 +33,11 @@ export default function FriendsListPage() {
   const router = useRouter();
   const db = useFirestore();
   const { toast } = useToast();
-  const { language, isLoaded, activeLicenseTier, availableGiftsToSend = [], sendGift } = useGameState();
+  const { language, isLoaded, activeLicenseTier, availableGiftsToSend = [], receivedGifts = [], giftLootInventory = [], giftHistory = [], sendGift, claimGift } = useGameState();
   const [selectedFriend, setSelectedFriend] = useState<{id: string, name: string} | null>(null);
   const [showGiftModal, setShowGiftModal] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [claimingGiftId, setClaimingGiftId] = useState<string | null>(null);
   const [isActionProcessing, setIsActionProcessing] = useState(false);
 
   const isSTier = activeLicenseTier === 1;
@@ -62,16 +64,11 @@ export default function FriendsListPage() {
   const { data: outgoingFriends, isLoading: isOutLoading } = useCollection(outgoingQuery);
   const { data: incomingFriends, isLoading: isInLoading } = useCollection(incomingQuery);
 
-  const friends = useMemo(() => {
-    const list: any[] = [];
-    if (outgoingFriends) {
-      outgoingFriends.forEach(f => list.push({ id: f.toId, name: f.toName }));
-    }
-    if (incomingFriends) {
-      incomingFriends.forEach(f => list.push({ id: f.fromId, name: f.fromName }));
-    }
-    return list;
-  }, [outgoingFriends, incomingFriends]);
+  const friends = useMemo(() => normalizeFriendConnections(
+    outgoingFriends || [],
+    incomingFriends || [],
+    user?.uid || '',
+  ), [outgoingFriends, incomingFriends, user?.uid]);
 
   useEffect(() => {
     if (!isUserLoading && !user) {
@@ -100,7 +97,8 @@ export default function FriendsListPage() {
       giftSub: "Select a gift to send to",
       noGifts: "No gifts available today",
       noGiftsDesc: "Gifts reset every 24 hours at 00:00 MSK.",
-      offline: "OFFLINE: Alliance node unavailable."
+      offline: "OFFLINE: Alliance node unavailable.",
+      inbox: "RECEIVED GIFTS", claim: "CLAIM", loot: "SECRET CHEST LOOT", from: "FROM", giftHistory: "GIFT HISTORY", sent: "SENT", received: "RECEIVED", claimed: "CLAIMED"
     },
     ru: {
       title: "МОИ ДРУЗЬЯ",
@@ -122,7 +120,8 @@ export default function FriendsListPage() {
       giftSub: "Выберите подарок для",
       noGifts: "На сегодня подарков нет",
       noGiftsDesc: "Подарки выдаются каждые 24 часа в 00:00 МСК.",
-      offline: "ОФЛАЙН: Узел альянса недоступен."
+      offline: "ОФЛАЙН: Узел альянса недоступен.",
+      inbox: "ПОЛУЧЕННЫЕ ПОДАРКИ", claim: "ЗАБРАТЬ", loot: "ДОБЫЧА СЕКРЕТНОГО СУНДУКА", from: "ОТ", giftHistory: "ИСТОРИЯ ПОДАРКОВ", sent: "ОТПРАВЛЕН", received: "ПОЛУЧЕН", claimed: "АКТИВИРОВАН"
     }
   }[language as 'en' | 'ru'];
 
@@ -208,6 +207,85 @@ export default function FriendsListPage() {
           <p className="text-muted-foreground text-[10px] uppercase tracking-widest">{t.subtitle}</p>
         </div>
       </header>
+
+      {(receivedGifts.length > 0 || giftLootInventory.length > 0 || giftHistory.length > 0) && (
+        <section className="mb-6 space-y-3">
+          {receivedGifts.length > 0 && (
+            <Card className="glass-card border-accent/20 bg-accent/5">
+              <CardContent className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-black uppercase tracking-widest text-accent">{t.inbox}</h2>
+                  <Badge variant="outline" className="border-accent/30 text-accent">{receivedGifts.length}</Badge>
+                </div>
+                {receivedGifts.map((gift: Gift) => (
+                  <div key={gift.id} className="rounded-xl border border-white/10 bg-background/50 p-3 flex items-center gap-3">
+                    <div className="rounded-lg bg-accent/10 p-2"><GiftIcon className="w-5 h-5 text-accent" /></div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold uppercase text-white truncate">{gift.label}</p>
+                      <p className="text-[9px] text-muted-foreground uppercase mt-1">{t.from}: {gift.senderName || 'Manager'}</p>
+                    </div>
+                    <Button size="sm" className="h-8 px-3 text-[9px] font-black uppercase" disabled={!!claimingGiftId}
+                      onClick={async () => {
+                        setClaimingGiftId(gift.id);
+                        try { await claimGift(gift); } finally { setClaimingGiftId(null); }
+                      }}>
+                      {claimingGiftId === gift.id ? <Loader2 className="w-4 h-4 animate-spin" /> : t.claim}
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+          {giftHistory.length > 0 && (
+            <Card className="glass-card border-white/10">
+              <CardContent className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground">{t.giftHistory}</h2>
+                  <Badge variant="outline">{Math.min(giftHistory.length, 50)}</Badge>
+                </div>
+                {[...giftHistory].slice(-12).reverse().map((entry: GiftHistoryEntry, index: number) => {
+                  const statusLabel = entry.status === 'claimed' ? t.claimed : entry.direction === 'sent' ? t.sent : t.received;
+                  const counterpart = entry.direction === 'sent' ? entry.recipientName : entry.senderName;
+                  const date = new Date(entry.claimedAt || entry.createdAt);
+                  const dateLabel = Number.isNaN(date.getTime()) ? '' : date.toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+                  const effect = entry.effect || {};
+                  const effectLabel = effect.currency
+                    ? '+' + Number(effect.amount || 0).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US') + (effect.currency === 'crystals' ? ' 💎' : ' €')
+                    : effect.hoursReduced ? (language === 'ru' ? 'Строительство: −' : 'Construction: −') + effect.hoursReduced + ' h'
+                    : effect.playersRestored ? (language === 'ru' ? 'Восстановлено игроков: ' : 'Players restored: ') + effect.playersRestored
+                    : effect.loot?.name ? (language === 'ru' ? 'Предмет: ' : 'Item: ') + effect.loot.name
+                    : effect.skill ? (language === 'ru' ? 'Навык: ' : 'Skill: ') + effect.skill
+                    : '';
+                  return (
+                    <div key={entry.giftId + ':' + entry.direction + ':' + index} className="flex items-center gap-3 rounded-lg bg-background/40 px-3 py-2">
+                      <div className="rounded-lg bg-secondary/60 p-2"><GiftIcon className="h-4 w-4 text-muted-foreground" /></div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[11px] font-bold">{entry.label}</p>
+                        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">{entry.direction === 'sent' ? t.sent : t.from + ': ' + (counterpart || 'Manager')} · {dateLabel}</p>
+                        {effectLabel && <p className="mt-0.5 truncate text-[9px] text-emerald-400">{effectLabel}</p>}
+                      </div>
+                      <Badge variant="outline" className="shrink-0 text-[8px]">{statusLabel}</Badge>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+          {giftLootInventory.length > 0 && (
+            <Card className="glass-card border-yellow-500/20 bg-yellow-500/5">
+              <CardContent className="p-4 space-y-2">
+                <h2 className="text-xs font-black uppercase tracking-widest text-yellow-400">{t.loot}</h2>
+                {giftLootInventory.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between rounded-lg bg-background/40 px-3 py-2">
+                    <span className="text-xs font-bold text-white">{item.name}</span>
+                    <Badge variant="outline" className="border-yellow-500/30 text-yellow-400">{item.rarity}</Badge>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </section>
+      )}
 
       <div className="space-y-2">
         {(isOutLoading || isInLoading) ? (

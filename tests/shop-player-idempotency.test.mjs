@@ -38,7 +38,7 @@ test('shop client persists the same creation operation across an ambiguous reque
   const handlerEnd = page.indexOf('const handleBuyDiamonds', handlerStart);
   const handler = page.slice(handlerStart, handlerEnd);
   assert.ok(handler.indexOf('if (!res.success)') < handler.indexOf('clearPendingPlayerCreationOperationId(userId, fingerprint)'));
-  assert.match(handler, /catch \(e: any\) \{\s*toast/);
+  assert.match(handler, /catch \(e: any\) \{\s*const code = String\(e\?\.message[\s\S]*toast/);
   assert.doesNotMatch(handler.slice(handler.indexOf('catch (e: any)'), handler.indexOf('finally')), /clearPendingPlayerCreationOperationId/);
 });
 
@@ -49,19 +49,19 @@ test('license purchase retry cannot debit twice because the tier transition is s
   const license = action.slice(start, end);
   assert.match(license, /tier !== current - 1/);
   assert.match(license, /crystals: crystals - cost,[\s\S]*activeLicenseTier: tier/);
-  assert.match(license, /t\.set\(tx,[\s\S]*type: 'LICENSE_PURCHASE'/);
+  assert.match(license, /t\.create\(tx,[\s\S]*type: 'LICENSE_PURCHASE'/);
   assert.ok(license.indexOf('tier !== current - 1') < license.indexOf('crystals: crystals - cost'));
 });
 
-test('premium purchase retry is rejected while the first purchase remains active', () => {
+test('premium renewal extends the active term and the transaction receipt prevents duplicate debit', () => {
   const start = action.indexOf('export async function purchasePremiumShopAction');
   const end = action.indexOf('export async function purchaseDiamondPackAction', start);
   const premium = action.slice(start, end);
-  assert.match(premium, /data\.isPremium === true && currentUntil > now/);
-  assert.match(premium, /throw new Error\('PREMIUM_ALREADY_ACTIVE'\)/);
+  assert.match(premium, /const currentUntil = data\.isPremium === true \? readTimestampMillis\(data\.premiumUntil\) : 0/);
+  assert.match(premium, /const extensionBase = currentUntil > now \? currentUntil : now/);
   assert.match(premium, /crystals: crystals - cost,[\s\S]*isPremium: true,[\s\S]*premiumUntil/);
-  assert.match(premium, /t\.set\(tx,[\s\S]*type: 'PREMIUM_PURCHASE'/);
-  assert.ok(premium.indexOf('PREMIUM_ALREADY_ACTIVE') < premium.indexOf('crystals: crystals - cost'));
+  assert.match(premium, /t\.create\(tx,[\s\S]*type: 'PREMIUM_PURCHASE'/);
+  assert.ok(premium.indexOf('extensionBase') < premium.indexOf('crystals: crystals - cost'));
 });
 
 test('diamond pack retries reject reuse of an operation id for a different product', () => {

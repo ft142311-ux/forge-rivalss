@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { INACTIVITY_WINDOW_MS, resolveClubInactivity } = require('../functions/club-inactivity-policy.js');
+const { INACTIVITY_WINDOW_MS, resolveClubInactivity, resolveCupRetirementFence } = require('../functions/club-inactivity-policy.js');
 
 const NOW = Date.parse('2026-11-13T12:00:00.000Z');
 
@@ -83,3 +83,52 @@ test('allows retirement evaluation when app-activity record is absent', () => {
   assert.equal(resolveClubInactivity(oldSignIn, NOW, undefined, null).eligible, true);
   assert.equal(resolveClubInactivity(oldSignIn, NOW, undefined, undefined).eligible, true);
 });
+test('active Pyramid Cup participants are protected from inactivity retirement until Cup completion', () => {
+  const uid = 'human-cup-participant';
+  assert.deepEqual(resolveCupRetirementFence({
+    id: 'cup_s1_lALPHA', status: 'active', participants: [{ id: uid, isBot: false }],
+  }, uid), { defer: true, reason: 'ACTIVE_CUP_PARTICIPANT', cupId: 'cup_s1_lALPHA' });
+  assert.deepEqual(resolveCupRetirementFence({
+    id: 'cup_s1_lALPHA', status: 'completed', participants: [{ id: uid, isBot: false }],
+  }, uid), { defer: false });
+  assert.deepEqual(resolveCupRetirementFence({
+    id: 'cup_s1_lALPHA', status: 'active', participants: [{ id: 'another-club', isBot: false }],
+  }, uid), { defer: false });
+  assert.deepEqual(resolveCupRetirementFence({
+    id: 'cup_s1_lALPHA', status: 'active', participants: [{ id: uid, isBot: true }],
+  }, uid), { defer: false });
+});
+
+test('unknown active Cup state fails closed for inactivity retirement', () => {
+  assert.deepEqual(resolveCupRetirementFence({
+    id: 'cup_s1_lALPHA', status: 'active',
+  }, 'human-cup-participant'), { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN' });
+  assert.deepEqual(resolveCupRetirementFence({
+    id: 'cup_s1_lALPHA', status: 'unexpected', participants: [],
+  }, 'human-cup-participant'), { defer: true, reason: 'CUP_STATE_UNKNOWN' });
+});
+
+test('a prepared next-season Cup protects its human participants after the active Cup completes', () => {
+  const uid = 'human-prepared-cup-participant';
+  const result = resolveCupRetirementFence([
+    { id: 'cup_s7_lALPHA', status: 'completed', participants: [{ id: uid, isBot: false }] },
+    { id: 'cup_s8_lALPHA', status: 'active', participants: [{ id: uid, isBot: false }] },
+  ], uid);
+  assert.deepEqual(result, { defer: true, reason: 'ACTIVE_CUP_PARTICIPANT', cupId: 'cup_s8_lALPHA' });
+});
+
+test('active Cup participant identity corruption fails closed', () => {
+  const uid = 'human-prepared-cup-participant';
+  for (const participants of [
+    [{ id: uid, isBot: false }, { id: uid, isBot: true }],
+    [{ id: uid }],
+    [],
+  ]) {
+    const result = resolveCupRetirementFence({
+      id: 'cup_s8_lALPHA', status: 'active', participants,
+    }, uid);
+    assert.equal(result.defer, true);
+    assert.equal(result.reason, 'CUP_PARTICIPANTS_UNKNOWN');
+  }
+});
+

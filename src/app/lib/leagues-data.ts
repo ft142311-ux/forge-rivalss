@@ -107,9 +107,13 @@ export function generateSeasonCalendar(teams: any[], seasonNumber: number, leagu
         homeId: home.id,
         homeName: home.name,
         homeRank: Number(home.rank),
+        ...(Number.isSafeInteger(Number(home.clubCreatedAtMs)) && Number(home.clubCreatedAtMs) > 0
+          ? { homeClubCreatedAtMs: Number(home.clubCreatedAtMs) } : {}),
         awayId: away.id,
         awayName: away.name,
         awayRank: Number(away.rank),
+        ...(Number.isSafeInteger(Number(away.clubCreatedAtMs)) && Number(away.clubCreatedAtMs) > 0
+          ? { awayClubCreatedAtMs: Number(away.clubCreatedAtMs) } : {}),
         startTime: getMatchStartUtc(seasonStart, day1),
         type: 'league',
         version: 140,
@@ -129,9 +133,13 @@ export function generateSeasonCalendar(teams: any[], seasonNumber: number, leagu
         homeId: away.id,
         homeName: away.name,
         homeRank: Number(away.rank),
+        ...(Number.isSafeInteger(Number(away.clubCreatedAtMs)) && Number(away.clubCreatedAtMs) > 0
+          ? { homeClubCreatedAtMs: Number(away.clubCreatedAtMs) } : {}),
         awayId: home.id,
         awayName: home.name,
         awayRank: Number(home.rank),
+        ...(Number.isSafeInteger(Number(home.clubCreatedAtMs)) && Number(home.clubCreatedAtMs) > 0
+          ? { awayClubCreatedAtMs: Number(home.clubCreatedAtMs) } : {}),
         startTime: getMatchStartUtc(seasonStart, day2),
         type: 'league',
         version: 140,

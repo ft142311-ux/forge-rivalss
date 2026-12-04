@@ -8,6 +8,158 @@ const CALENDAR_REVISION = 4;
 export type SeasonRecoveryDocument = { id: string; data: Record<string, any> };
 export type SeasonTwoRecoveryDocument = SeasonRecoveryDocument;
 
+function recoveryTimestampToMillis(value: any): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof value.toMillis === 'function') {
+    try { return Number(value.toMillis()); } catch { return NaN; }
+  }
+  if (value && typeof value === 'object' && Number.isFinite(Number(value.seconds))) {
+    return Number(value.seconds) * 1000 + Math.floor(Number(value.nanoseconds || 0) / 1_000_000);
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
+function isHumanRecoveryParticipant(id: string): boolean {
+  return Boolean(id) && !id.startsWith('BOT_');
+}
+
+/** Preserve the immutable club generation when an incomplete season is carried forward. */
+export function buildRecoveryStartingParticipants(sourceGroups: Record<string, any[]>): {
+  ready: true;
+  groups: Record<string, any[]>;
+} | {
+  ready: false;
+  reason: string;
+  group?: string;
+  participantId?: string;
+} {
+  const groups: Record<string, any[]> = {};
+  const seen = new Set<string>();
+  for (const key of expectedRolloverGroups()) {
+    const rows = sourceGroups?.[key];
+    if (!Array.isArray(rows) || rows.length !== TEAMS_PER_GROUP) {
+      return { ready: false, reason: 'SEASON_RECOVERY_PARTICIPANTS_INCOMPLETE', group: key };
+    }
+    const ordered = [...rows].sort((a: any, b: any) => Number(a?.rank) - Number(b?.rank));
+    groups[key] = [];
+    for (let index = 0; index < ordered.length; index++) {
+      const row = ordered[index];
+      const id = String(row?.id || '');
+      if (!id || Number(row?.rank) !== index + 1 || seen.has(id)) {
+        return { ready: false, reason: 'SEASON_RECOVERY_PARTICIPANT_IDENTITY_INVALID', group: key, participantId: id || undefined };
+      }
+      seen.add(id);
+      const isBot = id.startsWith('BOT_');
+      if (row?.isBot === true && !isBot) {
+        return { ready: false, reason: 'SEASON_RECOVERY_BOT_IDENTITY_INVALID', group: key, participantId: id };
+      }
+      if (isHumanRecoveryParticipant(id)) {
+        const clubCreatedAtMs = Number(row?.clubCreatedAtMs);
+        if (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0) {
+          return { ready: false, reason: 'SEASON_RECOVERY_PARTICIPANT_GENERATION_UNVERIFIABLE', group: key, participantId: id };
+        }
+        groups[key].push({
+          id,
+          name: String(row?.name || id),
+          rank: index + 1,
+          isBot: false,
+          clubCreatedAtMs,
+        });
+      } else {
+        groups[key].push({ id, name: String(row?.name || id), rank: index + 1, isBot: true });
+      }
+    }
+  }
+  if (Object.keys(sourceGroups || {}).some(key => !expectedRolloverGroups().includes(key))) {
+    return { ready: false, reason: 'SEASON_RECOVERY_UNEXPECTED_GROUP' };
+  }
+  return { ready: true, groups };
+}
+
+/** A recovery simulation may use a live roster only when its profile is the saved club generation. */
+export function validateRecoveryParticipantProfileGenerations(
+  groups: Record<string, any[]>,
+  profileById: Map<string, any>,
+): { ready: true } | { ready: false; reason: string; participantId: string; expectedCreatedAtMs?: number; actualCreatedAtMs?: number } {
+  for (const key of expectedRolloverGroups()) {
+    for (const row of groups?.[key] || []) {
+      const id = String(row?.id || '');
+      if (!isHumanRecoveryParticipant(id)) continue;
+      const expectedCreatedAtMs = Number(row?.clubCreatedAtMs);
+      if (!Number.isSafeInteger(expectedCreatedAtMs) || expectedCreatedAtMs <= 0) {
+        return { ready: false, reason: 'SEASON_RECOVERY_PARTICIPANT_GENERATION_UNVERIFIABLE', participantId: id };
+      }
+      const profile = profileById.get(id);
+      if (!profile) return { ready: false, reason: 'SEASON_RECOVERY_PARTICIPANT_PROFILE_MISSING', participantId: id };
+      const actualCreatedAtMs = recoveryTimestampToMillis(profile.createdAt);
+      if (!Number.isFinite(actualCreatedAtMs) || actualCreatedAtMs <= 0) {
+        return { ready: false, reason: 'SEASON_RECOVERY_PROFILE_GENERATION_UNVERIFIABLE', participantId: id, expectedCreatedAtMs };
+      }
+      if (actualCreatedAtMs !== expectedCreatedAtMs) {
+        return { ready: false, reason: 'SEASON_RECOVERY_PARTICIPANT_GENERATION_CHANGED', participantId: id, expectedCreatedAtMs, actualCreatedAtMs };
+      }
+    }
+  }
+  return { ready: true };
+}
+
+/** Validate an existing recovery slot and return only safe, missing generation fields to repair. */
+export function reconcileSeasonRecoverySlotSnapshot(
+  existing: any,
+  expected: Record<string, any>,
+): { ready: true; repair: Record<string, any> | null } | { ready: false; reason: string } {
+  if (!existing) return { ready: true, repair: null };
+  if (Number(existing.season) !== Number(expected.season) ||
+      Number(existing.division ?? existing.level) !== Number(expected.division ?? expected.level) ||
+      Number(existing.group) !== Number(expected.group) ||
+      Number(existing.rank) !== Number(expected.rank) ||
+      String(existing.status || '') !== String(expected.status || '') ||
+      String(existing.occupantId || '') !== String(expected.occupantId || '')) {
+    return { ready: false, reason: 'SEASON_RECOVERY_SLOT_IDENTITY_CONFLICT' };
+  }
+
+  const occupantId = String(expected.occupantId || '');
+  const isHuman = expected.status === 'OCCUPIED' && isHumanRecoveryParticipant(occupantId);
+  if (!isHuman) {
+    if (existing.occupantCreatedAtMs !== undefined && existing.occupantCreatedAtMs !== null) {
+      return { ready: false, reason: 'SEASON_RECOVERY_FREE_SLOT_GENERATION_CONFLICT' };
+    }
+    return { ready: true, repair: null };
+  }
+
+  const expectedCreatedAtMs = Number(expected.occupantCreatedAtMs);
+  if (!Number.isSafeInteger(expectedCreatedAtMs) || expectedCreatedAtMs <= 0) {
+    return { ready: false, reason: 'SEASON_RECOVERY_EXPECTED_GENERATION_UNVERIFIABLE' };
+  }
+  const repair: Record<string, any> = {};
+  if (existing.occupantCreatedAtMs === undefined || existing.occupantCreatedAtMs === null) {
+    repair.occupantCreatedAtMs = expectedCreatedAtMs;
+  } else {
+    const actualCreatedAtMs = recoveryTimestampToMillis(existing.occupantCreatedAtMs);
+    if (!Number.isFinite(actualCreatedAtMs) || actualCreatedAtMs <= 0) {
+      return { ready: false, reason: 'SEASON_RECOVERY_SLOT_GENERATION_UNVERIFIABLE' };
+    }
+    if (actualCreatedAtMs !== expectedCreatedAtMs) {
+      return { ready: false, reason: 'SEASON_RECOVERY_SLOT_GENERATION_CHANGED' };
+    }
+  }
+
+  if (existing.occupancyGeneration === undefined || existing.occupancyGeneration === null) {
+    repair.occupancyGeneration = 1;
+  } else {
+    const generation = Number(existing.occupancyGeneration);
+    if (!Number.isSafeInteger(generation) || generation < 1) {
+      return { ready: false, reason: 'SEASON_RECOVERY_SLOT_OCCUPANCY_GENERATION_INVALID' };
+    }
+  }
+  return { ready: true, repair: Object.keys(repair).length ? repair : null };
+}
+
 /** Run async tasks with a fixed worker count while preserving fail-fast Promise.all behavior. */
 export async function runWithConcurrency<T>(
   items: T[],
@@ -77,7 +229,12 @@ export function buildSeasonRecoveryDocuments(plan: any, sourceSeason: number, ta
 
     teams.forEach((team: any, index: number) => {
       const rank = index + 1;
-      const isHuman = !String(team.id).startsWith('BOT_');
+      const id = String(team.id);
+      const isHuman = isHumanRecoveryParticipant(id);
+      const clubCreatedAtMs = Number(team.clubCreatedAtMs);
+      if (isHuman && (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0)) {
+        throw new Error(`SEASON_RECOVERY_PARTICIPANT_GENERATION_UNVERIFIABLE:${id}`);
+      }
       slots.push({ id: `S${targetSeason}_L${LEAGUE_ID}_D${level}_G${group}_R${rank}`, data: {
         season: targetSeason,
         leagueId: LEAGUE_ID,
@@ -85,7 +242,9 @@ export function buildSeasonRecoveryDocuments(plan: any, sourceSeason: number, ta
         group,
         rank,
         status: isHuman ? 'OCCUPIED' : 'FREE',
-        occupantId: isHuman ? String(team.id) : null,
+        occupantId: isHuman ? id : null,
+        occupancyGeneration: isHuman ? 1 : 0,
+        occupantCreatedAtMs: isHuman ? clubCreatedAtMs : null,
       } });
     });
 

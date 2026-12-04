@@ -6,9 +6,12 @@ import {
   normalizeAuctionBalance,
   resolveAuctionCurrency,
   resolveAuctionEscrow,
+  resolveRecordedAuctionEscrowAmount,
   resolvePreviousAuctionBidEscrow,
   resolveAuctionPrice,
   resolveAuctionMaxBid,
+  resolveAuctionBidLimits,
+  isAuctionLotRecoveryLocked,
   canPruneUnbidSystemAuctionLot,
 } from '../src/app/lib/auction-settlement.ts';
 
@@ -80,6 +83,17 @@ test('malformed recorded escrow fails closed instead of being treated as an empt
   }
 });
 
+test('recorded auction escrow amount can be validated without a live bidder profile', () => {
+  assert.equal(resolveRecordedAuctionEscrowAmount(500), 500);
+  assert.equal(resolveRecordedAuctionEscrowAmount('500'), 500);
+  assert.equal(resolveRecordedAuctionEscrowAmount(undefined), 0);
+  assert.equal(resolveRecordedAuctionEscrowAmount(null), 0);
+  assert.equal(resolveRecordedAuctionEscrowAmount(''), 0);
+  for (const value of ['corrupt', -1, 1.5, true, '   ', Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => resolveRecordedAuctionEscrowAmount(value), /AUCTION_ESCROW_AMOUNT_INVALID/);
+  }
+});
+
 test('auction escrow cannot be discarded when the winning bidder is unavailable', () => {
   assert.throws(() => resolveAuctionEscrow({
     currency: 'credits', escrowCurrency: 'credits', escrowedAmount: 500,
@@ -143,8 +157,67 @@ test('daily system-lot rotation prunes only lots with no bidder and no escrow', 
   assert.equal(canPruneUnbidSystemAuctionLot({ escrowedAmount: true }), false);
 });
 
-test('standard bids and shared PRO/youth bid handler validate configured and fallback max-bid prices', async () => {
+test('recovery-required auction lots stay locked and cannot be pruned even without bidder or escrow fields', () => {
+  const quarantined = { status: 'recovery_required' };
+  assert.equal(isAuctionLotRecoveryLocked(quarantined), true);
+  assert.equal(isAuctionLotRecoveryLocked({ status: 'active' }), false);
+  assert.equal(canPruneUnbidSystemAuctionLot(quarantined), false);
+  assert.equal(canPruneUnbidSystemAuctionLot({ status: 'recovery_required', highestBidderId: null, escrowedAmount: 0 }), false);
+  assert.equal(canPruneUnbidSystemAuctionLot({ status: 'recovery_required', highestBidderId: null }), false);
+});
+
+test('standard and special auction transactions use the shared bid-ceiling resolver', () => {
   const source = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.meta.url), 'utf8');
-  assert.equal((source.match(/resolveAuctionMaxBid\(lot\.maxBid,/g) || []).length, 2);
-  assert.equal((source.match(/resolveAuctionMaxBid\(lot\.startingPrice, currentBid\)/g) || []).length, 2);
+  assert.equal((source.match(/resolveAuctionBidLimits\(\{/g) || []).length, 2);
+});
+
+
+test('standard and PRO bid ceilings scale from the live bid while respecting higher opening prices', () => {
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: undefined,
+    maxBidMultiplier: 1.1, marketKind: 'standard',
+  }), { currentBid: 1000, maxBid: 1100 });
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 1500, configuredMaxBid: undefined,
+    maxBidMultiplier: 2, marketKind: 'pro',
+  }), { currentBid: 1000, maxBid: 3000 });
+});
+
+test('Youth bid ceilings retain the four-times cap and persisted limits can only narrow entitlements', () => {
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 500, startingPrice: 100, configuredMaxBid: undefined,
+    maxBidMultiplier: 5, marketKind: 'youth',
+  }), { currentBid: 500, maxBid: 2000 });
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: 900,
+    maxBidMultiplier: 3, marketKind: 'standard',
+  }), { currentBid: 1000, maxBid: 900 });
+  assert.deepEqual(resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: 4000,
+    maxBidMultiplier: 1.1, marketKind: 'standard',
+  }), { currentBid: 1000, maxBid: 1100 });
+});
+
+test('bid ceiling resolver rejects corrupt live prices and non-finite entitlement multipliers', () => {
+  assert.throws(() => resolveAuctionBidLimits({
+    currentBid: -1, startingPrice: 500, configuredMaxBid: undefined,
+    maxBidMultiplier: 1.1, marketKind: 'standard',
+  }), /MARKET_BID_LIMITS_INVALID/);
+  assert.throws(() => resolveAuctionBidLimits({
+    currentBid: 1000, startingPrice: 500, configuredMaxBid: undefined,
+    maxBidMultiplier: Infinity, marketKind: 'standard',
+  }), /MARKET_BID_LIMITS_INVALID/);
+});
+
+test('standard and special bid paths require a stable bidder generation before any escrow writes', () => {
+  const source = readFileSync(new URL('../src/app/lib/auction-bid.ts', import.meta.url), 'utf8');
+  const specialStart = source.indexOf('export async function placeSpecialMarketBidWithDb');
+  const standardStart = source.indexOf('export async function placeStandardMarketBidWithDb');
+  const special = source.slice(specialStart, standardStart);
+  const standard = source.slice(standardStart);
+  const guard = /if \(bidderClubCreatedAtMs === null\) throw new Error\('MARKET_BIDDER_GENERATION_MISSING'\)/;
+  assert.match(special, guard);
+  assert.match(standard, guard);
+  assert.ok(special.indexOf('MARKET_BIDDER_GENERATION_MISSING') < special.indexOf('tx.update(bidderRef'));
+  assert.ok(standard.indexOf('MARKET_BIDDER_GENERATION_MISSING') < standard.indexOf('tx.update(bidderRef'));
 });

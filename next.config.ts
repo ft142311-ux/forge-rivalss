@@ -1,9 +1,10 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // SSR необходим для работы Server Actions и API в Firebase App Hosting
+  // Standalone output keeps the OCI runtime image small and self-contained.
+  output: 'standalone',
   images: {
-    unoptimized: true, 
+    unoptimized: true,
     remotePatterns: [
       { protocol: 'https', hostname: 'placehold.co' },
       { protocol: 'https', hostname: 'images.unsplash.com' },

@@ -6,6 +6,10 @@ import { requireServerActor } from '@/lib/server-auth';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function registrationTrace(stage: string, startedAt: number, details: Record<string, unknown> = {}) {
+  console.info('[REGISTRATION TRACE]', { stage, durationMs: Date.now() - startedAt, ...details });
+}
+
 type RegistrationMatchPlan =
   | { ok: true; updates: Array<{ matchId: string | null; patch: Record<string, any> }> }
   | { ok: false; reason: string; updates: []; matchId?: string };
@@ -15,6 +19,9 @@ type RegistrationStandingTransfer =
   | { ok: false; reason: string };
 
 type RegistrationCore = {
+  DEFAULT_ARENA_CAPACITY: number;
+  mapRegistrationError: (error: unknown) => { status: number; code: string };
+  isPyramidCupReadyForRegistration: (cup: Record<string, any> | null, season: number) => boolean;
   isEligibleRegistrationSlot: (slot: Record<string, unknown>, season: number) => boolean;
   validateRegistrationSchedule: (matches: Record<string, unknown>[], rank: number, botId: string) => boolean;
   generateStartingSquad: () => Record<string, unknown>[];
@@ -23,7 +30,8 @@ type RegistrationCore = {
     botId: string,
     userId: string,
     clubName: string,
-    nowMs?: number,
+    nowMs: number,
+    clubCreatedAtMs: number,
   ) => RegistrationMatchPlan;
   transferBotStandingToUser: (
     stats: Record<string, Record<string, any>>,
@@ -31,13 +39,14 @@ type RegistrationCore = {
     userId: string,
     clubName: string,
     rank: number,
+    clubCreatedAtMs: number,
   ) => RegistrationStandingTransfer;
 };
 
 // Keep the same audited invariants and squad generator as the emulator callable.
 const registrationCore = require('../../../../../functions/registration-core') as RegistrationCore;
 
-const REGISTRATION_VERSION = 'v170';
+const REGISTRATION_VERSION = 'v171';
 const LEAGUE_ID = 'ALPHA';
 const MAX_BODY_BYTES = 4096;
 
@@ -63,36 +72,6 @@ function safeClubName(value: unknown, uid: string): string {
   return normalized || `Commander_${uid.slice(0, 4)}`;
 }
 
-function mapRegistrationError(error: unknown): { status: number; code: string } {
-  const message = error instanceof Error ? error.message : '';
-  const known: Record<string, { status: number; code: string }> = {
-    SEASON_CONFIG_MISSING: { status: 503, code: 'SEASON_CONFIG_MISSING' },
-    WORLD_INITIALIZING: { status: 503, code: 'WORLD_INITIALIZING' },
-    SEASON_TRANSITION_IN_PROGRESS: { status: 409, code: 'SEASON_TRANSITION_IN_PROGRESS' },
-    WORLD_NOT_READY: { status: 503, code: 'WORLD_NOT_READY' },
-    LEAGUE_TABLE_MISSING: { status: 503, code: 'LEAGUE_TABLE_MISSING' },
-    LEAGUE_TABLE_MISMATCH: { status: 503, code: 'LEAGUE_TABLE_MISMATCH' },
-    BOT_NOT_FOUND_IN_SLOT: { status: 503, code: 'BOT_NOT_FOUND_IN_SLOT' },
-    BOT_PLAYER_INVALID: { status: 503, code: 'BOT_PLAYER_INVALID' },
-    INVALID_LEAGUE_SLOT: { status: 409, code: 'INVALID_LEAGUE_SLOT' },
-    NO_FREE_SLOTS_IN_LEAGUE: { status: 409, code: 'NO_FREE_SLOTS_IN_LEAGUE' },
-    REGISTRATION_MATCH_CATCH_UP_FAILED: { status: 503, code: 'REGISTRATION_MATCH_CATCH_UP_FAILED' },
-    SLOT_MATCH_IN_PROGRESS: { status: 409, code: 'SLOT_MATCH_IN_PROGRESS' },
-    SLOT_MATCH_DUE: { status: 409, code: 'SLOT_MATCH_DUE' },
-    SLOT_MATCH_TIME_UNKNOWN: { status: 409, code: 'SLOT_MATCH_TIME_UNKNOWN' },
-    SLOT_HISTORY_EVENT_EXISTS: { status: 409, code: 'SLOT_HISTORY_EVENT_EXISTS' },
-    ACCOUNT_RETIRING: { status: 403, code: 'ACCOUNT_RETIRING' },
-    ACCOUNT_RETIRED: { status: 403, code: 'ACCOUNT_RETIRED' },
-    ACCOUNT_DISABLED: { status: 401, code: 'ACCOUNT_DISABLED' },
-    AUTH_TOKEN_REVOKED: { status: 401, code: 'AUTH_TOKEN_REVOKED' },
-    AUTH_TOKEN_INVALID: { status: 401, code: 'AUTH_TOKEN_INVALID' },
-    NO_UPCOMING_FIXTURES_FOR_SLOT: { status: 409, code: 'NO_UPCOMING_FIXTURES_FOR_SLOT' },
-    LEAGUE_TABLE_SLOT_CONFLICT: { status: 503, code: 'LEAGUE_TABLE_SLOT_CONFLICT' },
-    LEAGUE_SCHEDULE_SLOT_CONFLICT: { status: 503, code: 'LEAGUE_SCHEDULE_SLOT_CONFLICT' },
-  };
-  return known[message] || { status: 500, code: 'CLUB_INITIALIZATION_FAILED' };
-}
-
 export async function POST(request: NextRequest) {
   const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
   if (contentType !== 'application/json') {
@@ -110,9 +89,13 @@ export async function POST(request: NextRequest) {
     return json(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
   }
 
+  const requestStartedAt = Date.now();
+  console.info('[REGISTRATION TRACE]', { stage: 'request_received' });
   try {
+    const authStartedAt = Date.now();
     const db = getAdminDb();
     const actor = await requireServerActor(tokenMatch[1]);
+    registrationTrace('actor_verified', authStartedAt);
     const userId = actor.uid;
     const email = actor.email || '';
 
@@ -162,9 +145,22 @@ export async function POST(request: NextRequest) {
     const auditRef = db.collection('security_audit_v1').doc();
 
     const initialize = () => db.runTransaction(async (transaction) => {
+      const transactionStartedAt = Date.now();
+      registrationTrace('transaction_started', transactionStartedAt);
+      // Read the reset journal marker before the idempotent player shortcut. During
+      // the final verification window the world may be ready while reset is still
+      // in progress; registration must remain fenced until the marker is cleared.
+      const configSnapshot = await transaction.get(configRef);
+      registrationTrace('season_config_read', transactionStartedAt, { exists: configSnapshot.exists });
+      const config = configSnapshot.exists ? configSnapshot.data() || {} : {};
+      if (config.stagingSeasonOneResetInProgress === true || config.stagingFreshSeasonOneReset === true) {
+        throw new Error('WORLD_INITIALIZING');
+      }
+
       // Idempotency: a repeated request for an already-created account returns
       // its existing result and never allocates a second slot or squad.
       const playerSnapshot = await transaction.get(playerRef);
+      registrationTrace('player_read', transactionStartedAt, { exists: playerSnapshot.exists });
       if (playerSnapshot.exists) {
         const existing = playerSnapshot.data() || {};
         return {
@@ -179,20 +175,59 @@ export async function POST(request: NextRequest) {
         };
       }
 
-      const configSnapshot = await transaction.get(configRef);
       if (!configSnapshot.exists) throw new Error('SEASON_CONFIG_MISSING');
-      const config = configSnapshot.data() || {};
       const seasonNum = Number(config.activeSeasonNumber || 1);
       const phase = config.phase || 'UNKNOWN';
 
-      if (config.worldReady !== true) throw new Error('WORLD_INITIALIZING');
+      if (config.worldReady !== true) {
+        // Emit only non-sensitive world lifecycle metadata so a blocked Beta
+        // registration can be diagnosed from runtime logs without exposing
+        // account identifiers, club names, tokens, or Firestore document data.
+        console.warn('[REGISTRATION API] World readiness gate blocked registration', {
+          projectId: process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || 'unknown',
+          season: seasonNum,
+          phase,
+          worldReady: config.worldReady ?? null,
+          stagingSeasonOneResetInProgress: config.stagingSeasonOneResetInProgress === true,
+          stagingFreshSeasonOneReset: config.stagingFreshSeasonOneReset === true,
+          worldGeneration: config.worldGeneration || null,
+          pyramidCupRequired: config.pyramidCupRequired === true,
+          pyramidCupReady: config.pyramidCupReady === true,
+          pyramidCupReadySeasonNumber: Number(config.pyramidCupReadySeasonNumber || 0),
+        });
+        throw new Error('WORLD_INITIALIZING');
+      }
       if (phase !== 'REGULAR_SEASON' && phase !== 'ACTIVE') {
         throw new Error('SEASON_TRANSITION_IN_PROGRESS');
+      }
+
+      // The hosted HTTP endpoint is the active registration path. Check the
+      // actual active-season Cup root in this transaction; worldReady=true or
+      // a stale readiness flag must not open a slot when the required bracket
+      // is missing or malformed.
+      if (config.pyramidCupRequired === true) {
+        const cupRef = db.collection('cup_pyramid_v1').doc('cup_s' + seasonNum + '_l' + LEAGUE_ID);
+        const cupSnapshot = await transaction.get(cupRef);
+        const initialCupFlagPending =
+          Number(config.pyramidCupReadySeasonNumber || 0) === seasonNum &&
+          config.pyramidCupReady !== true;
+        const cupReady = cupSnapshot.exists &&
+          registrationCore.isPyramidCupReadyForRegistration(cupSnapshot.data() || null, seasonNum);
+        if (initialCupFlagPending || !cupReady) {
+          registrationTrace('pyramid_cup_readiness_blocked', transactionStartedAt, {
+            season: seasonNum,
+            cupExists: cupSnapshot.exists,
+            cupReadyFlag: config.pyramidCupReady === true,
+            cupReadySeasonNumber: Number(config.pyramidCupReadySeasonNumber || 0),
+          });
+          throw new Error('WORLD_INITIALIZING');
+        }
       }
 
       const globalStatsSnapshot = await transaction.get(statsRef);
       const slotsQuery = db.collection('league_slots_v1').where('season', '==', seasonNum);
       const slotsSnapshot = await transaction.get(slotsQuery);
+      registrationTrace('league_slots_read', transactionStartedAt, { count: slotsSnapshot.size });
       const leagueSlots = slotsSnapshot.docs.filter((document) => {
         const slot = document.data() || {};
         return slot.leagueId === LEAGUE_ID && Number(slot.season) === seasonNum;
@@ -217,6 +252,7 @@ export async function POST(request: NextRequest) {
       const tableId = `table_v140_S${seasonNum}_L${LEAGUE_ID}_V${slot.division}_G${slot.group}`;
       const tableRef = db.collection('league_tables_v2').doc(tableId);
       const tableSnapshot = await transaction.get(tableRef);
+      registrationTrace('league_table_read', transactionStartedAt, { exists: tableSnapshot.exists });
       if (!tableSnapshot.exists) throw new Error('LEAGUE_TABLE_MISSING');
 
       const tableData = tableSnapshot.data() || {};
@@ -247,6 +283,7 @@ export async function POST(request: NextRequest) {
         .where('groupId', '==', Number(slot.group))
         .where('version', '==', 140);
       const matchesSnapshot = await transaction.get(matchesQuery);
+      registrationTrace('group_matches_read', transactionStartedAt, { count: matchesSnapshot.size });
       const historySnapshot = await transaction.get(historyRef);
       const botPlayerSnapshot = await transaction.get(botPlayerRef);
       if (matchesSnapshot.size !== 56) throw new Error('WORLD_NOT_READY');
@@ -262,13 +299,18 @@ export async function POST(request: NextRequest) {
         throw new Error('LEAGUE_SCHEDULE_SLOT_CONFLICT');
       }
 
+      const clubCreatedAt = new Date();
+      const clubCreatedAtMs = clubCreatedAt.getTime();
+      const planStartedAt = Date.now();
       const matchPlan = registrationCore.buildRegistrationMatchPlan(
         matchesSnapshot.docs.map((document) => ({ ...(document.data() || {}), id: document.id })),
         botId,
         userId,
         clubName,
         Date.now(),
+        clubCreatedAtMs,
       );
+      registrationTrace('fixture_plan_built', planStartedAt, { updateCount: matchPlan.ok ? matchPlan.updates.length : 0, blocked: matchPlan.ok ? null : matchPlan.reason });
       if (!matchPlan.ok) throw new Error(matchPlan.reason);
 
       const standingTransfer = registrationCore.transferBotStandingToUser(
@@ -277,6 +319,7 @@ export async function POST(request: NextRequest) {
         userId,
         clubName,
         Number(slot.rank),
+        clubCreatedAtMs,
       );
       if (!standingTransfer.ok) throw new Error(standingTransfer.reason);
 
@@ -285,6 +328,7 @@ export async function POST(request: NextRequest) {
         status: 'OCCUPIED',
         occupantId: userId,
         occupancyGeneration: targetGeneration,
+        occupantCreatedAtMs: clubCreatedAtMs,
         lastOccupantId: botId,
         lastTransitionReason: 'NEW_REGISTRATION',
         lastTransitionAt: new Date(),
@@ -311,9 +355,10 @@ export async function POST(request: NextRequest) {
         newOccupantId: userId,
         newOwnerUid: userId,
         newClubId: userId,
+        newClubCreatedAtMs: clubCreatedAtMs,
         reason: 'NEW_REGISTRATION',
         operationId: userId,
-        createdAt: new Date(),
+        createdAt: clubCreatedAt,
       });
 
       transaction.update(tableRef, {
@@ -354,8 +399,8 @@ export async function POST(request: NextRequest) {
         managerLevel: 1,
         lastProcessedSeason: seasonNum,
         lastLoginDate: new Date().toISOString(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: clubCreatedAt,
+        updatedAt: clubCreatedAt,
         version: 140,
         ownedPlayers: startingSquad,
         lineup: {
@@ -372,7 +417,7 @@ export async function POST(request: NextRequest) {
         },
         staff: { coach: null },
         strategy: 'Balanced Play',
-        arena: { capacity: 3000 },
+        arena: { capacity: registrationCore.DEFAULT_ARENA_CAPACITY },
         hq: {},
         bootcamp: {},
         academy: {},
@@ -392,6 +437,7 @@ export async function POST(request: NextRequest) {
         createdAt: new Date(),
       });
 
+      registrationTrace('transaction_write_set_ready', transactionStartedAt, { fixtureUpdates: matchPlan.updates.length });
       return {
         success: true,
         version: REGISTRATION_VERSION,
@@ -406,7 +452,9 @@ export async function POST(request: NextRequest) {
 
     let result;
     try {
+      const initializeStartedAt = Date.now();
       result = await initialize();
+      registrationTrace('registration_transaction_committed', initializeStartedAt);
     } catch (error: unknown) {
       const reason = error instanceof Error ? error.message : '';
       if (reason !== 'SLOT_MATCH_DUE') throw error;
@@ -417,10 +465,12 @@ export async function POST(request: NextRequest) {
       // This uses the same guarded simulation/settlement path as the scheduler;
       // it does not rewrite or force-finish a match from the registration API.
       console.info('[REGISTRATION API] Due league fixture detected; running canonical catch-up');
+      const catchUpStartedAt = Date.now();
       // Load the server-only orchestrator only when a due fixture actually requires catch-up.
       // This keeps the registration boundary testable without loading the entire season engine.
       const { resolveDailyMatches } = await import('@/app/actions/autonomous-cycle');
       const catchUp = await resolveDailyMatches();
+      registrationTrace('canonical_match_catch_up_finished', catchUpStartedAt, { success: catchUp?.success === true, count: catchUp?.count || 0 });
       if (!catchUp || catchUp.success !== true) {
         console.warn('[REGISTRATION API] Canonical match catch-up did not complete', {
           code: catchUp?.code || catchUp?.reason || 'MATCH_CATCH_UP_FAILED',
@@ -434,12 +484,16 @@ export async function POST(request: NextRequest) {
 
       // Re-read every registration invariant inside a fresh transaction.
       // If a fixture is still due, the normal SLOT_MATCH_DUE guard remains active.
+      const retryStartedAt = Date.now();
       result = await initialize();
+      registrationTrace('registration_retry_committed', retryStartedAt);
     }
 
+    registrationTrace('request_succeeded', requestStartedAt, { alreadyInitialized: result?.alreadyInitialized === true });
     return json(200, result);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : '';
+    registrationTrace('request_failed', requestStartedAt, { code: message || 'UNKNOWN' });
     const errorCode = typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '').toLowerCase()
       : '';
@@ -453,7 +507,7 @@ export async function POST(request: NextRequest) {
       return json(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
     }
 
-    const mapped = mapRegistrationError(error);
+    const mapped = registrationCore.mapRegistrationError(error);
     if (mapped.status === 500) {
       console.error('[REGISTRATION API] Failed:', error);
     } else {
