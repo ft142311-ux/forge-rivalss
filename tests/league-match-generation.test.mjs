@@ -43,3 +43,11 @@ test('league calendar omits invalid and bot generation markers instead of writin
     assert.equal(Object.prototype.hasOwnProperty.call(match, 'awayClubCreatedAtMs'), false);
   }
 });
+
+
+test('league match API scopes Firestore reads to the requested group before mapping results', () => {
+  const { readFileSync } = require('node:fs');
+  const source = readFileSync(new URL('../src/app/api/league/matches/route.ts', import.meta.url), 'utf8');
+  assert.match(source, /collection\('matches_v2'\)[\s\S]*?where\('season', '==', season\)[\s\S]*?where\('leagueId', '==', leagueId\)[\s\S]*?where\('level', '==', level\)[\s\S]*?where\('groupId', '==', group\)[\s\S]*?\.get\(\)/);
+  assert.doesNotMatch(source, /collection\('matches_v2'\)\.where\('season', '==', season\)\.get\(\)/);
+});
