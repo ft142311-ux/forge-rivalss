@@ -3943,7 +3943,7 @@ test('Firestore Emulator keeps a page cursor before a transiently failed settlem
   };
 
   await sellerRef.set({ createdAt: generation, credits: 100, ownedPlayers: [player], youthAcademyPlayers: [] });
-  await buyerRef.set({ createdAt: generation, credits: 1000, ownedPlayers: [], youthAcademyPlayers: [] });
+  await buyerRef.set({ createdAt: generation, credits: 700, ownedPlayers: [], youthAcademyPlayers: [] });
   await lotRef.set(expiredLot({
     sellerId: sellerRef.id,
     sellerClubCreatedAtMs: generationMs,
