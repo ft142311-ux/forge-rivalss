@@ -33,3 +33,17 @@ export function createMatchReportParticipantFilter(uid: string, fields: readonly
   const filters = uniqueFields.map(field => Filter.where(field, '==', managerId));
   return filters.length === 1 ? filters[0] : Filter.or(...filters);
 }
+
+
+/**
+ * Legacy league fixtures may store groupId as a number while player profiles
+ * expose it as a string. Query both Firestore scalar types so rank-addressed
+ * reports are not silently omitted by strict equality.
+ */
+export function getMatchReportGroupIdQueryValues(groupId: string | number): Array<string | number> {
+  const normalized = String(groupId ?? '').trim();
+  if (!normalized) return [];
+  const numeric = Number(normalized);
+  if (Number.isSafeInteger(numeric)) return normalized === String(numeric) ? [normalized, numeric] : [normalized, numeric];
+  return [normalized];
+}
