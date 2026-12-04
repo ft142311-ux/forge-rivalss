@@ -41,3 +41,13 @@ test('strict currency balance parsing keeps legacy missing balances at zero but 
     assert.match(source, /balance < 0/);
   }
 });
+
+
+test('association creation rejects malformed crystal balances before charging', async () => {
+  const source = await readFile(new URL('../src/app/actions/associations.ts', import.meta.url), 'utf8');
+  assert.match(source, /function readCurrencyBalance\(value: unknown\): number/);
+  assert.match(source, /!Number\.isSafeInteger\(balance\) \|\| balance < 0/);
+  assert.match(source, /const crystals = readCurrencyBalance\(profile\.crystals\)/);
+  assert.match(source, /if \(crystals < 500\) throw new Error\('INSUFFICIENT_CRYSTALS'\)/);
+  assert.ok(!source.includes('Number(profile.crystals || 0)'));
+});

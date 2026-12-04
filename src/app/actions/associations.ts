@@ -10,6 +10,15 @@ const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 const text = (value: unknown, max = 80) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const isoNow = () => new Date().toISOString();
 
+function readCurrencyBalance(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('INVALID_BALANCE');
+  if (typeof value === 'string' && value.trim().length === 0) throw new Error('INVALID_BALANCE');
+  const balance = Number(value);
+  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error('INVALID_BALANCE');
+  return balance;
+}
+
 function requestsOf(data: any): any[] {
   if (Array.isArray(data?.requests)) return data.requests.filter((item: any) => item && typeof item === 'object');
   if (!data?.requests || typeof data.requests !== 'object') return [];
@@ -63,8 +72,8 @@ export async function createAssociationAction(idToken: string, name: string, des
       const lastJoin = profile.lastJoinedAssocAt ? new Date(profile.lastJoinedAssocAt).getTime() : 0;
       if (Number.isFinite(lastJoin) && Date.now() < lastJoin + COOLDOWN_MS) throw new Error('ASSOCIATION_JOIN_COOLDOWN');
       if (!resolveClubEntitlements(profile).canCreateAssociation) throw new Error('CREATE_LICENSE_REQUIRED');
-      const crystals = Number(profile.crystals || 0);
-      if (!Number.isFinite(crystals) || crystals < 500) throw new Error('INSUFFICIENT_CRYSTALS');
+      const crystals = readCurrencyBalance(profile.crystals);
+      if (crystals < 500) throw new Error('INSUFFICIENT_CRYSTALS');
       const now = isoNow();
       const displayName = text(profile.displayName, 80) || 'Manager';
       tx.create(assocRef, {
