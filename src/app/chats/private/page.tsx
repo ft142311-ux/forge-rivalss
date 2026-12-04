@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc, updateDocumentNonBlocking } from '@/firebase';
+import { useUser, useFirestore, useCollection, useMemoFirebase, updateDocumentNonBlocking } from '@/firebase';
 import { useGameState } from '@/app/lib/store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,14 +48,6 @@ export default function PrivateMessagesPage() {
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  // Strictly use players_v14 for active profile
-  const userRef = useMemoFirebase(() => {
-    if (!db || !user) return null;
-    return doc(db, 'players_v14', user.uid);
-  }, [db, user]);
-  
-  const { data: profile } = useDoc(userRef);
 
   const messagesQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
