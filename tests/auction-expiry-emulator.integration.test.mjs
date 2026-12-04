@@ -3730,13 +3730,17 @@ test('Firestore Emulator settles only an unbid standard buy-now lot with generat
   assert.equal((await sellerRef.get()).get('ownedPlayers').length, 0);
   assert.equal((await lotRef.get()).exists, false);
   const settlementLedger = await db.collection('economy_transactions').get();
-  assert.equal(settlementLedger.size, 1, 'a pre-funded escrow is not debited again during settlement');
-  assert.equal((await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_buyer`).get()).exists, false);
+  assert.equal(settlementLedger.size, 2, 'buy-now records the buyer debit and seller proceeds');
+  const buyerDebit = await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_buyer`).get();
+  assert.equal(buyerDebit.exists, true);
+  assert.equal(buyerDebit.get('amount'), 1000);
+  assert.equal(buyerDebit.get('balanceBefore'), 5000);
+  assert.equal(buyerDebit.get('balanceAfter'), 4000);
   const sellerCredit = await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_seller`).get();
   assert.equal(sellerCredit.exists, true);
-  assert.equal(sellerCredit.get('amount'), 285);
-  assert.equal(sellerCredit.get('balanceBefore'), 100);
-  assert.equal(sellerCredit.get('balanceAfter'), 385);
+  assert.equal(sellerCredit.get('amount'), 950);
+  assert.equal(sellerCredit.get('balanceBefore'), 500);
+  assert.equal(sellerCredit.get('balanceAfter'), 1450);
   assert.equal((await db.collection('transfer_history').get()).size, 1);
 });
 
@@ -3999,6 +4003,12 @@ test('Firestore Emulator keeps a page cursor before a transiently failed settlem
   assert.equal((await lotRef.get()).exists, false);
   assert.equal((await buyerRef.get()).get('credits'), 700);
   assert.equal((await sellerRef.get()).get('credits'), 385, 'seller receives the 95% proceeds after the 5% market commission');
-  assert.equal((await db.collection('economy_transactions').get()).size, 2);
+  assert.equal(
+    (await db.collection('economy_transactions').get()).size,
+    1,
+    'pre-funded escrow settlement records seller proceeds without a second buyer debit',
+  );
+  assert.equal((await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_buyer`).get()).exists, false);
+  assert.equal((await db.collection('economy_transactions').doc(`auction_settlement_${lotRef.id}_seller`).get()).exists, true);
   assert.equal((await db.collection('transfer_history').get()).size, 1);
 });
