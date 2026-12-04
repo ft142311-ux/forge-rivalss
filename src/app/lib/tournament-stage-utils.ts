@@ -154,3 +154,26 @@ export function resolveTournamentGroupOutcome(
   if (winnerSide === 'draw') return 'draw';
   return null;
 }
+
+
+/**
+ * Ensure the fixture simulated by a worker is still the exact fixture being
+ * finalized. A processing lease fences competing workers, but it does not by
+ * itself protect against a concurrent repair or administrative identity edit.
+ */
+export function isTournamentMatchSettlementIdentityCurrent(expected: any, actual: any): boolean {
+  if (!expected || typeof expected !== 'object' || Array.isArray(expected) ||
+      !actual || typeof actual !== 'object' || Array.isArray(actual)) return false;
+
+  const stringFields = ['id', 'tournamentId', 'stage', 'homeId', 'awayId'] as const;
+  for (const field of stringFields) {
+    if (typeof expected[field] !== 'string' || !expected[field].trim() ||
+        actual[field] !== expected[field]) return false;
+  }
+  if (String(expected.groupId || '') !== String(actual.groupId || '')) return false;
+
+  for (const field of ['round', 'index', 'bestOf', 'scheduledAt'] as const) {
+    if (!Number.isSafeInteger(expected[field]) || expected[field] !== actual[field]) return false;
+  }
+  return true;
+}

@@ -17,7 +17,7 @@ import { mergeTournamentCatalogEntries } from '@/app/lib/tournament-catalog';
 import { getTournamentClubGeneration, isTournamentClubGenerationCurrent, normalizeTournamentClubGenerations } from '@/app/lib/tournament-club-generation';
 import { resolveTournamentRegistrationContract } from '@/app/lib/tournament-registration-contract';
 import { syncCompletedTournamentHistory } from '@/app/lib/tournament-history-sync-firestore';
-import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
+import { isTournamentMatchSettlementIdentityCurrent, isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
 import { getTournamentRegistrationCapacity, getTournamentRegistrationWindow, normalizeTournamentRegisteredIds } from '@/app/lib/tournament-registration-window';
 import { isTournamentStageFixtureCompatible } from '@/app/lib/tournament-stage-transition';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
@@ -710,6 +710,9 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
       const fresh = await t.get(matchRef);
       const freshData = fresh.data() || {};
       if (!fresh.exists || freshData.status !== 'processing' || freshData.processingToken !== processingToken) return false;
+      if (!isTournamentMatchSettlementIdentityCurrent(m, freshData)) {
+        throw new Error('TOURNAMENT_MATCH_IDENTITY_CHANGED_DURING_SETTLEMENT');
+      }
       const groupRef = m.stage === 'groups' ? tournamentRef.collection('groups').doc(m.groupId) : null;
       const groupSnap = groupRef ? await t.get(groupRef) : null;
       const groupRows = groupSnap?.exists && Array.isArray(groupSnap.data()?.teams)
