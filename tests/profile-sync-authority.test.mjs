@@ -21,6 +21,7 @@ test('a server-confirmed missing profile clears cached club state and leaves the
   const start = store.indexOf("server-confirmed profile document is missing");
   const end = store.indexOf("}, (error) => {", start);
   const branch = store.slice(start, end);
+  assert.match(branch, /saveToLocal\(/);
   assert.match(branch, /\.\.\.DEFAULT_STATE/);
   assert.match(branch, /isTeamLoaded: false/);
   assert.match(branch, /isInitialSyncDone: true/);
