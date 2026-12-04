@@ -186,33 +186,9 @@ service cloud.firestore {
       allow read: if signedIn()
         && request.auth.uid in resource.data.participants;
 
-      allow create: if signedIn()
-        && request.resource.data.senderId == request.auth.uid
-        && request.resource.data.receiverId is string
-        && request.resource.data.receiverId != request.auth.uid
-        && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
-        && request.resource.data.text.size() <= 2000
-        && request.resource.data.participants is list
-        && request.resource.data.participants.size() == 2
-        && request.resource.data.participants[0] != request.resource.data.participants[1]
-        && request.resource.data.senderId in request.resource.data.participants
-        && request.resource.data.receiverId in request.resource.data.participants
-        // Sender identity and Premium state are authoritative profile data,
-        // never values a client can forge in a private message.
-        && request.resource.data.senderName == managerDisplayName(request.auth.uid)
-        && request.resource.data.senderClubName == managerClubName(request.auth.uid)
-        && request.resource.data.senderClubLogo == managerClubLogo(request.auth.uid)
-        && request.resource.data.senderIsPremium == (
-          get(/databases/$(database)/documents/players_v14/$(request.auth.uid)).data.isPremium == true
-        )
-        && request.resource.data.read == false
-        && request.resource.data.createdAt is string
-        && request.resource.data.keys().hasOnly([
-          'senderId', 'senderName', 'senderClubName', 'senderClubLogo',
-          'senderIsPremium', 'receiverId', 'receiverName', 'participants',
-          'text', 'createdAt', 'read'
-        ]);
+      // Message creation is server-only so profile identity and expiring VIP
+      // entitlements are derived from trusted Firestore state.
+      allow create: if false;
 
       // Only the recipient may acknowledge a message as read. A sender
       // cannot forge delivery/read receipts for messages they authored.
