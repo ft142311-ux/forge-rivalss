@@ -3991,7 +3991,7 @@ test('Firestore Emulator keeps a page cursor before a transiently failed settlem
   assert.equal(second.sold, 1);
   assert.equal((await lotRef.get()).exists, false);
   assert.equal((await buyerRef.get()).get('credits'), 700);
-  assert.equal((await sellerRef.get()).get('credits'), 400);
+  assert.equal((await sellerRef.get()).get('credits'), 385, 'seller receives the 95% proceeds after the 5% market commission');
   assert.equal((await db.collection('economy_transactions').get()).size, 2);
   assert.equal((await db.collection('transfer_history').get()).size, 1);
 });
