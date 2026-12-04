@@ -136,25 +136,34 @@ export async function claimDailyRewardAction(idToken: string) {
 /**
  * Экшн для покупки элитного статуса.
  */
-export async function purchasePremiumAction(idToken: string) {
+export async function purchasePremiumAction(idToken: string, operationId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
+    const normalizedOperationId = String(operationId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{16,80}$/.test(normalizedOperationId)) throw new Error('INVALID_OPERATION_ID');
+
     const db = getAdminDb();
+    const receiptRef = db.collection('shop_operation_receipts').doc(`${uid}_premium_${normalizedOperationId}`);
     return await db.runTransaction(async (t) => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
+      const receiptSnap = await t.get(receiptRef);
+      if (receiptSnap.exists) {
+        const receipt = receiptSnap.data() || {};
+        if (receipt.userId !== uid || receipt.operation !== 'PREMIUM_PURCHASE') {
+          throw new Error('IDEMPOTENCY_KEY_REUSED');
+        }
+        return { ...(receipt.result || {}), duplicate: true };
+      }
+
       const playerRef = db.collection('players_v14').doc(uid);
-      const [playerSnap] = await Promise.all([
-        t.get(playerRef),
-        assertStagingSeasonOneResetNotInProgress(t, db),
-      ]);
+      const playerSnap = await t.get(playerRef);
       if (!playerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
       const player = playerSnap.data() || {};
       const now = Date.now();
       const currentUntil = player.isPremium === true ? readTimestampMillis(player.premiumUntil) : 0;
-
       const cost = 5000;
       const crystals = readCurrencyBalance(player.crystals);
       if (crystals < cost) throw new Error('INSUFFICIENT_FUNDS');
-      // Keep one renewal policy across the legacy economy action and shop action.
       const extensionBase = currentUntil > now ? currentUntil : now;
       const premiumUntil = new Date(extensionBase + 30 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -165,7 +174,7 @@ export async function purchasePremiumAction(idToken: string) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       const ledgerRef = db.collection('economy_transactions').doc();
-      t.set(ledgerRef, {
+      t.create(ledgerRef, {
         userId: uid,
         amount: -cost,
         currency: 'crystals',
@@ -176,7 +185,14 @@ export async function purchasePremiumAction(idToken: string) {
         balanceAfter: crystals - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
-      return { success: true, premiumUntil, crystals: crystals - cost };
+      const result = { success: true, premiumUntil, crystals: crystals - cost };
+      t.create(receiptRef, {
+        userId: uid,
+        operation: 'PREMIUM_PURCHASE',
+        result,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return result;
     });
   } catch (e: any) {
     return { success: false, error: e?.message || 'PREMIUM_PURCHASE_FAILED' };
