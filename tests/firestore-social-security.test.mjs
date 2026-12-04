@@ -20,7 +20,7 @@ test('global chat is server-created and Premium identity comes from the authenti
   const action = readFileSync(new URL('../src/app/actions/global-chat.ts', import.meta.url), 'utf8');
   assert.match(action, /requireServerActor\(idToken\)/);
   assert.match(action, /collection\('players_v14'\)\.doc\(actor\.uid\)/);
-  assert.match(action, /const isPremium = profile\.isPremium === true/);
+  assert.match(action, /resolveClubEntitlements\(profile, requestNow\)\.isVip/);
   assert.match(action, /isPremium,/);
   assert.match(action, /CHAT_COOLDOWN_MS = 1_500/);
   assert.match(action, /CHAT_WINDOW_MS = 60_000/);
@@ -161,4 +161,11 @@ test('gift transfer friendship checks are bounded to the exact accepted pair', (
       index.fields.some((entry) => entry.fieldPath === field && entry.order === 'ASCENDING')
     )
   ), 'exact accepted-friendship composite index exists');
+});
+
+
+test('global chat derives VIP identity from the unexpired entitlement, not the stale boolean alone', () => {
+  const action = readFileSync(new URL('../src/app/actions/global-chat.ts', import.meta.url), 'utf8');
+  assert.match(action, /resolveClubEntitlements\(profile, requestNow\)\.isVip/);
+  assert.doesNotMatch(action, /const isPremium = profile\.isPremium === true/);
 });
