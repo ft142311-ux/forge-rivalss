@@ -53,7 +53,7 @@ export async function sendPrivateMessageAction(idToken: string, receiverIdValue:
         receiverName,
         participants: [uid, receiverId],
         text,
-        createdAt: new Date(now).toISOString(),
+        createdAt: FieldValue.serverTimestamp(),
         read: false,
       });
     });
