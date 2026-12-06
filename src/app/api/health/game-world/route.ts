@@ -82,8 +82,9 @@ export async function GET() {
     }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
-  } catch {
+  } catch (error) {
     // Keep infrastructure details in server-side logs; this endpoint is public.
+    console.error('[GAME_WORLD_HEALTH_CHECK_FAILED]', error);
     return NextResponse.json({
       status: 'DEGRADED',
       error: 'GAME_WORLD_HEALTH_CHECK_FAILED',

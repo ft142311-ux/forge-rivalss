@@ -16,3 +16,8 @@ test('game-world health check uses aggregate counts instead of loading every mat
   assert.match(source, /matches:\s*totalMatchesSnap\.data\(\)\.count/);
   assert.doesNotMatch(source, /const matchesSnap\s*=\s*await[\s\S]*?\.get\(\)/);
 });
+
+test('game-world health endpoint logs internal failures server-side while returning a safe public error', () => {
+  assert.match(source, /catch\s*\(error\)\s*\{[\s\S]*?console\.error\('\[GAME_WORLD_HEALTH_CHECK_FAILED\]',\s*error\)/);
+  assert.match(source, /error:\s*'GAME_WORLD_HEALTH_CHECK_FAILED'/);
+});
