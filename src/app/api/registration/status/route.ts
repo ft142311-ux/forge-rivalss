@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
-import { requireServerActor } from '@/lib/server-auth';
+import { requireAdminActor } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,8 +27,8 @@ export async function GET(request: NextRequest) {
   if (!match) return respond(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
 
   try {
-    const actor = await requireServerActor(match[1]);
-    if (!actor.uid) return respond(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
+    const actor = await requireAdminActor(match[1]);
+    if (!actor.uid || !actor.isAdmin) return respond(403, { success: false, error: 'ADMIN_REQUIRED' });
 
     const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT ||
       process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'unknown';
@@ -92,6 +92,13 @@ export async function GET(request: NextRequest) {
     console.info('[WORLD STATUS DIAGNOSTICS]', diagnostic);
     return respond(200, { success: true, readOnly: true, diagnostic });
   } catch (error: any) {
+    const message = String(error?.message || '');
+    if (message === 'ADMIN_REQUIRED') {
+      return respond(403, { success: false, error: 'ADMIN_REQUIRED' });
+    }
+    if (['AUTH_TOKEN_INVALID', 'AUTH_TOKEN_REVOKED', 'AUTHENTICATION_REQUIRED', 'ACCOUNT_DISABLED'].includes(message)) {
+      return respond(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
+    }
     const code = String(error?.message || 'WORLD_STATUS_DIAGNOSTICS_FAILED')
       .replace(/[^a-zA-Z0-9_:-]/g, '_').slice(0, 120);
     console.error('[WORLD STATUS DIAGNOSTICS] Failed:', code);
