@@ -88,6 +88,6 @@ export async function GET() {
     return NextResponse.json({
       status: 'DEGRADED',
       error: 'GAME_WORLD_HEALTH_CHECK_FAILED',
-    }, { status: 500 });
+    }, { status: 500, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }
 }

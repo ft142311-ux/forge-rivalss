@@ -21,3 +21,7 @@ test('game-world health endpoint logs internal failures server-side while return
   assert.match(source, /catch\s*\(error\)\s*\{[\s\S]*?console\.error\('\[GAME_WORLD_HEALTH_CHECK_FAILED\]',\s*error\)/);
   assert.match(source, /error:\s*'GAME_WORLD_HEALTH_CHECK_FAILED'/);
 });
+
+test('game-world health error responses are not cacheable', () => {
+  assert.match(source, /status:\s*500,\s*headers:\s*\{\s*'Cache-Control':\s*'no-store, max-age=0'\s*\}/);
+});
