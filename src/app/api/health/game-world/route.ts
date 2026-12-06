@@ -23,7 +23,6 @@ export async function GET() {
       .where('version', '==', CALENDAR_VERSION);
     const expectedGroupKeys = Array.from({ length: EXPECTED_GROUPS }, (_, index) => {
       const level = index < 1 ? 1 : index < 3 ? 2 : index < 7 ? 3 : 4;
-      const firstGroup = level === 1 ? 1 : level === 2 ? 2 : level === 3 ? 4 : 8;
       const offset = level === 1 ? 0 : level === 2 ? 1 : level === 3 ? 3 : 7;
       return { level, group: index - offset + 1 };
     });
