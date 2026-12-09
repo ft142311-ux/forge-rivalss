@@ -25,3 +25,9 @@ test('game-world health endpoint logs internal failures server-side while return
 test('game-world health error responses are not cacheable', () => {
   assert.match(source, /status:\s*500,\s*headers:\s*\{\s*'Cache-Control':\s*'no-store, max-age=0'\s*\}/);
 });
+
+test('game-world readiness requires exactly 15 tables and 840 total league matches', () => {
+  assert.match(source, /tablesSnap\.size === EXPECTED_GROUPS/);
+  assert.match(source, /totalMatches === expectedMatches/);
+  assert.match(source, /const expectedMatches = EXPECTED_GROUPS \* MATCHES_PER_GROUP/);
+});

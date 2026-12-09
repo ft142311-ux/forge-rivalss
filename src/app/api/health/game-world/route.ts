@@ -61,10 +61,14 @@ export async function GET() {
     const groupsReady = [...tableGroups].filter(
       (key) => matchCounts.get(key) === MATCHES_PER_GROUP,
     ).length;
+    const totalMatches = totalMatchesSnap.data().count;
+    const expectedMatches = EXPECTED_GROUPS * MATCHES_PER_GROUP;
     const worldReady =
       config.worldReady === true &&
+      tablesSnap.size === EXPECTED_GROUPS &&
       tableGroups.size === EXPECTED_GROUPS &&
-      groupsReady === EXPECTED_GROUPS;
+      groupsReady === EXPECTED_GROUPS &&
+      totalMatches === expectedMatches;
 
     return NextResponse.json({
       status: worldReady ? 'OPERATIONAL' : 'NOT_READY',
@@ -75,8 +79,8 @@ export async function GET() {
         groupsReady,
         totalGroups: EXPECTED_GROUPS,
         tables: tablesSnap.size,
-        matches: totalMatchesSnap.data().count,
-        expectedMatches: EXPECTED_GROUPS * MATCHES_PER_GROUP,
+        matches: totalMatches,
+        expectedMatches,
       },
       timestamp: new Date().toISOString(),
     }, {
