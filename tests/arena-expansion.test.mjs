@@ -1,6 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getArenaExpansionQuote, ARENA_BASE_CAPACITY, ARENA_MAX_EXPANSION } from '../src/app/lib/arena-expansion.ts';
+import { readFileSync } from 'node:fs';
+import { getArenaExpansionQuote, ARENA_BASE_CAPACITY, ARENA_MIN_SUPPORTED_CAPACITY, ARENA_MAX_EXPANSION } from '../src/app/lib/arena-expansion.ts';
+
+test('new club arena capacity uses the canonical 5,000-seat baseline across registration and game defaults', () => {
+  assert.equal(ARENA_BASE_CAPACITY, 5000);
+  const registration = readFileSync(new URL('../functions/registration-core.js', import.meta.url), 'utf8');
+  const infrastructure = readFileSync(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8');
+  const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
+  const matchEconomy = readFileSync(new URL('../src/app/actions/match-economy.ts', import.meta.url), 'utf8');
+  const matchEconomyRules = readFileSync(new URL('../src/app/lib/match-economy-rules.ts', import.meta.url), 'utf8');
+  const arenaAttendanceRules = readFileSync(new URL('../src/app/lib/arena-attendance-rules.ts', import.meta.url), 'utf8');
+  assert.match(registration, /DEFAULT_ARENA_CAPACITY = 5000/);
+  assert.match(infrastructure, /arena\.capacity \?\? ARENA_BASE_CAPACITY/);
+  assert.match(store, /arena: \{ capacity: ARENA_BASE_CAPACITY \}/);
+  assert.match(matchEconomy, /calculateMatchEconomyFromProfile\(home, match, scoreA, scoreB\)/);
+  assert.match(matchEconomyRules, /readArenaAttendanceState\(home\)/);
+  assert.match(arenaAttendanceRules, /ARENA_BASE_CAPACITY/);
+  assert.match(arenaAttendanceRules, /ARENA_MIN_SUPPORTED_CAPACITY/);
+  assert.match(matchEconomyRules, /const capacity = arenaAttendance\.capacity/);
+  assert.match(matchEconomyRules, /readInfrastructureLevel\(arena, 'pressCenterLevel'\)/);
+});
+
+test('legacy 3,000-seat clubs remain expandable without an implicit migration', () => {
+  assert.equal(ARENA_MIN_SUPPORTED_CAPACITY, 3000);
+  assert.equal(getArenaExpansionQuote(500, 3000).targetCapacity, 3500);
+});
 
 test('arena expansion preserves the approved first five price and time points', () => {
   const expected = [
@@ -54,4 +79,16 @@ test('expansion size and current capacity are validated', () => {
     assert.throws(() => getArenaExpansionQuote(seats), /INVALID_ARENA_EXPANSION_SIZE/);
   }
   assert.throws(() => getArenaExpansionQuote(500, 2500), /INVALID_ARENA_CAPACITY/);
+});
+
+
+test('arena expansion rejects unsafe resulting capacity without changing valid boundary calculations', () => {
+  assert.equal(
+    getArenaExpansionQuote(500, Number.MAX_SAFE_INTEGER - 500).targetCapacity,
+    Number.MAX_SAFE_INTEGER,
+  );
+  assert.throws(
+    () => getArenaExpansionQuote(500, Number.MAX_SAFE_INTEGER),
+    /INVALID_ARENA_CAPACITY/,
+  );
 });

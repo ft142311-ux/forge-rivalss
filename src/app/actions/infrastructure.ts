@@ -3,63 +3,63 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
-import { getArenaExpansionQuote } from '@/app/lib/arena-expansion';
-
-export type ConstructionSection = 'arena' | 'hq' | 'bootcamp' | 'academy' | 'medical';
-
-const CONFIG: Record<ConstructionSection, { baseCost: number; baseHours: number }> = {
-  arena: { baseCost: 15000, baseHours: 4 },
-  hq: { baseCost: 25000, baseHours: 4 },
-  bootcamp: { baseCost: 40000, baseHours: 4 },
-  academy: { baseCost: 35000, baseHours: 4 },
-  medical: { baseCost: 30000, baseHours: 4 },
-};
-
-const ALLOWED_IDS: Record<ConstructionSection, string[]> = {
-  arena: ['pressCenterLevel', 'cafeLevel', 'shopLevel', 'screensLevel', 'parkingLevel', 'lightingLevel'],
-  hq: ['hrLevel', 'financeLevel', 'scoutsLevel', 'pressOfficeLevel', 'adminLevel'],
-  bootcamp: ['bootcampLevel', 'tacticsHallLevel', 'poolLevel', 'researchLevel'],
-  academy: ['youthBootcampLevel', 'streamingLevel', 'scoutsLevel', 'discoLevel'],
-  medical: ['physiotherapyLevel', 'massageLevel', 'psychiatristLevel', 'labLevel', 'psychologistLevel'],
-};
+import { ARENA_BASE_CAPACITY, getArenaExpansionQuote } from '@/app/lib/arena-expansion';
+import {
+  ALLOWED_CONSTRUCTION_IDS,
+  getConstructionFinishMillis,
+  getConstructionStartBlocker,
+  CONSTRUCTION_CONFIG,
+  getInfrastructureConstructionQuote,
+  resolveConstructionFinalization,
+  type ConstructionSection,
+} from '@/app/lib/infrastructure-construction';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { applyInfrastructureCostDiscount } from '@/app/lib/infrastructure-effects';
 
 function errorMessage(error: any) {
   return error instanceof Error ? error.message : String(error || 'CONSTRUCTION_FAILED');
 }
 
+function readCurrencyBalance(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('INVALID_BALANCE');
+  if (typeof value === 'string' && value.trim().length === 0) throw new Error('INVALID_BALANCE');
+  const balance = Number(value);
+  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error('INVALID_BALANCE');
+  return balance;
+}
+
 export async function startConstructionAction(idToken: string, section: ConstructionSection, id: string) {
   try {
     const { uid } = await requireServerActor(idToken);
-    if (!CONFIG[section] || !ALLOWED_IDS[section]?.includes(id)) throw new Error('INVALID_CONSTRUCTION');
+    if (!CONSTRUCTION_CONFIG[section] || !ALLOWED_CONSTRUCTION_IDS[section]?.includes(id)) throw new Error('INVALID_CONSTRUCTION');
 
     const db = getAdminDb();
     const playerRef = db.collection('players_v14').doc(uid);
 
     await db.runTransaction(async (t) => {
-      const snap = await t.get(playerRef);
+      const [snap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
-      const current = Number((p[section] || {})[id] || 0);
       const sectionState = { ...(p[section] || {}) };
       const finishes = { ...(sectionState.constructionFinishes || {}) };
       const starts = { ...(sectionState.constructionStarts || {}) };
 
-      // One active project per infrastructure section/tab.
+      // A due project must be finalized before another project can replace its target.
       const now = Date.now();
-      for (const finish of Object.values(finishes)) {
-        const finishMs = new Date(String(finish)).getTime();
-        if (Number.isFinite(finishMs) && finishMs > now) {
-          throw new Error('CONSTRUCTION_ALREADY_IN_PROGRESS');
-        }
-      }
+      const startBlocker = getConstructionStartBlocker(finishes, now);
+      if (startBlocker) throw new Error(startBlocker);
 
-      const nextLevel = current + 1;
-      const cost = CONFIG[section].baseCost * nextLevel;
-      const credits = Number(p.credits || 0);
+      const quote = getInfrastructureConstructionQuote(section, id, sectionState[id], p);
+      const { nextLevel, grossCost, cost, discountAmount, durationMs } = quote;
+      const credits = readCurrencyBalance(p.credits);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
-      const startIso = new Date().toISOString();
-      const finishIso = new Date(Date.now() + CONFIG[section].baseHours * nextLevel * 3600000).toISOString();
+      const startIso = new Date(now).toISOString();
+      const finishIso = new Date(now + durationMs).toISOString();
       const targets = { ...(sectionState.constructionTargets || {}) };
       const accelerated = { ...(sectionState.isAccelerated || {}) };
 
@@ -87,6 +87,8 @@ export async function startConstructionAction(idToken: string, section: Construc
         type: 'INFRASTRUCTURE_CONSTRUCTION',
         referenceId: `${section}:${id}:L${nextLevel}`,
         description: `Construction ${section}/${id} level ${nextLevel}`,
+        grossAmount: grossCost,
+        discountAmount,
         balanceBefore: credits,
         balanceAfter: credits - cost,
         timestamp: FieldValue.serverTimestamp(),
@@ -106,26 +108,25 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
     const playerRef = db.collection('players_v14').doc(uid);
 
     await db.runTransaction(async (t) => {
-      const snap = await t.get(playerRef);
+      const [snap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
       const arena = { ...(p.arena || {}) };
-      const currentCapacity = Number(arena.capacity ?? 3000);
+      const currentCapacity = Number(arena.capacity ?? ARENA_BASE_CAPACITY);
       const quote = getArenaExpansionQuote(seats, currentCapacity);
       const finishes = { ...(arena.constructionFinishes || {}) };
       const starts = { ...(arena.constructionStarts || {}) };
       const now = Date.now();
 
-      for (const finish of Object.values(finishes)) {
-        const finishMs = new Date(String(finish)).getTime();
-        if (!Number.isFinite(finishMs)) throw new Error('INVALID_CONSTRUCTION_STATE');
-        if (finishMs <= now) throw new Error('CONSTRUCTION_COMPLETION_PENDING');
-        throw new Error('CONSTRUCTION_ALREADY_IN_PROGRESS');
-      }
+      const startBlocker = getConstructionStartBlocker(finishes, now);
+      if (startBlocker) throw new Error(startBlocker);
 
-      const credits = Number(p.credits ?? 0);
-      if (!Number.isSafeInteger(credits) || credits < 0) throw new Error('INVALID_BALANCE');
-      if (credits < quote.cost) throw new Error('INSUFFICIENT_FUNDS');
+      const credits = readCurrencyBalance(p.credits);
+      const cost = applyInfrastructureCostDiscount(quote.cost, p);
+      if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
       const startIso = new Date(now).toISOString();
       const finishIso = new Date(now + quote.durationMs).toISOString();
@@ -148,7 +149,7 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
       arena.constructionDetails = details;
 
       t.update(playerRef, {
-        credits: credits - quote.cost,
+        credits: credits - cost,
         arena,
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -156,7 +157,7 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
       const txRef = db.collection('economy_transactions').doc();
       t.set(txRef, {
         userId: uid,
-        amount: -quote.cost,
+        amount: -cost,
         currency: 'credits',
         type: 'ARENA_CAPACITY_EXPANSION',
         referenceId: `arena:capacity:+${quote.seats}:${quote.targetCapacity}`,
@@ -165,8 +166,10 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
         capacityBefore: currentCapacity,
         capacityAfter: quote.targetCapacity,
         durationHours: quote.durationHours,
+        grossAmount: quote.cost,
+        discountAmount: quote.cost - cost,
         balanceBefore: credits,
-        balanceAfter: credits - quote.cost,
+        balanceAfter: credits - cost,
         timestamp: FieldValue.serverTimestamp(),
       });
     });
@@ -181,7 +184,7 @@ export async function accelerateConstructionAction(idToken: string, section: str
   try {
     const { uid } = await requireServerActor(idToken);
     const isArenaCapacity = section === 'arena' && id === 'capacity';
-    if (!(section in CONFIG) || (!isArenaCapacity && !ALLOWED_IDS[section as ConstructionSection]?.includes(id))) {
+    if (!(section in CONSTRUCTION_CONFIG) || (!isArenaCapacity && !ALLOWED_CONSTRUCTION_IDS[section as ConstructionSection]?.includes(id))) {
       throw new Error('INVALID_ACCELERATION_TARGET');
     }
     const allowedMultiplierPrices: Record<number, number> = { 2: 100, 4: 250, 8: 600 };
@@ -193,20 +196,32 @@ export async function accelerateConstructionAction(idToken: string, section: str
     const playerRef = db.collection('players_v14').doc(uid);
 
     await db.runTransaction(async (t) => {
-      const snap = await t.get(playerRef);
+      const [snap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
       const sectionState = { ...(p[section] || {}) };
       const finish = sectionState.constructionFinishes?.[id];
-      const targetLevel = Number(sectionState.constructionTargets?.[id] || Number(sectionState[id] || 0) + 1);
-      if (!Number.isFinite(targetLevel) || targetLevel < 1) throw new Error('INVALID_CONSTRUCTION_STATE');
       if (!finish) throw new Error('NO_ACTIVE_CONSTRUCTION');
+      const now = Date.now();
+      const resolution = resolveConstructionFinalization({
+        section: section as ConstructionSection,
+        id,
+        finish,
+        currentValue: sectionState[id],
+        targetValue: sectionState.constructionTargets?.[id],
+        nowMs: now,
+      });
+      if (resolution.due) throw new Error('CONSTRUCTION_COMPLETION_PENDING');
+      const targetLevel = resolution.target;
       if (sectionState.isAccelerated?.[id]) throw new Error('CONSTRUCTION_ALREADY_ACCELERATED');
 
-      const crystals = Number(p.crystals || 0);
+      const crystals = readCurrencyBalance(p.crystals);
       if (crystals < serverPrice) throw new Error('INSUFFICIENT_CRYSTALS');
-      const remaining = Math.max(0, new Date(String(finish)).getTime() - Date.now());
-      const newFinish = new Date(Date.now() + Math.ceil(remaining / multiplier)).toISOString();
+      const remaining = getConstructionFinishMillis(finish) - now;
+      const newFinish = new Date(now + Math.ceil(remaining / multiplier)).toISOString();
 
       sectionState.constructionFinishes = { ...(sectionState.constructionFinishes || {}), [id]: newFinish };
       sectionState.isAccelerated = { ...(sectionState.isAccelerated || {}), [id]: true };
@@ -234,12 +249,15 @@ export async function finalizeConstructionsAction(idToken: string) {
     const now = Date.now();
 
     await db.runTransaction(async (t) => {
-      const snap = await t.get(playerRef);
+      const [snap] = await Promise.all([
+        t.get(playerRef),
+        assertStagingSeasonOneResetNotInProgress(t, db),
+      ]);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
       const updates: Record<string, any> = { updatedAt: FieldValue.serverTimestamp() };
 
-      for (const section of Object.keys(CONFIG) as ConstructionSection[]) {
+      for (const section of Object.keys(CONSTRUCTION_CONFIG) as ConstructionSection[]) {
         const state = { ...(p[section] || {}) };
         const finishes = { ...(state.constructionFinishes || {}) };
         const starts = { ...(state.constructionStarts || {}) };
@@ -249,9 +267,16 @@ export async function finalizeConstructionsAction(idToken: string) {
         let changed = false;
 
         for (const [id, finish] of Object.entries(finishes)) {
-          if (new Date(String(finish)).getTime() > now) continue;
-          const target = Number(targets[id] || Number(state[id] || 0) + 1);
-          state[id] = target;
+          const resolution = resolveConstructionFinalization({
+            section,
+            id,
+            finish,
+            currentValue: state[id],
+            targetValue: targets[id],
+            nowMs: now,
+          });
+          if (!resolution.due) continue;
+          state[id] = resolution.target;
           delete finishes[id]; delete starts[id]; delete targets[id]; delete accelerated[id]; delete details[id];
           changed = true;
         }

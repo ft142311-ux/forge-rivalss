@@ -2,7 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { isEligibleRegistrationSlot, validateRegistrationSchedule, generateStartingSquad, buildRegistrationMatchPlan, transferBotStandingToUser, DEFAULT_ARENA_CAPACITY } = require('./registration-core');
 const { recordUserActivityUnlessRetiring } = require('./club-activity-fence');
-const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep } = require('./season-orchestrator-scheduler');
+const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep, invokeDailySettlement, isFreshDailySettlementEvent } = require('./season-orchestrator-scheduler');
 
 /**
  * @fileOverview Р•РґРёРЅРѕРµ СЃРµСЂРІРµСЂРЅРѕРµ СЏРґСЂРѕ СЂРµРіРёСЃС‚СЂР°С†РёРё v165.
@@ -13,7 +13,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const serverTimestamp = () => new Date();
 
-const REGISTRATION_VERSION = '169';
+const REGISTRATION_VERSION = '171';
 
 // ============ Р“Р•РќР•Р РђР¦РРЇ РЎРћРЎРўРђР’Рђ (SERVER-SIDE) ============
 
@@ -114,6 +114,9 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         throw new functions.https.HttpsError('failed-precondition', 'SEASON_CONFIG_MISSING');
       }
       const config = configSnap.data();
+      if (config.stagingSeasonOneResetInProgress === true) {
+        throw new functions.https.HttpsError('failed-precondition', 'SEASON_ONE_RESET_IN_PROGRESS');
+      }
       const seasonNum = Number(config.activeSeasonNumber || 1);
       const phase = config.phase || 'UNKNOWN';
       console.log('[INIT] CONFIG READ OK. Season:', seasonNum, 'Phase:', phase);
@@ -235,18 +238,21 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         throw new functions.https.HttpsError('failed-precondition', 'LEAGUE_SCHEDULE_SLOT_CONFLICT');
       }
 
+      const clubCreatedAt = new Date();
+      const clubCreatedAtMs = clubCreatedAt.getTime();
       const matchPlan = buildRegistrationMatchPlan(
         matchesSnap.docs.map(doc => ({ ...(doc.data() || {}), id: doc.id })),
         botId,
         userId,
         clubName,
-        Date.now()
+        Date.now(),
+        clubCreatedAtMs
       );
       if (!matchPlan.ok) {
         throw new functions.https.HttpsError('failed-precondition', matchPlan.reason);
       }
 
-      const standingTransfer = transferBotStandingToUser(stats, botId, userId, clubName, Number(slot.rank));
+      const standingTransfer = transferBotStandingToUser(stats, botId, userId, clubName, Number(slot.rank), clubCreatedAtMs);
       if (!standingTransfer.ok) {
         throw new functions.https.HttpsError('failed-precondition', standingTransfer.reason);
       }
@@ -258,6 +264,7 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         status: 'OCCUPIED',
         occupantId: userId,
         occupancyGeneration: targetGeneration,
+        occupantCreatedAtMs: clubCreatedAt.getTime(),
         lastOccupantId: botId,
         lastTransitionReason: 'NEW_REGISTRATION',
         lastTransitionAt: serverTimestamp(),
@@ -284,6 +291,7 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         newOccupantId: userId,
         newOwnerUid: userId,
         newClubId: userId,
+        newClubCreatedAtMs: clubCreatedAt.getTime(),
         reason: 'NEW_REGISTRATION',
         operationId: userId,
         createdAt: serverTimestamp()
@@ -313,7 +321,7 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         selectedLeagueId: leagueId, leagueLevel: slot.division, groupId: slot.group, rank: slot.rank,
         credits: 1000000, crystals: 50, experiencePoints: 0, managerLevel: 1,
         lastProcessedSeason: seasonNum, lastLoginDate: new Date().toISOString(),
-        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        createdAt: clubCreatedAt, updatedAt: serverTimestamp(),
         version: 140, ownedPlayers: startingSquad,
         lineup: {
           carry: startingSquad[0].id, mid: startingSquad[1].id, offlane: startingSquad[2].id,
@@ -482,5 +490,46 @@ exports.runTournamentSweep = functions
       secret: process.env.CRON_SECRET,
     });
     console.log('[TOURNAMENT AND PYRAMID CUP SCHEDULE]', JSON.stringify(result));
+    return result;
+  });
+
+// Retry a failed daily cycle a bounded number of times. Every manager payroll
+// and match settlement is idempotent, so transient App Hosting/Firestore failures
+// can be recovered without waiting for the next Moscow midnight.
+const DAILY_SETTLEMENT_RETRY_CONFIG = Object.freeze({
+  retryCount: 4,
+  maxRetryDuration: '1h',
+  minBackoffDuration: '30s',
+  maxBackoffDuration: '5m',
+  maxDoublings: 3,
+});
+
+// Runs daily match settlement plus Foundation payroll/events at 00:00 Moscow time.
+exports.runDailySettlement = functions
+  .region('us-central1')
+  .runWith({
+    // Scheduled functions are Pub/Sub-triggered. Retry failed executions too;
+    // the daily match and Foundation writes are idempotent per match/day.
+    failurePolicy: true,
+    timeoutSeconds: 540,
+    memory: '512MB',
+    maxInstances: 1,
+    secrets: ['CRON_SECRET'],
+  })
+  .pubsub.schedule('0 21 * * *')
+  .retryConfig(DAILY_SETTLEMENT_RETRY_CONFIG)
+  .timeZone('UTC')
+  .onRun(async (context) => {
+    if (!isFreshDailySettlementEvent(context?.timestamp)) {
+      console.error('[DAILY SETTLEMENT SCHEDULE] Dropping stale or invalid scheduled event', {
+        timestamp: context?.timestamp || null,
+      });
+      return { success: false, skipped: true, reason: 'STALE_OR_INVALID_SCHEDULE_EVENT' };
+    }
+    const result = await invokeDailySettlement({
+      seasonOrchestratorUrl: process.env.SEASON_ORCHESTRATOR_URL,
+      secret: process.env.CRON_SECRET,
+    });
+    console.log('[DAILY SETTLEMENT SCHEDULE]', JSON.stringify(result));
     return result;
   });

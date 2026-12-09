@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack -p 9002",
+    "dev:lan": "next dev --turbopack -H 0.0.0.0 -p 9002",
+    "emulators:lan": "firebase emulators:start --only auth,firestore,functions --project demo-forge-rivals",
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
     "genkit:watch": "genkit start -- tsx --watch src/ai/dev.ts",
     "build": "next build",
@@ -13,8 +15,13 @@
     "test:core": "node scripts/test-v2-core.cjs",
     "test": "tsx --test tests/*.test.mjs",
     "scheduler:local": "node scripts/local-match-scheduler.cjs",
-    "test:registration:emulator": "firebase emulators:exec --only auth,firestore --project demo-forge-rivals \"tsx --test tests/registration-emulator.integration.test.mjs tests/registration-api.integration.test.mjs tests/club-inactivity-emulator.integration.test.mjs tests/season-activation-emulator.integration.test.mjs tests/season-publication-cleanup-emulator.integration.test.mjs tests/auction-expiry-emulator.integration.test.mjs\"",
-    "test:cup:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test \"node --conditions=react-server --import tsx --test tests/cup-preparation-emulator.integration.test.mjs\""
+    "test:registration:emulator": "firebase emulators:exec --only auth,firestore --project demo-forge-rivals \"tsx --test tests/registration-emulator.integration.test.mjs tests/registration-api.integration.test.mjs tests/club-inactivity-emulator.integration.test.mjs tests/season-activation-emulator.integration.test.mjs tests/season-one-to-two-lifecycle-emulator.integration.test.mjs tests/season-publication-cleanup-emulator.integration.test.mjs tests/auction-expiry-emulator.integration.test.mjs tests/youth-academy-emulator.integration.test.mjs tests/tournament-cycle-health-emulator.integration.mjs tests/tournament-history-sync-emulator.integration.mjs tests/match-report-query-emulator.integration.test.mjs tests/player-profile-maintenance-emulator.integration.test.mjs\"",
+    "test:cup:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test \"node --conditions=react-server --import tsx --test tests/cup-preparation-emulator.integration.test.mjs\"",
+    "test:season:lifecycle:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-season-lifecycle-test \"node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs\"",
+    "test:match:economy:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-match-economy-test \"node --conditions=react-server --import tsx --test --test-concurrency=1 tests/match-economy-emulator.integration.test.mjs tests/match-settlement-emulator.integration.test.mjs\"",
+    "setup:local": "powershell -ExecutionPolicy Bypass -File .\\\\scripts\\\\setup-local-dev.ps1",
+    "local:lan": "powershell -ExecutionPolicy Bypass -File .\\\\scripts\\\\start-local-lan.ps1",
+    "dev:codespace": "next dev --turbopack -H 0.0.0.0 -p 9002"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "^1.28.0",
@@ -49,18 +56,17 @@
     "firebase-admin": "^12.0.0",
     "genkit": "^1.28.0",
     "lucide-react": "^0.475.0",
-    "next": "15.5.9",
+    "next": "15.5.29",
     "nodemailer": "^6.10.0",
-    "patch-package": "^8.0.0",
     "react": "^19.2.1",
     "react-day-picker": "^9.11.3",
     "react-dom": "^19.2.1",
     "react-hook-form": "^7.54.2",
     "recharts": "^2.15.1",
+    "server-only": "0.0.1",
     "tailwind-merge": "^3.0.1",
     "tailwindcss-animate": "^1.0.7",
-    "zod": "^3.24.2",
-    "server-only": "0.0.1"
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/node": "^20",
@@ -73,6 +79,12 @@
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "tsx": "^4.19.2",
-    "typescript": "^5"
+    "typescript": "^5",
+    "patch-package": "^8.0.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.0",
+    "websocket-driver": "0.8.2",
+    "websocket-extensions": "0.3.0"
   }
 }

@@ -15,29 +15,32 @@ test('tournament finalization leaves a durable pending marker before participant
   assert.ok(syncCall > pendingWrite);
 });
 
-test('completed tournament history sync is retried and finalized only after idempotent profile writes', () => {
-  const helperStart = source.indexOf('async function syncCompletedTournamentHistory');
-  const helperEnd = source.indexOf('async function advanceTournament', helperStart);
-  assert.ok(helperStart >= 0 && helperEnd > helperStart);
-  const helper = source.slice(helperStart, helperEnd);
-  assert.match(helper, /await Promise\.all\(updates\)/);
+test('completed tournament history sync is leased, generation-safe, partial-failure tolerant and idempotent', () => {
+  const helper = readFileSync(new URL('../src/app/lib/tournament-history-sync-firestore.ts', import.meta.url), 'utf8');
+  assert.match(helper, /Promise\.allSettled\(updates\)/);
   assert.match(helper, /historySyncStatus: 'completed'/);
-  const participantSyncStart = source.indexOf('async function syncTournamentHistoryForParticipant');
-  const participantSyncEnd = source.indexOf('async function syncCompletedTournamentHistory', participantSyncStart);
-  assert.ok(participantSyncStart >= 0 && participantSyncEnd > participantSyncStart);
-  const participantSync = source.slice(participantSyncStart, participantSyncEnd);
+  assert.match(helper, /historySyncStatus: 'pending'/);
+  assert.match(helper, /historySyncToken/);
+  assert.match(helper, /historySyncLeaseUntil/);
+  assert.match(helper, /getTournamentHistorySyncOperationalStatus/);
+  const participantStart = helper.indexOf('async function syncTournamentHistoryForParticipant');
+  const participantEnd = helper.indexOf('/** Leased, idempotent', participantStart);
+  assert.ok(participantStart >= 0 && participantEnd > participantStart);
+  const participantSync = helper.slice(participantStart, participantEnd);
   assert.match(participantSync, /FieldValue[.]arrayUnion[(]/);
   assert.match(participantSync, /inactive_clubs_v1/);
+  assert.match(participantSync, /clubSnapshot\?\.createdAt/);
   assert.match(participantSync, /clubSnapshot\.tournamentHistory/);
   assert.match(participantSync, /TOURNAMENT_HISTORY_PROFILE_MISSING/);
-  assert.match(participantSync, /db\.runTransaction\(async \(t: any\) =>/);
+  assert.match(participantSync, /db\.runTransaction\(async \(transaction: any\) =>/);
 
   const cycleStart = source.indexOf('export async function runTournamentCycle');
   const cycle = source.slice(cycleStart);
   assert.match(cycle, /where\('historySyncStatus', '==', 'pending'\)/);
   assert.match(cycle, /pendingTournament\.status !== 'completed'/);
   assert.match(cycle, /syncCompletedTournamentHistory\(db, pendingTournament\)/);
-  assert.match(cycle, /historiesSynced/);
+  assert.match(cycle, /historiesPending === 0/);
+  assert.match(cycle, /TOURNAMENT_HISTORY_SYNC_PENDING/);
 });
 
 test('concurrent final-stage workers reuse one committed completion timestamp', () => {

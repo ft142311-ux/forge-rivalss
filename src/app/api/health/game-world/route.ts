@@ -17,17 +17,30 @@ export async function GET() {
     const config = configSnap.data() || {};
     const activeSeason = Number(config.activeSeasonNumber || 1);
 
-    const [tablesSnap, matchesSnap] = await Promise.all([
+    const matchQuery = db.collection('matches_v2')
+      .where('season', '==', activeSeason)
+      .where('leagueId', '==', LEAGUE_ID)
+      .where('version', '==', CALENDAR_VERSION);
+    const expectedGroupKeys = Array.from({ length: EXPECTED_GROUPS }, (_, index) => {
+      const level = index < 1 ? 1 : index < 3 ? 2 : index < 7 ? 3 : 4;
+      const offset = level === 1 ? 0 : level === 2 ? 1 : level === 3 ? 3 : 7;
+      return { level, group: index - offset + 1 };
+    });
+
+    const [tablesSnap, totalMatchesSnap, ...groupCountSnaps] = await Promise.all([
       db.collection('league_tables_v2')
         .where('season', '==', activeSeason)
         .where('leagueId', '==', LEAGUE_ID)
         .where('version', '==', CALENDAR_VERSION)
         .get(),
-      db.collection('matches_v2')
-        .where('season', '==', activeSeason)
-        .where('leagueId', '==', LEAGUE_ID)
-        .where('version', '==', CALENDAR_VERSION)
-        .get(),
+      matchQuery.count().get(),
+      ...expectedGroupKeys.map(({ level, group }) =>
+        matchQuery
+          .where('level', '==', level)
+          .where('groupId', '==', group)
+          .count()
+          .get(),
+      ),
     ]);
 
     const tableGroups = new Set<string>();
@@ -41,25 +54,24 @@ export async function GET() {
     }
 
     const matchCounts = new Map<string, number>();
-    for (const doc of matchesSnap.docs) {
-      const data = doc.data() || {};
-      const level = Number(data.level || data.division || 0);
-      const group = Number(data.groupId || data.group || 0);
-      if (level < 1 || level > 4 || group < 1 || group > Math.pow(2, level - 1)) continue;
-      const key = `${level}:${group}`;
-      matchCounts.set(key, (matchCounts.get(key) || 0) + 1);
-    }
+    expectedGroupKeys.forEach(({ level, group }, index) => {
+      matchCounts.set(`${level}:${group}`, groupCountSnaps[index].data().count);
+    });
 
     const groupsReady = [...tableGroups].filter(
       (key) => matchCounts.get(key) === MATCHES_PER_GROUP,
     ).length;
+    const totalMatches = totalMatchesSnap.data().count;
+    const expectedMatches = EXPECTED_GROUPS * MATCHES_PER_GROUP;
     const worldReady =
       config.worldReady === true &&
+      tablesSnap.size === EXPECTED_GROUPS &&
       tableGroups.size === EXPECTED_GROUPS &&
-      groupsReady === EXPECTED_GROUPS;
+      groupsReady === EXPECTED_GROUPS &&
+      totalMatches === expectedMatches;
 
     return NextResponse.json({
-      status: 'OPERATIONAL',
+      status: worldReady ? 'OPERATIONAL' : 'NOT_READY',
       activeSeason,
       phase: config.phase || 'UNKNOWN',
       worldStatus: {
@@ -67,17 +79,19 @@ export async function GET() {
         groupsReady,
         totalGroups: EXPECTED_GROUPS,
         tables: tablesSnap.size,
-        matches: matchesSnap.size,
-        expectedMatches: EXPECTED_GROUPS * MATCHES_PER_GROUP,
+        matches: totalMatches,
+        expectedMatches,
       },
       timestamp: new Date().toISOString(),
     }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
-  } catch (error: any) {
+  } catch (error) {
+    // Keep infrastructure details in server-side logs; this endpoint is public.
+    console.error('[GAME_WORLD_HEALTH_CHECK_FAILED]', error);
     return NextResponse.json({
       status: 'DEGRADED',
-      error: error.message,
-    }, { status: 500 });
+      error: 'GAME_WORLD_HEALTH_CHECK_FAILED',
+    }, { status: 500, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }
 }

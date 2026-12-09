@@ -56,7 +56,10 @@ test('all report collections are covered by server report lookup', () => {
   for (const name of ['matches_v2', 'cup_matches', 'friendly_matches_v1', 'association_matches_v1', 'tournament_matches_v1', 'training_matches_v1']) {
     assert.ok(storage.includes(name), `missing storage mapping for ${name}`);
   }
-  assert.match(reportAction, /for \(const collectionName of MATCH_REPORT_COLLECTIONS\)/);
+  assert.match(reportAction, /const collections = requestedCollection \? \[requestedCollection\] : MATCH_REPORT_COLLECTIONS/);
+  assert.match(reportAction, /Promise\.all\(collections\.map/);
+  assert.match(reportAction, /copy\.collectionName/);
+  assert.match(reportAction, /isCanonicalMatchReportCopy/);
   assert.match(viewer, /getMatchReportAction/);
 });
 
@@ -69,12 +72,21 @@ test('CW basket uses isolated association collection and shared match resolver',
   assert.match(cron, /resolveDueAssociationMatches/);
 });
 
-test('client compatibility paths and AI adapter also use the shared engine', () => {
-  for (const file of ['src/app/lib/store.tsx', 'src/ai/flows/simulate-moba-match.ts', 'src/app/lib/cup-utils.ts']) {
+test('AI adapter and Cup compatibility utilities use the shared engine', () => {
+  for (const file of ['src/ai/flows/simulate-moba-match.ts', 'src/app/lib/cup-utils.ts']) {
     const source = read(file);
     assert.match(source, /runMatchEngine\(/, `${file} must use the shared engine`);
     assert.doesNotMatch(source, /simulateMatchCore\(/, `${file} must not bypass the shared engine`);
   }
+});
+
+test('client trial-match entry delegates simulation to the server-authoritative Match Engine', () => {
+  const store = read('src/app/lib/store.tsx');
+  const trial = read('src/app/actions/trial-match-resolver.ts');
+  assert.doesNotMatch(store, /runMatchEngine\(/);
+  assert.doesNotMatch(store, /simulateMatchCore\(/);
+  assert.match(store, /createTrialMatchAction\(idToken, requestId\)/);
+  assert.match(trial, /runMatchEngine\(\{\s*mode: 'trial'/);
 });
 
 

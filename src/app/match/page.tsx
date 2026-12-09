@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useMemo, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
 import { useGameState } from '../lib/store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -27,7 +27,8 @@ import { cn } from '@/lib/utils';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc, collection, query, where } from 'firebase/firestore';
 import { getMatchReportAction } from '@/app/actions/match-report';
-import { getCompletedSeriesScore, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation } from '../lib/match-report-utils';
+import { getCanonicalMatchReportCollection } from '@/app/lib/match-storage';
+import { getCompletedSeriesScore, getMatchCompetitionLabel, getTechnicalDecisionReason, isLeagueReportForCurrentGroup, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportForManager, isMatchSideForManager, isMatchWithinClubLifetime, normalizeMatchTimeline, parseMatchSeriesScore, resolveMatchSimulation, shouldRejectLocalMatchReportFallback } from '../lib/match-report-utils';
 
 type MatchStep = 'preview' | 'live' | 'stats';
 
@@ -41,11 +42,19 @@ function MatchContent() {
     matchHistory, clubLogo: myClubLogo, selectedLeagueId, leagueLevel, groupId, rank
   } = useGameState();
 
+  const profileRef = useMemoFirebase(
+    () => user?.uid && db ? doc(db, 'players_v14', user.uid) : null,
+    [db, user?.uid]
+  );
+  const { data: profile } = useDoc(profileRef);
+
   const matchIdFromUrl = searchParams.get('id');
+  const matchCollectionFromUrl = searchParams.get('collection') || undefined;
   const [step, setStep] = useState<MatchStep>('preview');
   const [matchData, setMatchData] = useState<any | null>(null);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [isFinalizingReview, setIsFinalizingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   
   const [activeGameIdx, setActiveGameIdx] = useState(0);
   const [visibleEvents, setVisibleEvents] = useState<any[]>([]);
@@ -93,9 +102,25 @@ function MatchContent() {
     let cancelled = false;
     const fetchMatch = async () => {
       setIsDataLoading(true);
-      const localMatch = (matchHistory || []).find(
-        (match: any) => String(match?.id || '') === matchIdFromUrl
-      );
+      const localLeagueContext = {
+        leagueId: String(profile?.selectedLeagueId || ''),
+        level: Number(profile?.leagueLevel),
+        groupId: String(profile?.groupId || ''),
+        rank: Number(profile?.rank),
+      };
+      const localCandidate = (matchHistory || []).find((match: any) => {
+        if (String(match?.id || '') !== matchIdFromUrl || !user?.uid || !profile) return false;
+        const collectionName = String(match.reportCollection || getCanonicalMatchReportCollection(match) || '');
+        if (matchCollectionFromUrl && collectionName !== matchCollectionFromUrl) return false;
+        return isMatchReportForManager(match, user.uid, localLeagueContext, collectionName);
+      });
+      const localCollectionName = localCandidate
+        ? String(localCandidate.reportCollection || getCanonicalMatchReportCollection(localCandidate) || '')
+        : '';
+      const localMatch = localCandidate && profile &&
+        isMatchWithinClubLifetime(localCandidate, profile.createdAt) && isMatchParticipantGenerationCurrent(localCandidate, String(user?.uid || ''), profile.createdAt)
+        ? { ...localCandidate, reportCollection: localCandidate.reportCollection || matchCollectionFromUrl || localCollectionName }
+        : null;
 
       try {
         // If Firestore is not ready, use the local history fallback instead
@@ -106,12 +131,13 @@ function MatchContent() {
         }
 
         const idToken = await user.getIdToken();
-        const response = await getMatchReportAction(idToken, matchIdFromUrl);
+        const response = await getMatchReportAction(idToken, matchIdFromUrl, matchCollectionFromUrl);
         if (cancelled) return;
-        setMatchData(response.success ? response.match : localMatch || null);
+        const failClosed = shouldRejectLocalMatchReportFallback(response.error);
+        setMatchData(response.success ? { ...response.match, reportCollection: response.collection } : failClosed ? null : localMatch || null);
       } catch (error) {
-        console.error('[MATCH] Firestore lookup failed; trying local history:', error);
-        if (!cancelled) setMatchData(localMatch || null);
+        console.error('[MATCH] Firestore lookup failed; checking whether local history is safe:', error);
+        if (!cancelled) setMatchData(shouldRejectLocalMatchReportFallback(error) ? null : localMatch || null);
       } finally {
         if (!cancelled) setIsDataLoading(false);
       }
@@ -119,7 +145,7 @@ function MatchContent() {
 
     void fetchMatch();
     return () => { cancelled = true; };
-  }, [matchIdFromUrl, db, matchHistory, isLoaded, user]);
+  }, [matchIdFromUrl, matchCollectionFromUrl, db, matchHistory, isLoaded, user, profile]);
 
   const currentSimulation = useMemo(() => resolveMatchSimulation(matchData), [matchData]);
 
@@ -142,27 +168,29 @@ function MatchContent() {
     [currentSimulation, matchData]
   );
 
+  const reportLeagueContext = useMemo(() => ({
+    leagueId: String(profile?.selectedLeagueId || ''),
+    level: Number(profile?.leagueLevel),
+    groupId: String(profile?.groupId || ''),
+    rank: Number(profile?.rank),
+  }), [profile]);
+
   const resolvedMatchData = useMemo(() => {
     if (!matchData) return null;
-    
-    if (matchData.homeRank && matchData.awayRank) {
-      const hRank = Number(matchData.homeRank);
-      const aRank = Number(matchData.awayRank);
-      
-      const botHome = `BOT_ALPHA_L${leagueLevel}_G${groupId}_R${hRank}`;
-      const botAway = `BOT_ALPHA_L${leagueLevel}_G${groupId}_R${aRank}`;
+    if (!isLeagueReportForCurrentGroup(matchData, reportLeagueContext, matchData.reportCollection)) return matchData;
 
-      return {
-        ...matchData,
-        homeName: nameMap.names[hRank] || matchData.homeName || botHome,
-        awayName: nameMap.names[aRank] || matchData.awayName || botAway,
-        homeLogo: nameMap.logos[hRank] || matchData.homeLogo || null,
-        awayLogo: nameMap.logos[aRank] || matchData.awayLogo || null,
-      };
-    }
-    
-    return matchData;
-  }, [matchData, nameMap, leagueLevel, groupId]);
+    const hRank = Number(matchData.homeRank);
+    const aRank = Number(matchData.awayRank);
+    const botHome = `BOT_ALPHA_L${reportLeagueContext.level}_G${reportLeagueContext.groupId}_R${hRank}`;
+    const botAway = `BOT_ALPHA_L${reportLeagueContext.level}_G${reportLeagueContext.groupId}_R${aRank}`;
+    return {
+      ...matchData,
+      homeName: nameMap.names[hRank] || matchData.homeName || botHome,
+      awayName: nameMap.names[aRank] || matchData.awayName || botAway,
+      homeLogo: nameMap.logos[hRank] || matchData.homeLogo || null,
+      awayLogo: nameMap.logos[aRank] || matchData.awayLogo || null,
+    };
+  }, [matchData, nameMap, reportLeagueContext]);
 
   useEffect(() => {
     if (step !== 'live' || !currentSimulation || !currentSimulation.games) return;
@@ -204,16 +232,28 @@ function MatchContent() {
 
   const handleNext = async (e?: React.MouseEvent) => {
     if (e && (e.target as HTMLElement).closest('[data-stop-propagation]')) return;
-    if (step === 'preview') { if (currentSimulation?.isTbdWin) setStep('stats'); else setStep('live'); }
+    if (step === 'preview') { if (currentSimulation?.isTbdWin || matchData?.technicalDecision === true) setStep('stats'); else setStep('live'); }
     else if (step === 'live') setStep('stats');
     else {
-      // Не полагаемся только на Firestore: отчет мог быть удалён после его открытия.
-      // В таком случае Finish Viewing всё равно должен убрать его из счетчика.
       const viewedId = matchIdFromUrl || String(matchData?.id || '');
-      if (viewedId) {
+      if (isMatchReportFinished(matchData)) {
+        if (!viewedId) {
+          setReviewError(language === 'ru' ? 'Не удалось определить отчёт матча. Просмотр не подтверждён.' : 'Match report ID is missing. Review was not acknowledged.');
+          return;
+        }
         setIsFinalizingReview(true);
-        await markMatchIdAsSeen(viewedId);
+        setReviewError(null);
+        const acknowledged = await markMatchIdAsSeen(viewedId, String(matchData?.reportCollection || matchCollectionFromUrl || '') || undefined);
+        setIsFinalizingReview(false);
+        if (!acknowledged) {
+          setReviewError(language === 'ru'
+            ? 'Не удалось сохранить просмотр завершённого матча. Проверьте соединение и повторите попытку.'
+            : 'Could not save the completed match review. Check your connection and try again.');
+          return;
+        }
       }
+      // Upcoming or scheduled matches may be inspected, but they are not reports
+      // and must never be hidden from the unread queue by a local acknowledgement.
       router.replace('/');
     }
   };
@@ -299,7 +339,8 @@ function MatchContent() {
       );
     }
 
-    const scoreboard = game.scoreboard || [];
+    const scoreboard = Array.isArray(game?.scoreboard) ? game.scoreboard : [];
+    if (matchData?.technicalDecision === true && scoreboard.length === 0) return null;
     const homeHeroes = scoreboard.filter((p: any) => p.team === resolvedMatchData.homeName);
     const awayHeroes = scoreboard.filter((p: any) => p.team === resolvedMatchData.awayName);
 
@@ -364,9 +405,11 @@ function MatchContent() {
     );
   };
 
-  const isMeHome = resolvedMatchData.homeId === user?.uid || Number(resolvedMatchData.homeRank) === Number(rank);
-  const isMeAway = resolvedMatchData.awayId === user?.uid || Number(resolvedMatchData.awayRank) === Number(rank);
+  const isMeHome = isMatchSideForManager(resolvedMatchData, 'home', user.uid, reportLeagueContext, resolvedMatchData.reportCollection);
+  const isMeAway = isMatchSideForManager(resolvedMatchData, 'away', user.uid, reportLeagueContext, resolvedMatchData.reportCollection);
   const isDraw = currentSimulation.winner === "Ничья" || currentSimulation.winner === "Draw";
+  const competitionLabel = getMatchCompetitionLabel(resolvedMatchData, language, resolvedMatchData.reportCollection);
+  const technicalDecisionReason = getTechnicalDecisionReason(resolvedMatchData, language);
 
   return (
     <div className="min-h-screen bg-background text-foreground pb-32 relative overflow-hidden">
@@ -384,7 +427,7 @@ function MatchContent() {
           <>
             <Card className="glass-card border-white/10 bg-gradient-to-br from-primary/10 to-transparent overflow-hidden">
             <div className="px-5 py-3 border-b border-white/5 flex items-center justify-between">
-              <Badge variant="outline" className="text-[8px] font-black uppercase">ПРОБНЫЙ МАТЧ • BO2</Badge>
+              <Badge variant="outline" className="text-[8px] font-black uppercase">{competitionLabel}</Badge>
               <span className="text-[9px] text-muted-foreground uppercase">Итог: {seriesDisplayScore.home}-{seriesDisplayScore.away}</span>
             </div>
             <div className="grid grid-cols-2 divide-x divide-white/5">
@@ -446,9 +489,19 @@ function MatchContent() {
                 <span className="text-4xl font-headline font-black italic text-white">{seriesDisplayScore.home} : {seriesDisplayScore.away}</span>
               </div>
               <Badge className={cn("mt-2 text-[10px] font-black px-8 py-1 uppercase tracking-widest", currentSimulation.isTbdWin ? "bg-green-500/20 text-green-400" : (isDraw ? "bg-secondary" : "bg-primary/20 text-primary"))}>
-                {currentSimulation.isTbdWin ? 'TECHNICAL VICTORY' : (isDraw ? t.draw : `${t.victory} ${currentSimulation.winner}`)}
+                {currentSimulation.isTbdWin
+                  ? (language === 'ru' ? 'ТЕХНИЧЕСКАЯ ПОБЕДА' : 'TECHNICAL VICTORY')
+                  : matchData?.technicalDecision === true
+                    ? (language === 'ru' ? 'ТЕХНИЧЕСКОЕ РЕШЕНИЕ' : 'TECHNICAL DECISION')
+                    : (isDraw ? t.draw : `${t.victory} ${currentSimulation.winner}`)}
               </Badge>
             </div>
+            {technicalDecisionReason && (
+              <div role="note" className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3 text-center">
+                <p className="text-[8px] font-black uppercase tracking-widest text-amber-300">{language === 'ru' ? 'ПРИЧИНА ТЕХНИЧЕСКОГО РЕШЕНИЯ' : 'TECHNICAL DECISION REASON'}</p>
+                <p className="mt-2 text-[10px] leading-relaxed text-white/80">{technicalDecisionReason}</p>
+              </div>
+            )}
             {renderDraftPanel()}
             {currentSimulation.games.map((game: any, idx: number) => (
               <div key={idx} className="mt-4">{renderStatsTable(game)}</div>
@@ -456,7 +509,9 @@ function MatchContent() {
           </div>
         )}
 
-        <div className="mt-6 flex justify-center">
+        <div className="mt-6 space-y-3">
+          {reviewError && <p role="alert" className="text-center text-[10px] font-bold text-destructive">{reviewError}</p>}
+          <div className="flex justify-center">
           {step === 'preview' && (
             <Button type="button" onClick={() => handleNext()} className="w-full uppercase font-black tracking-widest text-[10px]">
               {t.next} <ArrowRight className="ml-2 w-4 h-4" />
@@ -467,6 +522,7 @@ function MatchContent() {
               {isFinalizingReview ? (language === 'ru' ? 'СОХРАНЯЕМ ПРОСМОТР…' : 'SAVING REVIEW…') : t.accept} <ChevronRight className="ml-2 w-4 h-4" />
             </Button>
           )}
+          </div>
         </div>
       </div>
     </div>

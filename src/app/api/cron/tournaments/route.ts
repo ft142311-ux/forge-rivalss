@@ -21,8 +21,11 @@ export async function GET(request: Request) {
         return { success: false, error: 'PYRAMID_CUP_CYCLE_FAILED' };
       }),
     ]);
-    const pyramidCupFailed = 'success' in pyramidCup && pyramidCup.success === false;
-    const success = result?.success !== false && !pyramidCupFailed;
+    const pyramidCupFailed =
+      ('success' in pyramidCup && pyramidCup.success === false) ||
+      ('incompatibleFormat' in pyramidCup && pyramidCup.incompatibleFormat === true) ||
+      ('integrityFailed' in pyramidCup && pyramidCup.integrityFailed === true);
+    const success = result?.success === true && !pyramidCupFailed;
     return NextResponse.json(
       { timestamp: new Date().toISOString(), ...result, pyramidCup, success },
       { status: success ? 200 : 207 },

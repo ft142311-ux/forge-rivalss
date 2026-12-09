@@ -10,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { 
   Users, Link as LinkIcon, Swords, Dumbbell, 
   Scroll, BarChart3, HeartPulse, Target, 
-  ChevronLeft, ChevronRight, Shield
+  ChevronLeft, ChevronRight, Shield, Stethoscope
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
@@ -21,12 +21,19 @@ import { CalendarDays } from 'lucide-react';
 import { getFoundationDailyEventAction } from '@/app/actions/foundation-management';
 import { resolveFoundationEventAction } from '@/app/actions/foundation-advanced';
 import { useToast } from '@/hooks/use-toast';
+import { isPlayerInjuredAt } from '@/app/lib/player-injury-rules';
 
 export default function RosterPage() {
   const { user, isUserLoading } = useUser();
   const router = useRouter();
-  const { language, isLoaded } = useGameState();
+  const { language, isLoaded, ownedPlayers, youthAcademyPlayers } = useGameState();
   const { toast } = useToast();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [dailyEvent, setDailyEvent] = useState<any>(null);
   const [eventBusy, setEventBusy] = useState(false);
 
@@ -74,6 +81,7 @@ export default function RosterPage() {
       locked: "Locked",
       menu: [
         { label: 'Squad', desc: 'Manage your active hero lineup', icon: Users, href: '/roster/squad', active: true, color: 'text-primary' },
+        { label: 'Medical Center', desc: 'Injuries, treatment and recovery', icon: Stethoscope, href: '/training/medical', active: true, color: 'text-green-400' },
         { label: 'Team Synergy', desc: 'Cohesion based on official matches', icon: LinkIcon, href: '/roster/synergy', active: true, color: 'text-accent' },
         { label: 'Tactics', desc: 'Strategic positioning and roles', icon: Swords, href: '/roster/tactics', active: true, color: 'text-red-400' },
         { label: 'Heroes & Draft', desc: 'Hero pools, preferred picks and bans', icon: Target, href: '/roster/heroes', active: true, color: 'text-purple-400' },
@@ -90,6 +98,7 @@ export default function RosterPage() {
       locked: "Закрыто",
       menu: [
         { label: 'Состав', desc: 'Управление активным составом', icon: Users, href: '/roster/squad', active: true, color: 'text-primary' },
+        { label: 'Медицинский центр', desc: 'Травмы, лечение и восстановление', icon: Stethoscope, href: '/training/medical', active: true, color: 'text-green-400' },
         { label: 'Сыгранность состава', desc: 'Взаимодействие в официальных играх', icon: LinkIcon, href: '/roster/synergy', active: true, color: 'text-accent' },
         { label: 'Тактика', desc: 'Стратегические роли и позиции', icon: Swords, href: '/roster/tactics', active: true, color: 'text-red-400' },
         { label: 'Герои и драфт', desc: 'Пулы героев, предпочтения и баны', icon: Target, href: '/roster/heroes', active: true, color: 'text-purple-400' },
@@ -103,6 +112,7 @@ export default function RosterPage() {
   };
 
   const t = translations[language as keyof typeof translations] || translations.ru;
+  const injuredCount = [...(ownedPlayers || []), ...(youthAcademyPlayers || [])].filter(player => isPlayerInjuredAt(player, now)).length;
 
   return (
     <div className="max-w-md mx-auto px-4 pt-8 pb-4">
@@ -145,7 +155,7 @@ export default function RosterPage() {
                   </div>
                 </div>
                 {item.active ? (
-                  <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-all" />
+                  <div className="flex items-center gap-2">{item.href === '/training/medical' && injuredCount > 0 && <Badge className="bg-red-500/15 text-red-200 border border-red-500/30">{injuredCount}</Badge>}<ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-all" /></div>
                 ) : (
                   <Badge variant="outline" className="text-[8px] uppercase border-white/10 opacity-50">{t.locked}</Badge>
                 )}

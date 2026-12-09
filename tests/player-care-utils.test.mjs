@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   applyPlayerCareToOwnedPlayers,
   isSamePlayerCareOperation,
   recoverAssignedSquadPlayers,
+  refreshPlayerCareReceiptBalance,
 } from '../src/app/lib/player-care-utils.ts';
 
 test('energy recovery adds 25 and caps at 100 without changing other players', () => {
@@ -72,4 +74,23 @@ test('squad recovery restores only assigned players and counts actual recoveries
 test('squad recovery rejects empty or already recovered lineups', () => {
   assert.throws(() => recoverAssignedSquadPlayers([{ id: 'a', fatigue: 20 }], {}), /NO_ASSIGNED_SQUAD_PLAYERS/);
   assert.throws(() => recoverAssignedSquadPlayers([{ id: 'a', fatigue: 100 }], { carry: 'a' }), /SQUAD_ALREADY_FULLY_RECOVERED/);
+});
+
+test('an idempotent retry returns the current persisted balance instead of the original receipt balance', () => {
+  const receiptResult = { playerId: 'player-a', value: 75, credits: 95_000 };
+  assert.deepEqual(
+    refreshPlayerCareReceiptBalance(receiptResult, 'credits', 42_000),
+    { playerId: 'player-a', value: 75, credits: 42_000 },
+  );
+  assert.deepEqual(
+    refreshPlayerCareReceiptBalance({ recoveredPlayers: 5, crystals: 120 }, 'crystals', 31),
+    { recoveredPlayers: 5, crystals: 31 },
+  );
+  assert.deepEqual(refreshPlayerCareReceiptBalance(null, 'credits', 9_000), { credits: 9_000 });
+
+  const action = readFileSync(new URL('../src/app/actions/player-care.ts', import.meta.url), 'utf8');
+  assert.match(
+    action,
+    /refreshPlayerCareReceiptBalance\(receipt\.result, currency, profile\[currency\]\)/,
+  );
 });
