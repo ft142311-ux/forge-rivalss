@@ -13,7 +13,8 @@ test('public game-world health endpoint does not expose internal exception messa
 test('game-world health check uses aggregate counts instead of loading every match document', () => {
   assert.match(source, /matchQuery\.count\(\)\.get\(\)/);
   assert.match(source, /\.where\('level',\s*'==',\s*level\)[\s\S]*?\.where\('groupId',\s*'==',\s*group\)[\s\S]*?\.count\(\)[\s\S]*?\.get\(\)/);
-  assert.match(source, /matches:\s*totalMatchesSnap\.data\(\)\.count/);
+  assert.match(source, /const totalMatches = totalMatchesSnap\.data\(\)\.count/);
+  assert.match(source, /matches:\s*totalMatches/);
   assert.doesNotMatch(source, /const matchesSnap\s*=\s*await[\s\S]*?\.get\(\)/);
 });
 
