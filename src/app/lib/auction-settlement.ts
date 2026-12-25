@@ -197,3 +197,17 @@ export function canPruneUnbidSystemAuctionLot(lot: any): boolean {
   const amount = Number(rawEscrow);
   return Number.isSafeInteger(amount) && amount === 0;
 }
+
+
+/** A lot with an unresolved escrow-recovery marker must not be purchased directly. */
+export function isAuctionLotRecoveryLocked(lot: any): boolean {
+  if (!lot || typeof lot !== 'object') return false;
+  return lot.recoveryRequired === true ||
+    lot.escrowRecoveryRequired === true ||
+    lot.settlementRecoveryRequired === true ||
+    lot.recoveryLocked === true ||
+    lot.recoveryStatus === 'required' ||
+    lot.recoveryStatus === 'pending' ||
+    lot.recoveryStatus === 'failed' ||
+    lot.recoveryFailedAt !== undefined && lot.recoveryFailedAt !== null;
+}
