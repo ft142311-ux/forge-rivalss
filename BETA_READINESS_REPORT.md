@@ -130,3 +130,20 @@ CI-команда: `npm audit --omit=dev --audit-level=critical`. Она зав�
 ## Итог
 
 Сделаны проверяемые улучшения rollover, archive retention и просмотра истории лиги. Но security gate и отсутствие успешного end-to-end/Emulator результата оставляют релиз **BLOCKED**. Ни live Season 1, ни полный архив всех требуемых игровых данных, ни успешная регистрация в Beta этим аудитом не подтверждены.
+
+
+## Verified update - 2026-12-25
+
+Latest inspected branch HEAD: `52302ec604fc5d079e3c6498a1a7b6f03fdd2812` (`feature/beta-fresh-season-one`). This update supersedes older CI and audit counts above where they conflict.
+
+- GitHub Actions run [51843412630](https://github.com/ft142311-ux/forge-rivalss/actions/runs/51843412630): clean install passed; TypeScript passed; ESLint passed; core regression tests passed; Control app tests, typecheck, and build passed. Root full suite failed: **1,395 tests, 1,230 passed, 68 failed**. Emulator steps and root production build were skipped because the full suite failed. No full CI pass is claimed.
+- Production dependency audit (`npm audit --omit=dev`): **66 vulnerabilities: 62 Moderate, 4 High, 0 Critical**. High: `@genkit-ai/core` (no compatible fix reported), `@opentelemetry/propagator-jaeger` (fix reported), `@opentelemetry/sdk-trace-node` (fix reported), and direct `zod` (<4.6.6; npm proposes breaking Zod 4.6.7). Non-force `npm audit fix --package-lock-only --omit=dev` made no compatible changes. The security gate remains enabled at High.
+- ESLint `no-explicit-any` is currently a warning so existing annotations remain visible while the lint step runs; the first lint run reported about 1,917 such findings. This is outstanding lint debt, not a clean type-safety audit.
+- `patch-package` was moved from runtime to development dependencies and the lockfile was regenerated. The cross-spawn security regression check now accepts only patched 7.1.0-7.1.2 releases; the installed lock entry is 7.1.2.
+- Vercel Preview for this exact commit: [READY](https://forge-rivals-beta-preview-rnfjj9ks3-fr-753f.vercel.app), deployment `dpl_29xeddzEiYdhRPtyCa5PvB8pAbuA`, target `preview`, project `forge-rivals-beta-preview`. This is a Preview build only; no Production promotion or alias change was made.
+- Beta Firestore was not read or modified; Season 1 reset was not run. Season archive/history and live registration were not verified in this pass.
+
+Current readiness remains **BLOCKED** by the 68 failing root tests and four High production dependency advisories. Because the suite failed, Emulator lifecycle scenarios and root production build were not executed on this HEAD.
+ 
+- Auto-review rejected a proposed Zod 3-to-4 upgrade and moving Genkit runtime dependencies to development dependencies because compatibility/runtime impact was not verified. No part of that proposed change was applied. A separate compatible remediation plan or explicit approval is needed before attempting it.
+  
