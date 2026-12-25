@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { resolveDailyMatches } from '@/app/actions/autonomous-cycle';
-import { resolveDueFriendlyMatches } from '@/app/actions/friendly-matchmaking';
+import { resolveDueAssociationMatches, resolveDueFriendlyMatches } from '@/app/actions/friendly-matchmaking';
 import { runTournamentCycle } from '@/app/actions/tournament-system';
 import { ensureSeasonCalendar } from '@/app/actions/season-calendar';
 import { calendarBlockedResult, isCalendarReady } from '@/app/actions/season-calendar-gate';
@@ -31,30 +31,37 @@ export async function GET(request: Request) {
   console.info('[CRON TIMING] resolve-matches request started');
   try {
     const calendar = await runTimedStage('ensureSeasonCalendar', () => ensureSeasonCalendar());
-    if (!isCalendarReady(calendar)) {
-      return NextResponse.json({
-        ...calendarBlockedResult(calendar),
-        timestamp: new Date().toISOString(),
-      }, { status: 409 });
-    }
+    const calendarReady = isCalendarReady(calendar);
+    // The league resolver has its own transaction-level season, reset and
+    // rollover fences. A calendar diagnostic must not prevent it from
+    // settling due fixtures when the persisted local Season 1 timeline is
+    // valid but differs from the canonical production timeline.
+    const leagueStage = () => resolveDailyMatches();
 
     // Keep the existing concurrency model; measure each workload independently.
-    const [result, friendlyResult, tournamentResult] = await Promise.all([
-      runTimedStage('resolveDailyMatches', () => resolveDailyMatches()),
+    // League settlement is gated by the canonical season calendar, but social
+    // and tournament matches have isolated collections and must keep resolving
+    // when calendar maintenance is temporarily blocked.
+    const [result, friendlyResult, associationResult, tournamentResult] = await Promise.all([
+      runTimedStage('resolveDailyMatches', leagueStage),
       runTimedStage('resolveDueFriendlyMatches', () => resolveDueFriendlyMatches(cronSecret)),
+      runTimedStage('resolveDueAssociationMatches', () => resolveDueAssociationMatches(cronSecret)),
       runTimedStage('runTournamentCycle', () => runTournamentCycle(cronSecret)),
     ]);
 
     const totalMs = Date.now() - requestStartedAt;
     console.info(`[CRON TIMING] resolve-matches completed in ${totalMs}ms`);
-    const success = result?.success !== false && friendlyResult?.success !== false && tournamentResult?.success !== false;
+    const success = result?.success !== false && friendlyResult?.success !== false &&
+      associationResult?.success !== false && tournamentResult?.success !== false;
     return NextResponse.json({
       ...result,
       success,
       timestamp: new Date().toISOString(),
       friendly: friendlyResult,
+      association: associationResult,
       tournaments: tournamentResult,
-      calendar,
+      calendar: calendarReady ? calendar : calendarBlockedResult(calendar),
+      calendarReady,
       diagnostics: { totalMs },
     }, { status: success ? 200 : 207 });
   } catch (error: any) {

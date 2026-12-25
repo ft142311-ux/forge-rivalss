@@ -30,23 +30,30 @@ type RegistrationCore = {
     botId: string,
     userId: string,
     clubName: string,
-    nowMs: number,
-    clubCreatedAtMs: number,
+    nowMs?: number,
   ) => RegistrationMatchPlan;
+  buildRegistrationCupPlan: (
+    cup: Record<string, any>,
+    cupMatches: Record<string, any>[],
+    botId: string,
+    userId: string,
+    clubName: string,
+    matchSnapshot: Record<string, any>,
+    clubCreatedAtMs?: number,
+  ) => { ok: boolean; reason?: string; cup?: Record<string, any>; participant?: Record<string, any>; participantSnapshot?: Record<string, any>; matchUpdates?: Array<{ matchId: string; patch: Record<string, any> }> };
   transferBotStandingToUser: (
     stats: Record<string, Record<string, any>>,
     botId: string,
     userId: string,
     clubName: string,
     rank: number,
-    clubCreatedAtMs: number,
   ) => RegistrationStandingTransfer;
 };
 
 // Keep the same audited invariants and squad generator as the emulator callable.
 const registrationCore = require('../../../../../functions/registration-core') as RegistrationCore;
 
-const REGISTRATION_VERSION = 'v171';
+const REGISTRATION_VERSION = 'v170';
 const LEAGUE_ID = 'ALPHA';
 const MAX_BODY_BYTES = 4096;
 
@@ -178,6 +185,8 @@ export async function POST(request: NextRequest) {
       if (!configSnapshot.exists) throw new Error('SEASON_CONFIG_MISSING');
       const seasonNum = Number(config.activeSeasonNumber || 1);
       const phase = config.phase || 'UNKNOWN';
+      const seasonCupRef = db.collection('cup_pyramid_v1').doc('cup_s' + seasonNum + '_l' + LEAGUE_ID);
+      let seasonCupSnapshot: any = null;
 
       if (config.worldReady !== true) {
         // Emit only non-sensitive world lifecycle metadata so a blocked Beta
@@ -206,8 +215,8 @@ export async function POST(request: NextRequest) {
       // a stale readiness flag must not open a slot when the required bracket
       // is missing or malformed.
       if (config.pyramidCupRequired === true) {
-        const cupRef = db.collection('cup_pyramid_v1').doc('cup_s' + seasonNum + '_l' + LEAGUE_ID);
-        const cupSnapshot = await transaction.get(cupRef);
+        const cupSnapshot = await transaction.get(seasonCupRef);
+        seasonCupSnapshot = cupSnapshot;
         const initialCupFlagPending =
           Number(config.pyramidCupReadySeasonNumber || 0) === seasonNum &&
           config.pyramidCupReady !== true;
@@ -286,6 +295,9 @@ export async function POST(request: NextRequest) {
       registrationTrace('group_matches_read', transactionStartedAt, { count: matchesSnapshot.size });
       const historySnapshot = await transaction.get(historyRef);
       const botPlayerSnapshot = await transaction.get(botPlayerRef);
+      const cupMatchesSnapshot = seasonCupSnapshot?.exists
+        ? await transaction.get(db.collection('cup_matches').where('cupId', '==', seasonCupRef.id))
+        : null;
       if (matchesSnapshot.size !== 56) throw new Error('WORLD_NOT_READY');
       if (historySnapshot.exists) throw new Error('SLOT_HISTORY_EVENT_EXISTS');
       const botPlayer = botPlayerSnapshot.data() || {};
@@ -299,8 +311,6 @@ export async function POST(request: NextRequest) {
         throw new Error('LEAGUE_SCHEDULE_SLOT_CONFLICT');
       }
 
-      const clubCreatedAt = new Date();
-      const clubCreatedAtMs = clubCreatedAt.getTime();
       const planStartedAt = Date.now();
       const matchPlan = registrationCore.buildRegistrationMatchPlan(
         matchesSnapshot.docs.map((document) => ({ ...(document.data() || {}), id: document.id })),
@@ -308,7 +318,6 @@ export async function POST(request: NextRequest) {
         userId,
         clubName,
         Date.now(),
-        clubCreatedAtMs,
       );
       registrationTrace('fixture_plan_built', planStartedAt, { updateCount: matchPlan.ok ? matchPlan.updates.length : 0, blocked: matchPlan.ok ? null : matchPlan.reason });
       if (!matchPlan.ok) throw new Error(matchPlan.reason);
@@ -319,16 +328,49 @@ export async function POST(request: NextRequest) {
         userId,
         clubName,
         Number(slot.rank),
-        clubCreatedAtMs,
       );
       if (!standingTransfer.ok) throw new Error(standingTransfer.reason);
+
+      const startingSquad = registrationCore.generateStartingSquad();
+      const cupMatchSnapshot = {
+        id: userId,
+        name: clubName,
+        players: startingSquad.slice(0, 5).map((player, index) => ({
+          ...player,
+          currentRole: ['Carry', 'Midlaner', 'Tank', 'Jungler', 'Support'][index],
+        })),
+        strategy: 'Balanced Play',
+        tactics: {},
+        staffBonus: 0,
+        analystBonus: 0,
+        infraBonus: 0,
+        tacticsBonus: 0,
+        synergy: 50,
+      };
+      const cupPlan: {
+        ok: boolean;
+        reason?: string;
+        cup?: Record<string, any>;
+        participantSnapshot?: Record<string, any>;
+        matchUpdates?: Array<{ matchId: string; patch: Record<string, any> }>;
+      } = seasonCupSnapshot?.exists
+        ? registrationCore.buildRegistrationCupPlan(
+            seasonCupSnapshot.data() || {},
+            cupMatchesSnapshot?.docs.map((document: any) => ({ ...(document.data() || {}), id: document.id })) || [],
+            botId,
+            userId,
+            clubName,
+            cupMatchSnapshot,
+            Date.now(),
+          )
+        : { ok: false, reason: 'CUP_NOT_AVAILABLE' };
+      if (seasonCupSnapshot?.exists && !cupPlan.ok) throw new Error(cupPlan.reason || 'CUP_REGISTRATION_SYNC_INVALID');
 
       // All reads and safety checks are complete. Firestore commits every mutation atomically.
       transaction.update(slotDocument.ref, {
         status: 'OCCUPIED',
         occupantId: userId,
         occupancyGeneration: targetGeneration,
-        occupantCreatedAtMs: clubCreatedAtMs,
         lastOccupantId: botId,
         lastTransitionReason: 'NEW_REGISTRATION',
         lastTransitionAt: new Date(),
@@ -355,10 +397,9 @@ export async function POST(request: NextRequest) {
         newOccupantId: userId,
         newOwnerUid: userId,
         newClubId: userId,
-        newClubCreatedAtMs: clubCreatedAtMs,
         reason: 'NEW_REGISTRATION',
         operationId: userId,
-        createdAt: clubCreatedAt,
+        createdAt: new Date(),
       });
 
       transaction.update(tableRef, {
@@ -367,6 +408,24 @@ export async function POST(request: NextRequest) {
       });
 
       transaction.delete(botPlayerRef);
+
+      if (seasonCupSnapshot?.exists && cupPlan.ok && cupPlan.cup && cupPlan.participantSnapshot) {
+        transaction.set(seasonCupRef, { ...cupPlan.cup, updatedAt: new Date() }, { merge: true });
+        const botSnapshotRef = db.collection('cup_participant_snapshots_v1').doc(seasonCupRef.id).collection('teams').doc(botId);
+        const userSnapshotRef = db.collection('cup_participant_snapshots_v1').doc(seasonCupRef.id).collection('teams').doc(userId);
+        transaction.delete(botSnapshotRef);
+        transaction.set(userSnapshotRef, {
+          cupId: seasonCupRef.id,
+          season: seasonNum,
+          teamId: userId,
+          clubCreatedAtMs: Date.now(),
+          matchSnapshot: cupPlan.participantSnapshot,
+          createdAt: new Date(),
+        }, { merge: true });
+        for (const update of cupPlan.matchUpdates || []) {
+          transaction.update(db.collection('cup_matches').doc(update.matchId), { ...update.patch, updatedAt: new Date() });
+        }
+      }
 
       // Historical completed fixtures remain byte-for-byte unchanged. Only
       // future, not-yet-due fixtures are rebound to the new club.
@@ -381,7 +440,6 @@ export async function POST(request: NextRequest) {
           : 1000) + 1;
       transaction.set(statsRef, { totalPlayers, updatedAt: new Date() }, { merge: true });
 
-      const startingSquad = registrationCore.generateStartingSquad();
       const initialState = {
         id: userId,
         email,
@@ -399,8 +457,8 @@ export async function POST(request: NextRequest) {
         managerLevel: 1,
         lastProcessedSeason: seasonNum,
         lastLoginDate: new Date().toISOString(),
-        createdAt: clubCreatedAt,
-        updatedAt: clubCreatedAt,
+        createdAt: new Date(),
+        updatedAt: new Date(),
         version: 140,
         ownedPlayers: startingSquad,
         lineup: {

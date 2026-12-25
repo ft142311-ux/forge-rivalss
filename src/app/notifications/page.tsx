@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useGameState } from '../lib/store';
 import { buildClubNotifications } from '@/app/lib/notifications-feed';
 import { getMoscowDateString } from '@/app/lib/time-utils';
+import { useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { collection, limit, query, where } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -12,33 +14,30 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
-
-type SavedNotificationState = { read: string[]; dismissed: string[] };
-const STORAGE_PREFIX = 'forge_rivals_club_notifications_v1_';
-
-function readSavedState(key: string): SavedNotificationState {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key) || '{}');
-    return {
-      read: Array.isArray(raw.read) ? raw.read.filter((id: unknown) => typeof id === 'string') : [],
-      dismissed: Array.isArray(raw.dismissed) ? raw.dismissed.filter((id: unknown) => typeof id === 'string') : [],
-    };
-  } catch {
-    return { read: [], dismissed: [] };
-  }
-}
+import {
+  getNotificationStorageKey,
+  NOTIFICATIONS_UPDATED_EVENT,
+  readSavedNotificationState,
+} from '@/app/lib/notification-state';
 
 export default function NotificationsPage() {
+  const { user } = useUser();
+  const db = useFirestore();
   const {
     id, language, isLoaded, receivedGifts, youthAcademyDepartureHistory,
     lastRewardClaimDate, rewardDay, nextMatch,
   } = useGameState();
+  const serverNotificationsQuery = useMemoFirebase(() => {
+    if (!db || !user?.uid) return null;
+    return query(collection(db, 'notifications_v7'), where('userId', '==', user.uid), limit(100));
+  }, [db, user?.uid]);
+  const { data: serverNotifications } = useCollection(serverNotificationsQuery);
   const [now, setNow] = useState<number | null>(null);
   const [readIds, setReadIds] = useState<string[]>([]);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [savedStateLoaded, setSavedStateLoaded] = useState(false);
   const [savedStateKey, setSavedStateKey] = useState('');
-  const storageKey = `${STORAGE_PREFIX}${id || 'guest'}`;
+  const storageKey = getNotificationStorageKey(id || '');
   const ru = language === 'ru';
 
   useEffect(() => {
@@ -50,7 +49,7 @@ export default function NotificationsPage() {
   useEffect(() => {
     if (!isLoaded) return;
     setSavedStateLoaded(false);
-    const saved = readSavedState(storageKey);
+    const saved = readSavedNotificationState(storageKey);
     setReadIds(saved.read);
     setDismissedIds(saved.dismissed);
     setSavedStateKey(storageKey);
@@ -71,9 +70,10 @@ export default function NotificationsPage() {
       language,
       rewardDay,
       nextMatch,
+      serverNotifications,
       nowMs: now,
     });
-  }, [isLoaded, now, receivedGifts, youthAcademyDepartureHistory, lastRewardClaimDate, language, rewardDay, nextMatch]);
+  }, [isLoaded, now, receivedGifts, youthAcademyDepartureHistory, lastRewardClaimDate, language, rewardDay, nextMatch, serverNotifications]);
 
   const visible = useMemo(
     () => notifications.filter(item => !accountDismissedIds.includes(item.id)),
@@ -88,6 +88,7 @@ export default function NotificationsPage() {
     setSavedStateLoaded(true);
     try {
       localStorage.setItem(storageKey, JSON.stringify({ read: nextRead.slice(-500), dismissed: nextDismissed.slice(-500) }));
+      window.dispatchEvent(new Event(NOTIFICATIONS_UPDATED_EVENT));
     } catch {
       // The notification screen remains usable if local storage is unavailable.
     }
@@ -98,7 +99,7 @@ export default function NotificationsPage() {
 
   if (!isLoaded || now === null || !savedStateLoaded || !isCurrentAccountState) return <LoadingScreen />;
 
-  const copy = {
+  const copy: Record<string, string> = {
     title: ru ? 'УВЕДОМЛЕНИЯ' : 'NOTIFICATIONS',
     subtitle: ru ? 'События вашего клуба' : 'Club activity and reminders',
     readAll: ru ? 'Прочитать всё' : 'Mark all read',
@@ -117,6 +118,7 @@ export default function NotificationsPage() {
     if (kind === 'gift') return Gift;
     if (kind === 'youth_departure') return UserMinus;
     if (kind === 'daily_reward') return Zap;
+    if (kind === 'server') return Bell;
     return Clock;
   };
 
@@ -170,7 +172,7 @@ export default function NotificationsPage() {
                     <div className="p-2.5 rounded-xl bg-secondary/50 shrink-0 text-primary"><Icon className="w-5 h-5" /></div>
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-center gap-2 mb-1">
-                        <span className="text-[8px] font-black uppercase tracking-widest text-primary">{copy[item.kind]}</span>
+                        <span className="text-[8px] font-black uppercase tracking-widest text-primary">{copy[item.kind] || (ru ? 'ВАЖНО' : 'IMPORTANT')}</span>
                         <span className="text-[8px] text-muted-foreground font-mono">{new Date(item.createdAt).toLocaleString(ru ? 'ru-RU' : 'en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                       <h3 className="text-sm font-bold text-white leading-tight mb-1">{item.title}</h3>

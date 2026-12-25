@@ -12,6 +12,7 @@ import { GiftGenerationManager } from "@/components/game/GiftGenerationManager";
 import { FriendlyMatchListener } from "@/components/game/FriendlyMatchListener";
 import { AuthGuard } from "@/components/game/AuthGuard";
 import { OfflineConnectionGuard } from "@/components/game/OfflineConnectionGuard";
+import { ManagerPresenceHeartbeat } from "@/components/game/ManagerPresenceHeartbeat";
 import { Suspense } from 'react';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { usePathname } from 'next/navigation';
@@ -55,6 +56,7 @@ function GameInterface({ children }: { children: React.ReactNode }) {
           {!isAuthOrSetup && isDataReady && <TopBar />}
           {!isAuthOrSetup && isDataReady && (
             <>
+              <ManagerPresenceHeartbeat />
               <DailyRewardManager />
               <GiftGenerationManager />
               <FriendlyMatchListener />

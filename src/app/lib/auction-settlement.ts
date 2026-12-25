@@ -23,11 +23,6 @@ export function isSystemAuctionSeller(sellerId: unknown, isSystem: unknown): boo
   return normalizeAuctionUserId(sellerId) === 'system' && isSystem === true;
 }
 
-/** A quarantined lot is immutable to ordinary market workflows until reconciled. */
-export function isAuctionLotRecoveryLocked(lot: any): boolean {
-  return Boolean(lot && typeof lot === 'object' && lot.status === 'recovery_required');
-}
-
 export function normalizeAuctionBalance(value: unknown): number {
   if (value === undefined || value === null || value === '') return 0;
   if (typeof value !== 'number' && typeof value !== 'string') throw new Error('AUCTION_BALANCE_INVALID');
@@ -55,7 +50,7 @@ export function resolveAuctionPrice(currentBid: unknown, startingPrice: unknown,
   return amount;
 }
 
-export function resolveRecordedAuctionEscrowAmount(value: unknown): number {
+function resolveRecordedEscrowAmount(value: unknown): number {
   if (value === undefined || value === null || value === '') return 0;
   if (typeof value !== 'number' && typeof value !== 'string') {
     throw new Error('AUCTION_ESCROW_AMOUNT_INVALID');
@@ -138,7 +133,7 @@ export function resolveAuctionEscrow({
   bidderId: string;
   buyerExists: boolean;
 }) {
-  const amount = resolveRecordedAuctionEscrowAmount(escrowedAmount);
+  const amount = resolveRecordedEscrowAmount(escrowedAmount);
   if (amount <= 0) {
     return { amount: 0, hasRecordedEscrow: false, hasValidEscrow: false };
   }
@@ -172,7 +167,7 @@ export function resolvePreviousAuctionBidEscrow({
   currentBid: number;
   previousBidderId: string;
 }) {
-  const amount = resolveRecordedAuctionEscrowAmount(escrowedAmount);
+  const amount = resolveRecordedEscrowAmount(escrowedAmount);
   if (amount <= 0) return 0;
   if (escrowCurrency !== currency) {
     throw new Error('AUCTION_ESCROW_CURRENCY_MISMATCH');
@@ -192,7 +187,6 @@ export function resolvePreviousAuctionBidEscrow({
  */
 export function canPruneUnbidSystemAuctionLot(lot: any): boolean {
   if (!lot || typeof lot !== 'object') return false;
-  if (isAuctionLotRecoveryLocked(lot)) return false;
   if (resolveAuctionBidderId(lot)) return false;
   const rawEscrow = lot.escrowedAmount;
   if (rawEscrow === undefined || rawEscrow === null || rawEscrow === 0 || rawEscrow === '0' || rawEscrow === '') {

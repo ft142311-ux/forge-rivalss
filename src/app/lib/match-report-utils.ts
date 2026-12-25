@@ -14,81 +14,19 @@ export type MatchReportScore = { home: number; away: number };
  * creation instant onward. Prefer scheduled kickoff so a stale fixture
  * resolved after registration cannot become a new unread report.
  */
-function safeTimestampToMillis(value: any): number {
-  try {
-    return timestampToMillis(value);
-  } catch {
-    return Number.NaN;
-  }
-}
-
 export function hasValidClubCreatedAt(profileCreatedAt: any): boolean {
-  const createdAt = safeTimestampToMillis(profileCreatedAt);
+  const createdAt = timestampToMillis(profileCreatedAt);
   return Number.isFinite(createdAt) && createdAt > 0;
 }
 
 export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): boolean {
-  if (!hasValidClubCreatedAt(profileCreatedAt)) return false;
-  const createdAt = safeTimestampToMillis(profileCreatedAt);
+  const createdAt = timestampToMillis(profileCreatedAt);
+  if (!Number.isFinite(createdAt) || createdAt <= 0) return true;
 
-  // A valid scheduled kickoff is authoritative: a stale fixture resolved after
-  // registration must not become a report for a recycled club generation.
-  // Missing, malformed, zero, or throwing timestamp values fall through safely.
-  const candidates = [match?.startTime, match?.playedAt, match?.resolvedAt, match?.finishedAt];
-  for (const value of candidates) {
-    if (value == null) continue;
-    const matchAt = safeTimestampToMillis(value);
-    if (!Number.isFinite(matchAt) || matchAt <= 0) continue;
-    return matchAt >= createdAt;
-  }
-  return false;
-}
-
-/**
- * A match participant is bound to the club generation recorded on that side.
- * Versioned fixtures must carry both side markers. Unmarked legacy fixtures are
- * compatible only when their kickoff belongs to the current club lifetime, so
- * a recycled UID cannot inherit a pre-registration result or settlement.
- */
-export function isMatchParticipantGenerationCurrent(
-  match: any,
-  uid: string,
-  profileCreatedAt: any,
-  allowLegacyMissingMarker = true,
-): boolean {
-  const hasHomeMarker = Object.prototype.hasOwnProperty.call(match || {}, 'homeClubCreatedAtMs');
-  const hasAwayMarker = Object.prototype.hasOwnProperty.call(match || {}, 'awayClubCreatedAtMs');
-  const hasAnyGenerationMarker = hasHomeMarker || hasAwayMarker;
-  const rawVersion = match?.participantGenerationVersion;
-  const version = rawVersion == null ? 0 : Number(rawVersion);
-  if (!Number.isSafeInteger(version) || version < 0 || version > 1) return false;
-
-  // Legacy documents have no generation metadata. Their scheduled kickoff must
-  // still be inside this profile's lifetime before they can be shown or settled.
-  if (!hasAnyGenerationMarker) {
-    return allowLegacyMissingMarker && version === 0 &&
-      isMatchWithinClubLifetime(match, profileCreatedAt);
-  }
-
-  // A partially stamped document is corrupt, not a legacy document. Version 1
-  // is valid only when both participants have immutable generation markers.
-  if (version !== 1 || !hasHomeMarker || !hasAwayMarker ||
-      match.homeClubCreatedAtMs == null || match.awayClubCreatedAtMs == null) {
-    return false;
-  }
-
-  const managerId = String(uid || '').trim();
-  if (!managerId) return false;
-  const homeId = String(match?.homeId ?? match?.homeUid ?? match?.hostId ?? '').trim();
-  const awayId = String(match?.awayId ?? match?.awayUid ?? match?.challengerId ?? '').trim();
-  const side = managerId === homeId ? 'home' : managerId === awayId ? 'away' : null;
-  if (!side) return false;
-
-  const markerField = side === 'home' ? 'homeClubCreatedAtMs' : 'awayClubCreatedAtMs';
-  const expectedCreatedAtMs = Number(match[markerField]);
-  const actualCreatedAtMs = safeTimestampToMillis(profileCreatedAt);
-  return Number.isSafeInteger(expectedCreatedAtMs) && expectedCreatedAtMs > 0 &&
-    Number.isSafeInteger(actualCreatedAtMs) && actualCreatedAtMs === expectedCreatedAtMs;
+  const matchAt = [match?.startTime, match?.playedAt, match?.resolvedAt]
+    .map(timestampToMillis)
+    .find(Number.isFinite);
+  return typeof matchAt === 'number' && matchAt >= createdAt;
 }
 
 export function resolveMatchSimulation(matchData: any): any | null {

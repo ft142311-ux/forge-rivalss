@@ -120,6 +120,62 @@ export async function cancelFriendlyLobbyAction(idToken: string) {
   return { success: true };
 }
 
+/** Cancels an accepted friendly match only while it is still scheduled. */
+export async function cancelScheduledFriendlyMatchAction(idToken: string, matchId: string) {
+  validateMatchId(matchId);
+  const { uid } = await requireServerActor(idToken);
+  const db = getAdminDb();
+  const matchRef = db.collection(MATCH_COLLECTIONS.friendly).doc(matchId);
+
+  return db.runTransaction(async (t: any) => {
+    await assertStagingSeasonOneResetNotInProgress(t, db);
+    const matchSnap = await t.get(matchRef);
+    if (!matchSnap.exists) throw new Error('FRIENDLY_MATCH_NOT_FOUND');
+    const match = matchSnap.data() || {};
+    if (match.hostId !== uid && match.challengerId !== uid) throw new Error('FORBIDDEN');
+
+    const lobbyRefs = [
+      db.collection('friendly_lobbies_v3').doc(String(match.hostId)),
+      db.collection('friendly_lobbies_v3').doc(String(match.challengerId)),
+    ];
+    const lobbySnaps = await Promise.all(lobbyRefs.map((ref) => t.get(ref)));
+    const clearLinkedLobbies = () => {
+      lobbySnaps.forEach((snap: any, index: number) => {
+        if (snap.exists && snap.data()?.matchId === matchId) t.delete(lobbyRefs[index]);
+      });
+    };
+
+    // The UI can hold an accepted lobby briefly after the scheduler has
+    // finished the match. Treat retries as idempotent cleanup, not as errors.
+    if (isFriendlyMatchTerminal(match)) {
+      clearLinkedLobbies();
+      return { success: true, cancelled: false, alreadyFinished: true, matchId };
+    }
+    if (match.status === 'cancelled') {
+      clearLinkedLobbies();
+      return { success: true, cancelled: true, alreadyCancelled: true, matchId };
+    }
+    if (match.status !== 'scheduled') throw new Error('FRIENDLY_MATCH_NOT_CANCELLABLE');
+
+    const scheduledAtMs = timestampToMillis(match.scheduledStartAt);
+    if (!scheduledAtMs || scheduledAtMs <= Date.now()) throw new Error('FRIENDLY_MATCH_ALREADY_STARTED');
+
+    t.update(matchRef, {
+      status: 'cancelled',
+      isCancelled: true,
+      cancelledBy: uid,
+      cancelledAt: FieldValue.serverTimestamp(),
+      reportStatus: 'cancelled',
+      isProcessing: false,
+      processingStartedAt: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    clearLinkedLobbies();
+
+    return { success: true, cancelled: true, matchId };
+  });
+}
+
 export async function expireFriendlyLobbyAction(idToken: string) {
   const { uid } = await requireServerActor(idToken);
   const db = getAdminDb();

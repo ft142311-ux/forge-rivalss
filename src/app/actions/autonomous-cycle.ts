@@ -6,14 +6,12 @@ import { getMatchWinnerId } from '@/app/lib/match-winner';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveMatchInjury } from '@/app/lib/player-injury-rules';
-import { isMatchParticipantGenerationCurrent, isMatchReportFinished } from '@/app/lib/match-report-utils';
+import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { aggregatePlayerCombatStats } from '@/app/lib/player-combat-stats';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isSeasonRolloverLockStale, SEASON_ROLLOVER_LOCK_ID } from './season-rollover-lock';
 import { runTransferMarketExpirySweepWithDb } from '@/app/lib/auction-expiry-sweep';
-import { isValidMatchEconomyReceipt, isValidMatchPlayerEffectReceipt } from '@/app/lib/match-economy-ledger';
-import { timestampToMillis } from '@/app/lib/timestamp-utils';
-import { getSeasonOneRecoveryConfigGateError, getSeasonOneRecoveryMatchGateError } from '@/app/lib/season-one-recovery-policy';
+import { isValidMatchEconomyReceipt } from '@/app/lib/match-economy-ledger';
 
 /**
  * @fileOverview Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРЎС™Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’ВР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В¬Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В«Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚СњР В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚Сњ Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎСљР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРЎС™Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРЎС™Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В«Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚СњР В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚Сњ Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’ВР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћвЂ“Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎСљР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚СњР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р РЋРЎв„ўР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р Р†РІР‚С›РЎС›Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В¬ v149 (Admin SDK Transition).
@@ -293,89 +291,52 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
   console.info('[TARGETED MATCH RECOVERY] start', { targetMatchId, at: new Date(recoveryStartedAt).toISOString() });
   const recoveryToken = `targeted-season1-recovery:${Date.now()}:${Math.random().toString(36).slice(2)}`;
   const db = getAdminDb();
-  const configRef = db.collection('system_v1').doc('season_config');
-  const rolloverLockRef = db.collection('system_v1').doc(SEASON_ROLLOVER_LOCK_ID);
+  const configSnap = await db.collection('system_v1').doc('season_config').get();
+  const config = configSnap.exists ? (configSnap.data() || {}) : {};
+  if (config.stagingSeasonOneResetInProgress === true || config.stagingFreshSeasonOneReset === true) {
+    return { success: true, count: 0, skipped: true, reason: 'STAGING_SEASON_ONE_RESET_IN_PROGRESS', writesStarted: false };
+  }
+  console.info('[TARGETED MATCH RECOVERY] season config read', { exists: configSnap.exists, activeSeasonNumber: config.activeSeasonNumber });
+  if (Number(config.activeSeasonNumber || 1) !== 1) {
+    console.warn('[TARGETED MATCH RECOVERY] rejected: active season mismatch', { activeSeasonNumber: config.activeSeasonNumber });
+    return { success: false, code: 'ACTIVE_SEASON_MISMATCH' };
+  }
+
   const matchRef = db.collection('matches_v2').doc(targetMatchId);
-  const seasonInfo = getGlobalSeasonInfo();
-
   const claim = await db.runTransaction(async (tx: any) => {
-    const [snap, configSnap, rolloverLockSnap] = await Promise.all([
-      tx.get(matchRef),
-      tx.get(configRef),
-      tx.get(rolloverLockRef),
-    ]);
+    const snap = await tx.get(matchRef);
     if (!snap.exists) return { ok: false, code: 'MATCH_NOT_FOUND' };
-    if (!configSnap.exists) return { ok: false, code: 'SEASON_CONFIG_MISSING' };
-
     const m = snap.data() || {};
-    const config = configSnap.data() || {};
-    const rolloverLock = rolloverLockSnap.exists ? rolloverLockSnap.data() || {} : null;
-    const configGateError = getSeasonOneRecoveryConfigGateError(config);
-    if (configGateError) return { ok: false, code: configGateError };
-    if (rolloverLock && !isSeasonRolloverLockStale(rolloverLock, Date.now())) {
-      return { ok: false, code: 'SEASON_ROLLOVER_IN_PROGRESS' };
+    if (Number(m.season) !== 1 || Number(m.version) !== 140 ||
+        String(m.type || 'league').toLowerCase() !== 'league') {
+      return { ok: false, code: 'MATCH_IDENTITY_MISMATCH' };
     }
-    if (isMatchReportFinished(m)) {
+    if (m.isFinished === true || ['finished', 'completed'].includes(String(m.status || '').toLowerCase())) {
       return { ok: false, code: 'ALREADY_FINISHED' };
     }
-    const matchGateError = getSeasonOneRecoveryMatchGateError(m, Date.now());
-    if (matchGateError) return { ok: false, code: matchGateError };
+    const now = Date.now();
+    const toMillis = (v: any): number => {
+      if (v && typeof v.toMillis === 'function') return v.toMillis();
+      if (v instanceof Date) return v.getTime();
+      const n = typeof v === 'string' || typeof v === 'number' ? new Date(v).getTime() : NaN;
+      return Number.isFinite(n) ? n : 0;
+    };
+    const lockAt = toMillis(m.processingStartedAt) || toMillis(m.updatedAt) || toMillis(m.lastUpdatedAt);
+    const scheduledStartAt = toMillis(m.startTime);
+    const lockIsStale = lockAt > 0
+      ? now - lockAt >= 15 * 60 * 1000
+      : scheduledStartAt > 0 && now - scheduledStartAt >= 2 * 60 * 60 * 1000;
 
-    let lifecycle: ReturnType<typeof resolveSeasonLifecycleWindow>;
-    try {
-      lifecycle = resolveSeasonLifecycleWindow({
-        seasonStart: config.seasonStart || seasonInfo.currentSeasonStart,
-        nextSeasonStart: config.nextSeasonStart || seasonInfo.nextSeasonStart,
-        now: new Date(),
-      });
-    } catch {
-      return { ok: false, code: 'SEASON_LIFECYCLE_WINDOW_INVALID' };
+    if (m.isProcessing === true && !lockIsStale) {
+      return { ok: false, code: 'PROCESSING_LOCK_NOT_STALE' };
     }
-    if (lifecycle.leagueMatchesPaused) {
-      return { ok: false, code: lifecycle.activationDue ? 'SEASON_ACTIVATION_PENDING' : 'OFFSEASON_LEAGUE_MATCHES_DISABLED' };
-    }
-
-    const homeId = String(m.homeId || '').trim();
-    const awayId = String(m.awayId || '').trim();
-    if (!homeId || !awayId || homeId === awayId) {
-      return { ok: false, code: 'MATCH_TEAM_IDS_INVALID' };
-    }
-    const [homeSnap, awaySnap] = await Promise.all([
-      tx.get(db.collection('players_v14').doc(homeId)),
-      tx.get(db.collection('players_v14').doc(awayId)),
-    ]);
-    if (!homeSnap.exists || !awaySnap.exists) {
-      return { ok: false, code: 'MATCH_TEAM_DOCUMENT_MISSING' };
-    }
-
-    const homeData = homeSnap.data() || {};
-    const awayData = awaySnap.data() || {};
-    if (!isMatchParticipantGenerationCurrent(m, homeId, homeData.createdAt, true) ||
-        !isMatchParticipantGenerationCurrent(m, awayId, awayData.createdAt, true)) {
-      tx.update(matchRef, {
-        isProcessing: false,
-        processingStartedAt: FieldValue.delete(),
-        processingToken: FieldValue.delete(),
-        recoveryAttemptedBy: FieldValue.delete(),
-        settlementBlocked: true,
-        settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
-        settlementBlockedAt: FieldValue.serverTimestamp(),
-        lastSettlementError: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
-      });
-      return { ok: false, code: 'MATCH_PARTICIPANT_GENERATION_CHANGED' };
-    }
-
     tx.update(matchRef, {
       isProcessing: true,
       processingStartedAt: FieldValue.serverTimestamp(),
       recoveryAttemptedAt: FieldValue.serverTimestamp(),
-      recoveryAttemptedBy: recoveryToken,
-      settlementBlocked: FieldValue.delete(),
-      settlementBlockedReason: FieldValue.delete(),
-      settlementBlockedAt: FieldValue.delete(),
-      lastSettlementError: FieldValue.delete(),
+      recoveryAttemptedBy: recoveryToken
     });
-    return { ok: true, match: m, homeData, awayData };
+    return { ok: true, match: m };
   });
   if (!claim.ok) {
     console.warn('[TARGETED MATCH RECOVERY] claim rejected', { targetMatchId, code: claim.code });
@@ -385,11 +346,16 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
 
   try {
     const m = claim.match || {};
-    const homeId = String(m.homeId || '');
-    const awayId = String(m.awayId || '');
-    const homeData = claim.homeData || {};
-    const awayData = claim.awayData || {};
-    console.info('[TARGETED MATCH RECOVERY] validated team documents reused from claim', { homeId, awayId, elapsedMs: Date.now() - recoveryStartedAt });
+    if (!m.homeId || !m.awayId) throw new Error('MATCH_TEAM_IDS_MISSING');
+    const [homeSnap, awaySnap] = await Promise.all([
+      db.collection('players_v14').doc(String(m.homeId)).get(),
+      db.collection('players_v14').doc(String(m.awayId)).get()
+    ]);
+    console.info('[TARGETED MATCH RECOVERY] team documents read', { homeExists: homeSnap.exists, awayExists: awaySnap.exists, elapsedMs: Date.now() - recoveryStartedAt });
+    if (!homeSnap.exists || !awaySnap.exists) throw new Error('MATCH_TEAM_DOCUMENT_MISSING');
+
+    const homeData = homeSnap.data() || {};
+    const awayData = awaySnap.data() || {};
     const teamA = buildMatchTeamSnapshot(homeData, m.homeName || 'Home', m.homeId, 'league');
     const teamB = buildMatchTeamSnapshot(awayData, m.awayName || 'Away', m.awayId, 'league');
     console.info('[TARGETED MATCH RECOVERY] simulation start', { targetMatchId, elapsedMs: Date.now() - recoveryStartedAt });
@@ -406,66 +372,21 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
     if (!winnerId) throw new Error('SIMULATION_WINNER_MISSING');
 
     const commit = await db.runTransaction(async (tx: any) => {
-      const [latestSnap, latestConfigSnap, latestRolloverLockSnap] = await Promise.all([
-        tx.get(matchRef),
-        tx.get(configRef),
-        tx.get(rolloverLockRef),
-      ]);
+      const latestSnap = await tx.get(matchRef);
       if (!latestSnap.exists) throw new Error('MATCH_NOT_FOUND_AT_COMMIT');
-      if (!latestConfigSnap.exists) throw new Error('SEASON_CONFIG_MISSING_AT_COMMIT');
-
       const latest = latestSnap.data() || {};
-      const latestConfig = latestConfigSnap.data() || {};
-      const latestRolloverLock = latestRolloverLockSnap.exists ? latestRolloverLockSnap.data() || {} : null;
-      if (isMatchReportFinished(latest)) throw new Error('ALREADY_FINISHED_AT_COMMIT');
+      if (latest.isFinished === true || ['finished', 'completed'].includes(String(latest.status || '').toLowerCase())) {
+        throw new Error('ALREADY_FINISHED_AT_COMMIT');
+      }
       if (latest.isProcessing !== true || latest.recoveryAttemptedBy !== recoveryToken) {
         throw new Error('RECOVERY_LOCK_LOST');
       }
-      if (String(latest.homeId || '') !== homeId || String(latest.awayId || '') !== awayId ||
-          Number(latest.season) !== 1 || Number(latest.version) !== 140 ||
-          String(latest.type || 'league').toLowerCase() !== 'league') {
-        throw new Error('MATCH_IDENTITY_CHANGED_AT_COMMIT');
-      }
-      const latestConfigGateError = getSeasonOneRecoveryConfigGateError(latestConfig);
-      if (latestConfigGateError) throw new Error(latestConfigGateError);
-      if (latestRolloverLock && !isSeasonRolloverLockStale(latestRolloverLock, Date.now())) {
-        throw new Error('MATCH_ROLLOVER_IN_PROGRESS');
-      }
-      let latestLifecycle: ReturnType<typeof resolveSeasonLifecycleWindow>;
-      try {
-        latestLifecycle = resolveSeasonLifecycleWindow({
-          seasonStart: latestConfig.seasonStart || seasonInfo.currentSeasonStart,
-          nextSeasonStart: latestConfig.nextSeasonStart || seasonInfo.nextSeasonStart,
-          now: new Date(),
-        });
-      } catch {
-        throw new Error('MATCH_SEASON_WINDOW_INVALID');
-      }
-      if (latestLifecycle.leagueMatchesPaused) throw new Error('MATCH_OFFSEASON_STARTED');
-
-      const [latestHomeSnap, latestAwaySnap] = await Promise.all([
-        tx.get(db.collection('players_v14').doc(homeId)),
-        tx.get(db.collection('players_v14').doc(awayId)),
-      ]);
-      if (!latestHomeSnap.exists || !latestAwaySnap.exists) throw new Error('MATCH_TEAM_DOCUMENT_MISSING_AT_COMMIT');
-      const latestHomeData = latestHomeSnap.data() || {};
-      const latestAwayData = latestAwaySnap.data() || {};
-      if (!isMatchParticipantGenerationCurrent(latest, homeId, latestHomeData.createdAt, true) ||
-          !isMatchParticipantGenerationCurrent(latest, awayId, latestAwayData.createdAt, true)) {
-        throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED');
-      }
-
       tx.update(matchRef, {
         scoreA, scoreB, winnerId,
         seriesScore: { home: scoreA, away: scoreB },
         bestOf: 2, matchFormat: 'BO2',
         status: 'finished', isFinished: true, isProcessing: false,
         processingStartedAt: FieldValue.delete(),
-        recoveryAttemptedBy: FieldValue.delete(),
-        settlementBlocked: FieldValue.delete(),
-        settlementBlockedReason: FieldValue.delete(),
-        settlementBlockedAt: FieldValue.delete(),
-        lastSettlementError: FieldValue.delete(),
         sportingEngine: simulation.engineVersion,
         sportingStrength: {
           home: simulation.homeStrength, away: simulation.awayStrength,
@@ -497,19 +418,11 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
       const latest = latestSnap.data() || {};
       if (latest.isFinished === true || ['finished', 'completed'].includes(String(latest.status || '').toLowerCase())) return;
       if (latest.recoveryAttemptedBy !== recoveryToken) return;
-      const generationMismatch = errorMessage === 'MATCH_PARTICIPANT_GENERATION_CHANGED';
       tx.update(matchRef, {
         isProcessing: false,
         processingStartedAt: FieldValue.delete(),
-        recoveryAttemptedBy: FieldValue.delete(),
         recoveryError: errorMessage,
-        recoveryFailedAt: FieldValue.serverTimestamp(),
-        ...(generationMismatch ? {
-          settlementBlocked: true,
-          settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
-          settlementBlockedAt: FieldValue.serverTimestamp(),
-          lastSettlementError: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
-        } : {}),
+        recoveryFailedAt: FieldValue.serverTimestamp()
       });
     });
     return { success: false, code: 'RECOVERY_FAILED', error: errorMessage };
@@ -571,7 +484,6 @@ export async function resolveDailyMatches() {
     // settled here, otherwise their results could alter league standings.
     if (String(m.type || 'league').toLowerCase() !== 'league') return false;
     if (isMatchReportFinished(m)) return false;
-    if (m.settlementBlocked === true && m.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED') return false;
 
     const rawStart = m.startTime;
     let startMs = NaN;
@@ -688,30 +600,10 @@ export async function resolveDailyMatches() {
         if (!stale) return false;
       }
 
-      if (current.settlementBlocked === true) {
-        if (current.settlementBlockedReason !== 'MATCH_PARTICIPANT_GENERATION_CHANGED') return false;
-        const blockedHomeId = String(current.homeId || '');
-        const blockedAwayId = String(current.awayId || '');
-        if (!blockedHomeId || !blockedAwayId || blockedHomeId === blockedAwayId) return false;
-        const [blockedHomeSnap, blockedAwaySnap] = await Promise.all([
-          tx.get(db.collection('players_v14').doc(blockedHomeId)),
-          tx.get(db.collection('players_v14').doc(blockedAwayId)),
-        ]);
-        if (!blockedHomeSnap.exists || !blockedAwaySnap.exists) return false;
-        const blockedHomeData = blockedHomeSnap.data() || {};
-        const blockedAwayData = blockedAwaySnap.data() || {};
-        if (!isMatchParticipantGenerationCurrent(current, blockedHomeId, blockedHomeData.createdAt, true) ||
-            !isMatchParticipantGenerationCurrent(current, blockedAwayId, blockedAwayData.createdAt, true)) return false;
-      }
-
       tx.update(matchDoc.ref, {
         isProcessing: true,
         processingStartedAt: FieldValue.serverTimestamp(),
         processingToken,
-        settlementBlocked: FieldValue.delete(),
-        settlementBlockedReason: FieldValue.delete(),
-        settlementBlockedAt: FieldValue.delete(),
-        lastSettlementError: FieldValue.delete(),
       });
       return true;
     });
@@ -762,55 +654,20 @@ export async function resolveDailyMatches() {
         }
         const homeRef = homeId ? db.collection('players_v14').doc(homeId) : null;
         const awayRef = awayId ? db.collection('players_v14').doc(awayId) : null;
-        const [homeSnap, awaySnap] = await Promise.all([
-          homeRef ? tx.get(homeRef) : Promise.resolve(null),
-          awayRef ? tx.get(awayRef) : Promise.resolve(null),
-        ]);
-
-        const homePlayerData = homeSnap?.exists ? (homeSnap.data() || {}) : {};
-        const awayPlayerData = awaySnap?.exists ? (awaySnap.data() || {}) : {};
-        // New league fixtures are bound to the exact club generation that claimed
-        // the slot. Keep unmarked legacy fixtures readable during rollout, but
-        // never simulate, award XP, or credit revenue to a recycled UID.
-        const homeGenerationCurrent = isMatchParticipantGenerationCurrent(m, homeId, homePlayerData.createdAt, true);
-        const awayGenerationCurrent = isMatchParticipantGenerationCurrent(m, awayId, awayPlayerData.createdAt, true);
-        if (!homeGenerationCurrent || !awayGenerationCurrent) {
-          throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED');
-        }
-
-        const homeClubCreatedAtMs = timestampToMillis(homePlayerData.createdAt);
-        const awayClubCreatedAtMs = timestampToMillis(awayPlayerData.createdAt);
-        if (!Number.isSafeInteger(homeClubCreatedAtMs) || homeClubCreatedAtMs <= 0 ||
-            !Number.isSafeInteger(awayClubCreatedAtMs) || awayClubCreatedAtMs <= 0) {
-          throw new Error('MATCH_PARTICIPANT_GENERATION_CHANGED');
-        }
-
-        // Match/player and economy receipts are read only after the live profiles
-        // have passed their generation fence. Existing receipts must prove that
-        // they belong to the same club generation before they can suppress effects.
         const homeEffectRef = homeId ? db.collection('match_player_effects_v1').doc(`${matchDoc.id}_${homeId}`) : null;
         const awayEffectRef = awayId ? db.collection('match_player_effects_v1').doc(`${matchDoc.id}_${awayId}`) : null;
         const economyTxRef = homeId ? db.collection('economy_transactions').doc(`match_${matchDoc.id}_${homeId}`) : null;
-        const [homeEffectSnap, awayEffectSnap, economyTxSnap] = await Promise.all([
-          homeEffectRef ? tx.get(homeEffectRef) : Promise.resolve(null),
-          awayEffectRef ? tx.get(awayEffectRef) : Promise.resolve(null),
-          economyTxRef ? tx.get(economyTxRef) : Promise.resolve(null),
-        ]);
 
-        if (homeEffectSnap?.exists && !isValidMatchPlayerEffectReceipt(homeEffectSnap.data(), {
-          matchId: matchDoc.id,
-          userId: homeId,
-          clubCreatedAtMs: homeClubCreatedAtMs,
-        })) {
-          throw new Error('MATCH_PLAYER_EFFECT_RECEIPT_CONFLICT');
-        }
-        if (awayEffectSnap?.exists && !isValidMatchPlayerEffectReceipt(awayEffectSnap.data(), {
-          matchId: matchDoc.id,
-          userId: awayId,
-          clubCreatedAtMs: awayClubCreatedAtMs,
-        })) {
-          throw new Error('MATCH_PLAYER_EFFECT_RECEIPT_CONFLICT');
-        }
+        const reads: Promise<any>[] = [];
+        if (homeRef) reads.push(tx.get(homeRef)); else reads.push(Promise.resolve(null));
+        if (awayRef) reads.push(tx.get(awayRef)); else reads.push(Promise.resolve(null));
+        if (homeEffectRef) reads.push(tx.get(homeEffectRef)); else reads.push(Promise.resolve(null));
+        if (awayEffectRef) reads.push(tx.get(awayEffectRef)); else reads.push(Promise.resolve(null));
+        if (economyTxRef) reads.push(tx.get(economyTxRef)); else reads.push(Promise.resolve(null));
+        const [homeSnap, awaySnap, homeEffectSnap, awayEffectSnap, economyTxSnap] = await Promise.all(reads);
+
+        const homePlayerData = homeSnap?.exists ? (homeSnap.data() || {}) : {};
+        const awayPlayerData = awaySnap?.exists ? (awaySnap.data() || {}) : {};
         const teamA = buildMatchTeamSnapshot(homePlayerData, m.homeName || 'Home', homeId || undefined, String(m.type || 'league'));
         const teamB = buildMatchTeamSnapshot(awayPlayerData, m.awayName || 'Away', awayId || undefined, String(m.type || 'league'));
         const simulation = runMatchEngine({ mode: String(m.matchType || m.type || 'league'), matchId: matchDoc.id, teamA, teamB, bestOf: 2 });
@@ -939,11 +796,11 @@ export async function resolveDailyMatches() {
         if (awayManagerXp) Object.assign(awayUpdate, awayManagerXp.profilePatch);
         if (homeRef && homeSnap?.exists && !homeEffectSnap?.exists) {
           homeUpdate.ownedPlayers = updatePostMatchPlayers(homePlayerData, 'home');
-          tx.create(homeEffectRef!, { matchId: matchDoc.id, userId: homeId, clubCreatedAtMs: homeClubCreatedAtMs, effect: 'PLAYER_PROGRESSION', appliedAt: FieldValue.serverTimestamp() });
+          tx.set(homeEffectRef!, { matchId: matchDoc.id, userId: homeId, effect: 'PLAYER_PROGRESSION', appliedAt: FieldValue.serverTimestamp() });
         }
         if (awayRef && awaySnap?.exists && !awayEffectSnap?.exists) {
           awayUpdate.ownedPlayers = updatePostMatchPlayers(awayPlayerData, 'away');
-          tx.create(awayEffectRef!, { matchId: matchDoc.id, userId: awayId, clubCreatedAtMs: awayClubCreatedAtMs, effect: 'PLAYER_PROGRESSION', appliedAt: FieldValue.serverTimestamp() });
+          tx.set(awayEffectRef!, { matchId: matchDoc.id, userId: awayId, effect: 'PLAYER_PROGRESSION', appliedAt: FieldValue.serverTimestamp() });
         }
 
         if (homeRef && homeSnap?.exists && economyTxSnap?.exists) {
@@ -951,7 +808,6 @@ export async function resolveDailyMatches() {
             userId: homeId,
             matchId: matchDoc.id,
             amount: homeEconomy.totalRevenue,
-            clubCreatedAtMs: homeClubCreatedAtMs,
           })) {
             throw new Error('MATCH_ECONOMY_RECEIPT_CONFLICT');
           }
@@ -979,7 +835,6 @@ export async function resolveDailyMatches() {
             matchEconomy: homeEconomy,
             balanceBefore: before,
             balanceAfter: after,
-            clubCreatedAtMs: homeClubCreatedAtMs,
             timestamp: FieldValue.serverTimestamp(),
           });
         }
@@ -1016,9 +871,6 @@ export async function resolveDailyMatches() {
           },
           simulation,
           settlementVersion: 1,
-          settlementBlocked: FieldValue.delete(),
-          settlementBlockedReason: FieldValue.delete(),
-          settlementBlockedAt: FieldValue.delete(),
           lastSettlementError: FieldValue.delete(),
           settledAt: FieldValue.serverTimestamp(),
           resolvedAt: FieldValue.serverTimestamp(),
@@ -1034,25 +886,11 @@ export async function resolveDailyMatches() {
           if (!latestSnap.exists) return;
           const latest = latestSnap.data() || {};
           if (isMatchReportFinished(latest) || latest.processingToken !== processingToken) return;
-          const settlementErrorCode = String(err?.message || 'MATCH_SETTLEMENT_FAILED').slice(0, 300);
-          const generationMismatch = settlementErrorCode === 'MATCH_PARTICIPANT_GENERATION_CHANGED';
-          const receiptConflict = settlementErrorCode === 'MATCH_PLAYER_EFFECT_RECEIPT_CONFLICT' ||
-            settlementErrorCode === 'MATCH_ECONOMY_RECEIPT_CONFLICT';
           tx.update(matchDoc.ref, {
             isProcessing: false,
             processingStartedAt: FieldValue.delete(),
             processingToken: FieldValue.delete(),
-            lastSettlementError: settlementErrorCode,
-            ...(generationMismatch ? {
-              settlementBlocked: true,
-              settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
-              settlementBlockedAt: FieldValue.serverTimestamp(),
-            } : {}),
-            ...(receiptConflict ? {
-              settlementBlocked: true,
-              settlementBlockedReason: settlementErrorCode,
-              settlementBlockedAt: FieldValue.serverTimestamp(),
-            } : {}),
+            lastSettlementError: String(err?.message || 'MATCH_SETTLEMENT_FAILED').slice(0, 300),
           });
         });
       } catch (unlockError) {

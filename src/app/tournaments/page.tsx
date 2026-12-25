@@ -15,14 +15,14 @@ import {
   Trophy, Medal, Swords, UserPlus, 
   Search, History, ChevronLeft, 
   ChevronRight, Loader2, XCircle, ShoppingBasket,
-  Globe, Briefcase, Zap, Lock
+  Globe, Briefcase, Zap
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc } from 'firebase/firestore';
-import { createFriendlyLobbyAction, cancelFriendlyLobbyAction } from '@/app/actions/friendly-matchmaking';
+import { createFriendlyLobbyAction, cancelFriendlyLobbyAction, cancelScheduledFriendlyMatchAction } from '@/app/actions/friendly-matchmaking';
 import { useToast } from '@/hooks/use-toast';
 
 export default function TournamentsPage() {
@@ -57,9 +57,10 @@ export default function TournamentsPage() {
       subtitle: "Operational Terminals",
       offline: "OFFLINE: Tournament frequency jammed.",
       menu: [
-        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Friendly Match Assigned' : myLobby ? 'Cancel Match' : 'Schedule Friendly', desc: myLobby?.status === 'accepted' ? 'Match assigned — cancellation unavailable' : myLobby ? 'Abort active request' : 'Wait for an opponent', icon: myLobby?.status === 'accepted' ? Lock : myLobby ? XCircle : UserPlus, color: myLobby?.status === 'accepted' ? 'text-primary' : myLobby ? 'text-red-400' : 'text-accent' },
+        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Cancel Assigned Match' : myLobby ? 'Cancel Match' : 'Schedule Friendly', desc: myLobby?.status === 'accepted' ? 'Cancel before kickoff' : myLobby ? 'Abort active request' : 'Wait for an opponent', icon: XCircle, color: myLobby ? 'text-red-400' : 'text-accent' },
         { id: 'open', label: 'Open Friendlies', desc: 'Browse available challenges', icon: Search, href: '/tournaments/open-friendlies', color: 'text-primary' },
         { id: 'cw', label: 'CW Basket', desc: 'Instant random pairing', icon: ShoppingBasket, href: '/tournaments/cw-basket', color: 'text-green-400' },
+        { id: 'pyramid', label: 'Pyramid Cup', desc: 'All 120 league teams · Knockout', icon: Trophy, href: '/tournaments/cup', color: 'text-yellow-500' },
         { id: 'list', label: 'Open Tournaments', desc: 'Active competition schedule', icon: Globe, href: '/tournaments/open', color: 'text-blue-400' },
         { id: 'trial', label: 'Trial Match', desc: 'Instant combat test vs Bot', icon: Zap, color: 'text-yellow-500' },
         { id: 'history', label: 'Tournament History', desc: 'Official record of achievements', icon: History, href: '/tournaments/history', color: 'text-slate-400' }
@@ -70,9 +71,10 @@ export default function TournamentsPage() {
       subtitle: "Операционные терминалы",
       offline: "ОФЛАЙН: Частоты турниров заглушены.",
       menu: [
-        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Тов. матч назначен' : myLobby ? 'Отменить тов. матч' : 'Назначить тов. матч', desc: myLobby?.status === 'accepted' ? 'Тов. матч уже назначен' : myLobby ? 'Прервать активный поиск' : 'Ожидать вызова соперника', icon: myLobby?.status === 'accepted' ? Lock : myLobby ? XCircle : UserPlus, color: myLobby?.status === 'accepted' ? 'text-primary' : myLobby ? 'text-red-400' : 'text-accent' },
+        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Отменить назначенный тов. матч' : myLobby ? 'Отменить тов. матч' : 'Назначить тов. матч', desc: myLobby?.status === 'accepted' ? 'Отмена до начала матча' : myLobby ? 'Прервать активный поиск' : 'Ожидать вызова соперника', icon: XCircle, color: myLobby ? 'text-red-400' : 'text-accent' },
         { id: 'open', label: 'Открытые тов. матчи', desc: 'Список доступных вызовов', icon: Search, href: '/tournaments/open-friendlies', color: 'text-primary' },
         { id: 'cw', label: 'КВ (Корзина)', desc: 'Мгновенный случайный подбор', icon: ShoppingBasket, href: '/tournaments/cw-basket', color: 'text-green-400' },
+        { id: 'pyramid', label: 'Кубок Пирамиды', desc: 'Все 120 команд лиги · на выбывание', icon: Trophy, href: '/tournaments/cup', color: 'text-yellow-500' },
         { id: 'list', label: 'Открытые турниры', desc: 'Список активных чемпионатов', icon: Globe, href: '/tournaments/open', color: 'text-blue-400' },
         { id: 'trial', label: 'Пробный матч', desc: 'Мгновенный тест состава против Бота', icon: Zap, color: 'text-yellow-500' },
         { id: 'history', label: 'История турниров', desc: 'Архив официальных достижений', icon: History, href: '/tournaments/history', color: 'text-slate-400' }
@@ -85,10 +87,18 @@ export default function TournamentsPage() {
     setIsActionLoading(true);
     try {
       if (myLobby?.status === 'accepted') {
-        toast({
-          title: language === 'ru' ? 'Тов. матч назначен' : 'Friendly match assigned',
-          description: language === 'ru' ? 'Матч уже создан. Отмена недоступна.' : 'The match is already created. Cancellation is unavailable.'
-        });
+        const matchId = myLobby?.matchId;
+        if (!matchId) throw new Error('FRIENDLY_MATCH_ID_MISSING');
+        const result = await cancelScheduledFriendlyMatchAction(
+          await user.getIdToken(true),
+          String(matchId),
+        );
+        if (!result?.success) throw new Error('FRIENDLY_MATCH_CANCEL_FAILED');
+        if (result.alreadyFinished) {
+          toast({ title: language === 'ru' ? 'Матч уже завершён' : 'Match already finished' });
+          return;
+        }
+        toast({ title: language === 'ru' ? 'Тов. матч отменён' : 'Friendly match cancelled' });
         return;
       }
 
@@ -99,6 +109,13 @@ export default function TournamentsPage() {
         await createFriendlyLobbyAction(await user.getIdToken(true));
         toast({ title: language === 'ru' ? "Поиск начат" : "Search initiated" });
       }
+    } catch (error: any) {
+      console.error('[TOURNAMENTS] friendly match action failed', error);
+      toast({
+        variant: 'destructive',
+        title: language === 'ru' ? 'Ошибка отмены матча' : 'Match action failed',
+        description: String(error?.message || 'FRIENDLY_MATCH_CANCEL_FAILED'),
+      });
     } finally { setIsActionLoading(false); }
   };
 
@@ -127,22 +144,22 @@ export default function TournamentsPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-3 pb-28 pt-6 sm:px-5">
-      <header className="mb-6 flex items-center gap-4 rounded-2xl border border-amber-300/15 bg-gradient-to-r from-[#201707] via-[#11131c] to-[#0a1420] p-4 shadow-[0_14px_40px_rgba(0,0,0,.3)]">
+    <div className="max-w-md mx-auto px-4 pt-8 pb-32">
+      <header className="mb-8 flex items-center gap-4">
         <Link href="/">
           <Button variant="ghost" size="icon" className="rounded-full bg-secondary/50 border border-white/5">
             <ChevronLeft className="w-6 h-6" />
           </Button>
         </Link>
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-headline font-black uppercase tracking-tight text-white sm:text-2xl">\n            <Trophy className="h-6 w-6 text-amber-300" />
+          <h1 className="text-2xl font-headline font-bold uppercase tracking-tighter text-white">
             {t.title}
           </h1>
           <p className="text-muted-foreground text-[10px] uppercase tracking-widest font-black opacity-50">{t.subtitle}</p>
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="space-y-2">
         {t.menu.map((item) => {
           const isClickAction = item.id === 'schedule' || item.id === 'trial';
           const clickHandler = item.id === 'schedule' ? handleToggleLobby : (item.id === 'trial' ? handleStartTrial : undefined);
@@ -152,19 +169,19 @@ export default function TournamentsPage() {
               key={item.id}
               onClick={clickHandler}
               className={cn(
-                "glass-card min-h-[94px] border-white/10 bg-gradient-to-br from-[#111d2b]/95 to-[#090f19]/95 transition-all duration-200 group overflow-hidden cursor-pointer hover:-translate-y-0.5 hover:border-cyan-300/35 hover:shadow-[0_12px_32px_rgba(0,0,0,.3)]",
+                "glass-card border-white/5 transition-all group overflow-hidden cursor-pointer hover:bg-white/5",
                 item.id === 'schedule' && myLobby?.status === 'accepted' && "border-primary/30 bg-primary/5",
                 item.id === 'schedule' && myLobby?.status === 'searching' && "border-red-500/30 bg-red-500/5"
               )}
             >
-              <CardContent className="relative p-4 flex items-center justify-between">
+              <CardContent className="p-4 flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <div className={cn("p-3 rounded-xl bg-secondary/50 border border-white/10 group-hover:bg-primary/10 transition-colors shadow-inner", item.color)}>
+                  <div className={cn("p-2.5 rounded-xl bg-secondary/50 border border-white/5 group-hover:bg-primary/10 transition-colors shadow-inner", item.color)}>
                     {isActionLoading && (item.id === 'schedule' || item.id === 'trial') ? <Loader2 className="w-5 h-5 animate-spin" /> : <item.icon className="w-5 h-5" />}
                   </div>
                   <div>
-                    <h3 className="text-[13px] font-black uppercase tracking-wide group-hover:text-white transition-colors">{item.label}</h3>
-                    <p className="mt-1 text-[11px] text-muted-foreground font-medium leading-snug">{item.desc}</p>
+                    <h3 className="text-sm font-bold uppercase group-hover:text-white transition-colors">{item.label}</h3>
+                    <p className="text-[10px] text-muted-foreground font-medium leading-tight">{item.desc}</p>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-all" />

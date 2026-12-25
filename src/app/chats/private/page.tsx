@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useUser, useFirestore, useCollection, useMemoFirebase, updateDocumentNonBlocking } from '@/firebase';
+import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc, updateDocumentNonBlocking, addDocumentNonBlocking } from '@/firebase';
 import { useGameState } from '@/app/lib/store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,13 +12,11 @@ import {
   User, ChevronRight, Crown, Lock
 } from 'lucide-react';
 import Link from 'next/link';
-import { collection, query, doc, where, limit } from 'firebase/firestore';
+import { collection, query, serverTimestamp, doc, where, limit } from 'firebase/firestore';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { cn } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useToast } from '@/hooks/use-toast';
-import { sendPrivateMessageAction } from '@/app/actions/private-messages';
 
 interface Message {
   id: string;
@@ -41,13 +39,20 @@ export default function PrivateMessagesPage() {
   const searchParams = useSearchParams();
   const db = useFirestore();
   const { language, isLoaded, clubName, clubLogo, isPremium } = useGameState();
-  const { toast } = useToast();
   
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [selectedChatName, setSelectedChatName] = useState<string>('');
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Strictly use players_v14 for active profile
+  const userRef = useMemoFirebase(() => {
+    if (!db || !user) return null;
+    return doc(db, 'players_v14', user.uid);
+  }, [db, user]);
+  
+  const { data: profile } = useDoc(userRef);
 
   const messagesQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
@@ -123,23 +128,24 @@ export default function PrivateMessagesPage() {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!db || !message.trim() || !user || !selectedChatId || isSending) return;
+    if (!db || !message.trim() || !user || !profile || !selectedChatId || isSending) return;
 
     setIsSending(true);
     try {
-      const result = await sendPrivateMessageAction(
-        await user.getIdToken(),
-        selectedChatId,
-        message.trim(),
-      );
-      if (!result.success) throw new Error(result.error || 'PRIVATE_MESSAGE_SEND_FAILED');
-      setMessage('');
-    } catch (error: any) {
-      toast({
-        title: language === 'ru' ? 'Не удалось отправить сообщение' : 'Message could not be sent',
-        description: String(error?.message || 'PRIVATE_MESSAGE_SEND_FAILED'),
-        variant: 'destructive',
+      addDocumentNonBlocking(collection(db, 'private_messages_v3'), {
+        senderId: user.uid,
+        senderName: profile.displayName || "Manager",
+        senderClubName: clubName || profile.displayName || "Manager",
+        senderClubLogo: clubLogo || "",
+        senderIsPremium: Boolean(isPremium),
+        receiverId: selectedChatId,
+        receiverName: selectedChatName,
+        participants: [user.uid, selectedChatId],
+        text: message.trim(),
+        createdAt: serverTimestamp(),
+        read: false
       });
+      setMessage('');
     } finally {
       setIsSending(false);
     }

@@ -9,7 +9,7 @@ import { buildMatchTeamSnapshot, type MatchTeamSnapshot } from '@/app/lib/match-
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { resolveSeasonLifecycleWindow } from './season-boundary';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
-import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isCupFixtureParticipantMetadataCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner, inspectPreparedPyramidCupIntegrity } from '@/app/lib/cup-participant-integrity';
+import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
 import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState, type CupFinalSettlementExpectation } from '@/app/lib/cup-prize-ledger';
 import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
 
@@ -209,28 +209,6 @@ function publicPairing(pairing: Pairing) {
 function participantSnapshotRef(db: any, season: number, teamId: string) {
   return db.collection(CUP_PARTICIPANT_SNAPSHOT_COLLECTION).doc(cupId(season)).collection('teams').doc(teamId);
 }
-
-function resolveCupParticipantGenerationMarker(snapshotData: any, team: Team, season: number): number | null {
-  if (!snapshotData || snapshotData.cupId !== cupId(season) ||
-      Number(snapshotData.season) !== season || snapshotData.teamId !== team.id) {
-    throw new Error('CUP_PARTICIPANT_SNAPSHOT_IDENTITY_INVALID');
-  }
-  const marker = snapshotData.clubCreatedAtMs == null ? null : Number(snapshotData.clubCreatedAtMs);
-  if (team.isBot) {
-    if (marker !== null || team.clubCreatedAtMs != null) {
-      throw new Error('CUP_BOT_GENERATION_MARKER_INVALID');
-    }
-    return null;
-  }
-  if (marker === null || !Number.isSafeInteger(marker) || marker <= 0) {
-    throw new Error('CUP_PARTICIPANT_GENERATION_MARKER_INVALID');
-  }
-  if (team.clubCreatedAtMs != null && Number(team.clubCreatedAtMs) !== marker) {
-    throw new Error('CUP_PARTICIPANT_GENERATION_CONFLICT');
-  }
-  return marker;
-}
-
 function makePair(id: string, index: number, firstStrong: Team, secondWeak: Team): Pairing {
   // The stronger team is always AWAY; weaker team is HOME.
   return { id, index, home: secondWeak, away: firstStrong, status: 'scheduled', matchId: null, winnerId: null, scoreA: null, scoreB: null };
@@ -288,9 +266,6 @@ function buildCupRoundMatchData(season: number, round: number, pairing: Pairing,
     homeName: pairing.home!.name, awayName: pairing.away!.name,
     homeTeamSnapshot: pairing.home!.matchSnapshot || null,
     awayTeamSnapshot: pairing.away!.matchSnapshot || null,
-    homeClubCreatedAtMs: pairing.home!.clubCreatedAtMs ?? null,
-    awayClubCreatedAtMs: pairing.away!.clubCreatedAtMs ?? null,
-    participantGenerationVersion: 1,
     homeRank: pairing.home!.rank, awayRank: pairing.away!.rank,
     homeLevel: pairing.home!.level, awayLevel: pairing.away!.level,
     homeGroup: pairing.home!.group, awayGroup: pairing.away!.group,
@@ -319,7 +294,6 @@ function isCupRoundFixtureCompatible(existing: any, expected: any) {
   for (const field of stringFields) {
     if (String(existing?.[field] ?? '') !== String(expected?.[field] ?? '')) return false;
   }
-  if (!isCupFixtureParticipantMetadataCompatible(existing, expected)) return false;
   const numericFields = ['season', 'cupRound', 'bestOf'];
   for (const field of numericFields) {
     const actual = Number(existing?.[field]);
@@ -341,29 +315,8 @@ function isCupRoundFixtureCompatible(existing: any, expected: any) {
         existing?.awayTeamSnapshot,
         expected?.awayTeamSnapshot,
         String(expected?.awayId || ''),
-      ) ||
-      !buildCupFixtureGenerationPatch(existing, expected)) return false;
+      )) return false;
   return ['scheduled', 'processing', 'finished', 'completed', 'resolved'].includes(String(existing?.status || '').toLowerCase());
-}
-
-function buildCupFixtureGenerationPatch(existing: any, expected: any): Record<string, any> | null {
-  const patch: Record<string, any> = {};
-  for (const field of ['homeClubCreatedAtMs', 'awayClubCreatedAtMs']) {
-    const actual = existing?.[field];
-    const wanted = expected?.[field] ?? null;
-    if (actual == null) {
-      if (!Object.prototype.hasOwnProperty.call(existing || {}, field) || wanted !== null) {
-        patch[field] = wanted;
-      }
-      continue;
-    }
-    if (wanted === null || Number(actual) !== Number(wanted)) return null;
-  }
-  const rawVersion = existing?.participantGenerationVersion;
-  const version = rawVersion == null ? 0 : Number(rawVersion);
-  if (!Number.isSafeInteger(version) || version < 0 || version > 1) return null;
-  if (version < 1) patch.participantGenerationVersion = 1;
-  return patch;
 }
 
 async function commitCupRoundTransition(
@@ -461,27 +414,23 @@ async function commitCupRoundTransition(
       teamId,
       snap: await tx.get(participantSnapshotRef(db, season, teamId)),
     })));
-    const participantSnapshotById = new Map<string, any | null>(participantSnapshots.map(({ teamId, snap }) => [
+    const participantSnapshotById = new Map<string, MatchTeamSnapshot | null>(participantSnapshots.map(({ teamId, snap }) => [
       teamId,
-      snap.exists ? snap.data() || {} : null,
+      snap.exists ? (snap.data() || {}).matchSnapshot as MatchTeamSnapshot : null,
     ] as const));
     for (const pairing of nextPairings) {
       if (pairing.home) {
-        const snapshotData = participantSnapshotById.get(pairing.home.id);
-        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
+        const snapshot = participantSnapshotById.get(pairing.home.id);
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.home.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_ADVANCEMENT');
         }
-        pairing.home.clubCreatedAtMs = resolveCupParticipantGenerationMarker(snapshotData, pairing.home, season);
         pairing.home.matchSnapshot = snapshot || undefined;
       }
       if (pairing.away) {
-        const snapshotData = participantSnapshotById.get(pairing.away.id);
-        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
+        const snapshot = participantSnapshotById.get(pairing.away.id);
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.away.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_ADVANCEMENT');
         }
-        pairing.away.clubCreatedAtMs = resolveCupParticipantGenerationMarker(snapshotData, pairing.away, season);
         pairing.away.matchSnapshot = snapshot || undefined;
       }
     }
@@ -511,21 +460,12 @@ async function commitCupRoundTransition(
     })));
 
     entries.forEach((entry, index) => {
-      if (snapshots[index].dedicated.exists && snapshots[index].legacy.exists) {
-        throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS');
-      }
       const existing = snapshots[index].dedicated.exists
         ? snapshots[index].dedicated.data() || {}
         : snapshots[index].legacy.exists ? snapshots[index].legacy.data() || {} : null;
       if (existing) {
         if (!isCupRoundFixtureCompatible(existing, entry.expectedFixture)) {
           throw new Error('CUP_STAGE_FIXTURE_CONFLICT');
-        }
-        const generationPatch = buildCupFixtureGenerationPatch(existing, entry.expectedFixture);
-        if (!generationPatch) throw new Error('CUP_STAGE_FIXTURE_GENERATION_CONFLICT');
-        if (Object.keys(generationPatch).length > 0) {
-          const existingRef = snapshots[index].dedicated.exists ? entry.dedicatedRef : entry.legacyRef;
-          tx.update(existingRef, generationPatch);
         }
         return;
       }
@@ -779,9 +719,6 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
   const orderedParticipants = [...participants].sort(compareStrength);
   const orderedEligible = orderedParticipants.filter((team: any) => Number(team.level) !== 1);
   const restTeams = Array.isArray(cup.openingRoundRestTeams) ? cup.openingRoundRestTeams : [];
-  if (!isCanonicalPyramidCupOpeningField(participants, firstRound, restTeams)) {
-    return { success: false, reason: 'CUP_PREPARED_BRACKET_MEMBERSHIP_INVALID', cupId: ref.id };
-  }
   const restIds = new Set<string>(restTeams.map((team: any) => String(team?.id || '')));
   const d1Ids = new Set<string>(participants.filter((team: any) => Number(team?.level) === 1).map((team: any) => String(team?.id || '')));
   const bracketTeamIds = new Set<string>(firstRound.flatMap((pairing: any) =>
@@ -817,18 +754,10 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
     if (!snapshot.exists) return true;
     const data = snapshot.data() || {};
     const frozen = data.matchSnapshot;
-    const participant = participants[index] || {};
-    const expectedMarker = participant.clubCreatedAtMs == null ? null : Number(participant.clubCreatedAtMs);
-    const actualMarker = data.clubCreatedAtMs == null ? null : Number(data.clubCreatedAtMs);
-    const generationInvalid = participant.isBot === true
-      ? expectedMarker !== null || actualMarker !== null
-      : expectedMarker === null || !Number.isSafeInteger(expectedMarker) || expectedMarker <= 0 ||
-        !Number.isSafeInteger(actualMarker) || actualMarker !== expectedMarker;
     return data.cupId !== ref.id ||
       Number(data.season) !== targetSeasonNumber ||
-      data.teamId !== String(participant.id || '') ||
-      generationInvalid ||
-      !isValidCupParticipantMatchSnapshot(frozen, String(participant.id || ''));
+      data.teamId !== String(participants[index]?.id || '') ||
+      !isValidCupParticipantMatchSnapshot(frozen, String(participants[index]?.id || ''));
   });
   if (invalidParticipantSnapshot) {
     return { success: false, reason: 'CUP_PREPARED_PARTICIPANT_SNAPSHOT_INVALID', cupId: ref.id };
@@ -873,21 +802,6 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
         scheduledAtMs !== roundDate(context.seasonStart, ROUND_DAYS[0]).getTime()) {
       return { success: false, reason: 'CUP_PREPARED_FIXTURE_IDENTITY_INVALID', matchId: fixture.id || null, cupId: ref.id };
     }
-    const expectedParticipantMetadata = {
-      homeName: pairing.home.name,
-      awayName: pairing.away.name,
-      homeRank: pairing.home.rank,
-      awayRank: pairing.away.rank,
-      homeLevel: pairing.home.level,
-      awayLevel: pairing.away.level,
-      homeGroup: pairing.home.group,
-      awayGroup: pairing.away.group,
-      homeSeed: pairing.home.seed,
-      awaySeed: pairing.away.seed,
-    };
-    if (!isCupFixtureParticipantMetadataCompatible(fixture, expectedParticipantMetadata)) {
-      return { success: false, reason: 'CUP_PREPARED_FIXTURE_METADATA_INVALID', matchId: fixture.id || null, cupId: ref.id };
-    }
     const homeSnapshot = fixture.homeTeamSnapshot;
     const awaySnapshot = fixture.awayTeamSnapshot;
     if (fixture.id !== pairing.matchId ||
@@ -904,25 +818,6 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
       return { success: false, reason: 'CUP_PREPARED_FIXTURE_SNAPSHOT_INVALID', matchId: fixture.id || null, cupId: ref.id };
     }
   }
-  const [dedicatedFixtureCollection, legacyFixtureCollection] = await Promise.all([
-    db.collection(MATCH_COLLECTIONS.cup).where('cupId', '==', ref.id).get(),
-    db.collection('matches_v2').where('cupId', '==', ref.id).get(),
-  ]);
-  const preparedIntegrity = inspectPreparedPyramidCupIntegrity(
-    cup,
-    targetSeasonNumber,
-    participantSnapshots.map((snapshot: any, index: number) => ({
-      id: String(participants[index]?.id || ''),
-      data: snapshot.data() || {},
-    })),
-    [
-      ...(dedicatedFixtureCollection.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
-      ...(legacyFixtureCollection.docs || []).map((document: any) => ({ id: String(document.id), data: document.data() || {} })),
-    ],
-  );
-  if (!preparedIntegrity.ready) {
-    return { success: false, reason: preparedIntegrity.reason || 'CUP_PREPARED_INTEGRITY_INVALID', cupId: ref.id, integrity: preparedIntegrity };
-  }
   return {
     success: true,
     generated: generated.created === true,
@@ -935,7 +830,6 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
     openingRoundRestCount: TEAMS_PER_GROUP,
     byes: 0,
     scheduledAt: roundDate(context.seasonStart, ROUND_DAYS[0]).toISOString(),
-    integrity: preparedIntegrity,
   };
 }
 
@@ -965,19 +859,17 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
   if (amount <= 0) return 0;
   if (!Number.isSafeInteger(amount)) throw new Error('CUP_PRIZE_AMOUNT_INVALID');
   const playerRef = db.collection('players_v14').doc(team.id);
-  const participantRef = participantSnapshotRef(db, season, team.id);
   const cupRef = db.collection(CUP_COLLECTION).doc(cupId(season));
   const ledgerRef = db.collection('economy_transactions').doc(`pyramid_cup_S${season}_${place}_${team.id}`);
   if (String(team.id).trim() !== (place === 'champion' ? expectedFinal.winnerId : expectedFinal.finalistId)) {
     throw new Error('CUP_PRIZE_RECIPIENT_FINAL_RESULT_MISMATCH');
   }
   return db.runTransaction(async (tx: any) => {
-    const [resetConfigSnap, cupSnap, ledgerSnap, playerSnap, participantSnap] = await Promise.all([
+    const [resetConfigSnap, cupSnap, ledgerSnap, playerSnap] = await Promise.all([
       tx.get(db.collection('system_v1').doc('season_config')),
       tx.get(cupRef),
       tx.get(ledgerRef),
       tx.get(playerRef),
-      tx.get(participantRef),
     ]);
     const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
     if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
@@ -987,13 +879,9 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
       throw new Error('CUP_PRIZE_FINAL_RESULT_NOT_COMMITTED');
     }
     if (!playerSnap.exists) throw new Error('CUP_PRIZE_RECIPIENT_PROFILE_MISSING');
-    if (!participantSnap.exists) throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_UNVERIFIABLE');
-    const participantGenerationMs = resolveCupParticipantGenerationMarker(
-      participantSnap.data() || {}, team, season,
-    );
-    if (participantGenerationMs === null) throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_UNVERIFIABLE');
     const player = playerSnap.data() || {};
-    if (player.isBot === true || cupProfileCreatedAtMillis(player.createdAt) !== participantGenerationMs) {
+    if (team.clubCreatedAtMs !== undefined && team.clubCreatedAtMs !== null &&
+        cupProfileCreatedAtMillis(player.createdAt) !== team.clubCreatedAtMs) {
       throw new Error('CUP_PRIZE_RECIPIENT_GENERATION_CHANGED');
     }
     const trophyState = resolveCupPrizeTrophyState(player.trophies, season);
@@ -1017,7 +905,6 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
         type: rewardType,
         referenceId,
         division: Number(team.level),
-        clubCreatedAtMs: participantGenerationMs,
       });
       if (replayAmount === null) throw new Error('CUP_PRIZE_RECEIPT_CONFLICT');
       // The balance and receipt were committed atomically. Repair only the
@@ -1048,8 +935,7 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
     tx.create(ledgerRef, {
       userId: team.id, amount, currency: 'credits', type: rewardType,
       referenceId, description: `Pyramid Cup season ${season}: ${place}`,
-      division: team.level, clubCreatedAtMs: participantGenerationMs,
-      balanceBefore: balance.balanceBefore, balanceAfter: balance.balanceAfter, timestamp: FieldValue.serverTimestamp(),
+      division: team.level, balanceBefore: balance.balanceBefore, balanceAfter: balance.balanceAfter, timestamp: FieldValue.serverTimestamp(),
     });
     return amount;
   });
@@ -1118,9 +1004,6 @@ async function finishTechnically(db: any, season: number, round: number, pairing
     tx.set(ref, {
       id: String(pairing.matchId), type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: cupId(season), cupRound: round,
       homeId: pairing.home!.id, awayId: pairing.away!.id, homeName: pairing.home!.name, awayName: pairing.away!.name,
-      homeClubCreatedAtMs: pairing.home!.clubCreatedAtMs ?? null,
-      awayClubCreatedAtMs: pairing.away!.clubCreatedAtMs ?? null,
-      participantGenerationVersion: 1,
       bestOf, matchFormat: `BO${bestOf}`, scoreA, scoreB, homeScore: scoreA, awayScore: scoreB,
       seriesScore: `${scoreA}-${scoreB}`, score: `${scoreA}-${scoreB}`, winner: homeWon ? pairing.home!.name : pairing.away!.name,
       winnerId, isFinished: true, status: 'finished', isProcessing: false,
@@ -1166,31 +1049,23 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
       teamId,
       snap: await tx.get(participantSnapshotRef(db, season, teamId)),
     })));
-    const participantSnapshotById = new Map<string, any | null>(participantSnapshots.map(({ teamId, snap }) => [
+    const participantSnapshotById = new Map<string, MatchTeamSnapshot | null>(participantSnapshots.map(({ teamId, snap }) => [
       teamId,
-      snap.exists ? snap.data() || {} : null,
+      snap.exists ? (snap.data() || {}).matchSnapshot as MatchTeamSnapshot : null,
     ] as const));
     for (const pairing of pairings) {
       if (pairing.home) {
-        const snapshotData = participantSnapshotById.get(pairing.home.id);
-        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
+        const snapshot = participantSnapshotById.get(pairing.home.id);
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.home.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_RECOVERY');
         }
-        const generationMarker = resolveCupParticipantGenerationMarker(snapshotData, pairing.home, season);
-        if (pairing.home.clubCreatedAtMs !== generationMarker) changed = true;
-        pairing.home.clubCreatedAtMs = generationMarker;
         pairing.home.matchSnapshot = snapshot || undefined;
       }
       if (pairing.away) {
-        const snapshotData = participantSnapshotById.get(pairing.away.id);
-        const snapshot = snapshotData?.matchSnapshot as MatchTeamSnapshot | undefined;
+        const snapshot = participantSnapshotById.get(pairing.away.id);
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.away.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_RECOVERY');
         }
-        const generationMarker = resolveCupParticipantGenerationMarker(snapshotData, pairing.away, season);
-        if (pairing.away.clubCreatedAtMs !== generationMarker) changed = true;
-        pairing.away.clubCreatedAtMs = generationMarker;
         pairing.away.matchSnapshot = snapshot || undefined;
       }
     }
@@ -1223,9 +1098,6 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
     })));
     let repaired = 0;
     entries.forEach((entry, index) => {
-      if (snapshots[index].dedicated.exists && snapshots[index].legacy.exists) {
-        throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS');
-      }
       const existing = snapshots[index].dedicated.exists
         ? snapshots[index].dedicated.data() || {}
         : snapshots[index].legacy.exists ? snapshots[index].legacy.data() || {} : null;
@@ -1233,13 +1105,6 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
         // Preserve historical results, but never trust a malformed fixture.
         if (!isCupRoundFixtureCompatible(existing, entry.expectedFixture)) {
           throw new Error('CUP_FIXTURE_RECOVERY_CONFLICT');
-        }
-        const generationPatch = buildCupFixtureGenerationPatch(existing, entry.expectedFixture);
-        if (!generationPatch) throw new Error('CUP_FIXTURE_RECOVERY_GENERATION_CONFLICT');
-        if (Object.keys(generationPatch).length > 0) {
-          const existingRef = snapshots[index].dedicated.exists ? entry.dedicatedRef : entry.legacyRef;
-          tx.update(existingRef, generationPatch);
-          repaired++;
         }
         return;
       }
@@ -1411,12 +1276,10 @@ export async function runPyramidCupCycle() {
       throw new Error('CUP_PAIRING_STATUS_INVALID');
     }
     const dedicatedRef = db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId));
-    const legacyRef = db.collection('matches_v2').doc(String(pairing.matchId));
-    const [dedicatedSnap, legacySnap] = await Promise.all([dedicatedRef.get(), legacyRef.get()]);
-    if (dedicatedSnap.exists && legacySnap.exists) {
-      throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS');
-    }
-    const matchRef = dedicatedSnap.exists ? dedicatedRef : legacySnap.exists ? legacyRef : null;
+    const dedicatedSnap = await dedicatedRef.get();
+    const legacyRef = dedicatedSnap.exists ? null : db.collection('matches_v2').doc(String(pairing.matchId));
+    const legacySnap = legacyRef ? await legacyRef.get() : null;
+    const matchRef = dedicatedSnap.exists ? dedicatedRef : legacyRef;
     const matchSnap = dedicatedSnap.exists ? dedicatedSnap : legacySnap;
     if (!matchRef || !matchSnap?.exists) {
       if (pairing.status === 'finished') throw new Error('CUP_MATCH_DOCUMENT_MISSING');

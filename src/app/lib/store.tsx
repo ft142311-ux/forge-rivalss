@@ -15,49 +15,8 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, isMatchReportCollectionName, MATCH_COLLECTIONS, upsertMatchReportHistoryEntry } from './match-storage';
-import { notifyMatchReportViewed } from './match-report-events';
 import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
 import { createTrialMatchAction } from '@/app/actions/trial-match-resolver';
-
-const PREMIUM_OPERATION_PREFIX = 'forge-rivals:shop-operation:entitlement';
-const pendingPremiumOperationIds = new Map<string, string>();
-
-function getPendingPremiumOperationId(userId: string): string {
-  const key = `${PREMIUM_OPERATION_PREFIX}:${userId}:premium`;
-  const inMemory = pendingPremiumOperationIds.get(key);
-  if (inMemory) return inMemory;
-
-  try {
-    const existing = window.localStorage.getItem(key);
-    if (existing) {
-      pendingPremiumOperationIds.set(key, existing);
-      return existing;
-    }
-  } catch {
-    // Browser storage can be disabled; retain the operation identity in memory.
-  }
-
-  const operationId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID().replace(/-/g, '')
-    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
-  pendingPremiumOperationIds.set(key, operationId);
-  try {
-    window.localStorage.setItem(key, operationId);
-  } catch {
-    // The in-memory key still protects retries during this page session.
-  }
-  return operationId;
-}
-
-function clearPendingPremiumOperationId(userId: string): void {
-  const key = `${PREMIUM_OPERATION_PREFIX}:${userId}:premium`;
-  pendingPremiumOperationIds.delete(key);
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Clearing browser storage is best-effort; the server receipt is authoritative.
-  }
-}
 import { startConstructionAction, startCapacityExpansionAction, accelerateConstructionAction, finalizeConstructionsAction } from '@/app/actions/infrastructure';
 import { updateLineupAction, startDailyTrainingAction, listPlayerOnMarketAction } from '@/app/actions/gameplay';
 import { setFoundationTrainingFocusAction } from '@/app/actions/foundation-management';
@@ -262,7 +221,9 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast();
   const managerLevelSnapshotRef = useRef<{ uid: string; level: number } | null>(null);
   const pendingTrialMatchRequestRef = useRef<{ uid: string; requestId: string } | null>(null);
+  const languageRef = useRef(DEFAULT_STATE.language);
   const staticSeasonInfo = useMemo(() => getGlobalSeasonInfo(), []);
+  languageRef.current = state.language;
 
   const saveToLocal = useCallback((updates: Partial<GameState>) => {
     setState(prev => {
@@ -324,7 +285,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       projectId: db.app.options.projectId || 'unknown',
       path: `players_v14/${user.uid}`,
     });
-    const unsubscribe = onSnapshot(playerRef, { includeMetadataChanges: true }, (snapshot) => {
+    const unsubscribe = onSnapshot(playerRef, (snapshot) => {
       if (snapshot.exists()) {
         const d = snapshot.data();
         const normalizedManagerProgress = normalizeManagerProgress(d);
@@ -332,8 +293,8 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         const previousManagerLevel = managerLevelSnapshotRef.current;
         if (previousManagerLevel?.uid === user.uid && Number.isSafeInteger(incomingManagerLevel) && incomingManagerLevel > previousManagerLevel.level) {
           toast({
-            title: state.language === 'ru' ? 'НОВЫЙ УРОВЕНЬ МЕНЕДЖЕРА' : 'MANAGER LEVEL UP',
-            description: state.language === 'ru' ? `Теперь ваш уровень: ${incomingManagerLevel}` : `You reached manager level ${incomingManagerLevel}`,
+            title: languageRef.current === 'ru' ? 'НОВЫЙ УРОВЕНЬ МЕНЕДЖЕРА' : 'MANAGER LEVEL UP',
+            description: languageRef.current === 'ru' ? `Теперь ваш уровень: ${incomingManagerLevel}` : `You reached manager level ${incomingManagerLevel}`,
           });
         }
         managerLevelSnapshotRef.current = {
@@ -354,36 +315,24 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
           credits: Number(d.credits),
           crystals: Number(d.crystals)
         } as any);
-      } else if (snapshot.metadata.fromCache) {
-        // An empty local cache is not proof that the server profile is missing.
-        // Request metadata events so the authoritative server result is handled
-        // even when the document remains absent and only fromCache changes.
-        console.info('[PLAYER SYNC] cached profile absence; awaiting server confirmation', {
-          uid: user.uid,
-          projectId: db.app.options.projectId || 'unknown',
-        });
-        setState(prev => {
-          const hasCachedProfile =
-            prev.id === user.uid && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
-          return {
-            ...prev,
-            isTeamLoaded: hasCachedProfile,
-            isInitialSyncDone: hasCachedProfile ? prev.isInitialSyncDone : false,
-          };
-        });
       } else {
-        console.error('[PLAYER SYNC] server-confirmed profile document is missing', {
+        console.info('[PLAYER SYNC] profile document is pending', {
           uid: user.uid,
           projectId: db.app.options.projectId || 'unknown',
           path: `players_v14/${user.uid}`,
         });
-        saveToLocal({
-          ...DEFAULT_STATE,
-          language: state.language,
-          id: user.uid,
-          isLoaded: true,
-          isTeamLoaded: false,
-          isInitialSyncDone: true,
+        setState(prev => {
+          // A missing realtime document must not erase a profile already
+          // verified and hydrated by the authenticated server bootstrap.
+          // Keep the current session usable; AuthGuard can still redirect a
+          // genuinely new account when no matching profile is present.
+          const hasVerifiedLocalProfile =
+            prev.id === user.uid && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
+          return {
+            ...prev,
+            isTeamLoaded: hasVerifiedLocalProfile,
+            isInitialSyncDone: true,
+          };
         });
       }
     }, (error) => {
@@ -409,7 +358,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       });
     });
     return () => unsubscribe();
-  }, [user?.uid, state.isLoaded, state.language, saveToLocal, toast]);
+  }, [user?.uid, state.isLoaded, saveToLocal, toast]);
 
   // Р—РђР©РР©Р•РќРќР«Р• Р”Р•Р™РЎРўР’РРЇ (SERVER ACTIONS)
   
@@ -441,20 +390,9 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const purchasePremium = useCallback(() => {
     if (!user?.uid) return false;
-    const userId = user.uid;
-    const operationId = getPendingPremiumOperationId(userId);
-    user.getIdToken()
-      .then(idToken => purchasePremiumAction(idToken, operationId))
-      .then(res => {
-        if (res.success) {
-          clearPendingPremiumOperationId(userId);
-          return;
-        }
-        toast({ variant: "destructive", title: ('error' in res ? String(res.error) : 'PREMIUM_PURCHASE_FAILED') });
-      })
-      .catch(error => {
-        toast({ variant: "destructive", title: String(error?.message || 'PREMIUM_PURCHASE_FAILED') });
-      });
+    user.getIdToken().then(purchasePremiumAction).then(res => {
+      if (!res.success) toast({ variant: "destructive", title: ('error' in res ? String(res.error) : 'PREMIUM_PURCHASE_FAILED') });
+    });
     return true;
   }, [user?.uid, toast]);
 
@@ -635,9 +573,8 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     try {
       const idToken = await user.getIdToken(true);
       const result = await markMatchViewedAction(idToken, matchId, reportCollection);
-      if (!result || result.success !== true || result.persisted !== true) {
-        const error = result && 'error' in result ? result.error : 'ACKNOWLEDGEMENT_NOT_PERSISTED';
-        console.warn('[MATCH REPORT] Server acknowledgement failed:', error);
+      if (!result?.success || !('persisted' in result) || result.persisted !== true) {
+        console.warn('[MATCH REPORT] Server acknowledgement failed:', result?.error || 'ACKNOWLEDGEMENT_NOT_PERSISTED');
         return false;
       }
 
@@ -653,35 +590,20 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         console.warn('[MATCH REPORT] Server acknowledgement omitted its collection identity.');
         return false;
       }
-      const acknowledgedDocuments = Array.isArray(result.documents)
-        ? result.documents.filter(document =>
-            document && typeof document.id === 'string' && document.id.length > 0 &&
-            isMatchReportCollectionName(document.collectionName)
-          )
-        : [];
-      if (acknowledgedDocuments.length === 0) {
-        console.warn('[MATCH REPORT] Server acknowledgement omitted its document identities.');
-        return false;
-      }
-      const acknowledgedScopedIds = new Set(
-        acknowledgedDocuments.map(document => getMatchReportScopedId(document.collectionName, document.id)),
-      );
+      const acknowledgedCollectionSet = new Set(acknowledgedCollections);
       const viewedAt = new Date().toISOString();
       const markSeen = (m: any) => {
-        if (!m) return m;
-        const candidateId = String(m.id || '').trim();
-        if (!candidateId) return m;
+        if (!m || String(m.id || '') !== matchId) return m;
         const candidateCollection = String(m.reportCollection || getCanonicalMatchReportCollection(m) || '');
-        const scopedId = getMatchReportScopedId(candidateCollection, candidateId);
-        if (!acknowledgedScopedIds.has(scopedId)) return m;
-        if (!getMatchReportCopyKey(candidateCollection, candidateId, m)) return m;
+        if (!acknowledgedCollectionSet.has(candidateCollection)) return m;
+        if (!getMatchReportCopyKey(candidateCollection, matchId, m)) return m;
         return { ...m, seen: true, reportStatus: 'viewed', viewedAt };
       };
 
-      // Persist every server-confirmed mirror in local history as well. Mirrors
-      // can use different Firestore IDs, so the route ID alone is insufficient.
-      for (const document of acknowledgedDocuments) {
-        rememberViewedMatchId(document.id, document.collectionName);
+      // Only the exact collection copies acknowledged by the server may leave
+      // the local unread queue. Never write an unscoped bare ID on ambiguity.
+      for (const collection of acknowledgedCollections) {
+        rememberViewedMatchId(matchId, collection);
       }
       setState(prev => {
         const nextState = {
@@ -698,7 +620,6 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         }
         return nextState;
       });
-      notifyMatchReportViewed();
       return true;
     } catch (error) {
       console.warn('[MATCH REPORT] Could not persist viewed state:', error);

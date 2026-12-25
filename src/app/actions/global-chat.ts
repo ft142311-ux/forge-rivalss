@@ -2,7 +2,6 @@
 
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
-import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 
 /** Server-enforced anti-spam limits for the global chat. */
 const CHAT_COOLDOWN_MS = 1_500;
@@ -66,7 +65,7 @@ export async function sendGlobalChatMessageAction(idToken: string, rawText: stri
       const clubLogo = typeof profile.clubLogo === 'string'
         ? profile.clubLogo.slice(0, 2048)
         : '';
-      const isPremium = resolveClubEntitlements(profile, requestNow).isVip;
+      const isPremium = profile.isPremium === true;
 
       tx.create(messageRef, {
         userId: actor.uid,

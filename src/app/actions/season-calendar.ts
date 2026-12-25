@@ -12,7 +12,12 @@ import { buildCarryForwardGroups, buildPromotionRelegationGroups, compareRecover
 import { getRecoveryRolloverPlanSignature } from './season-rollover-plan-signature';
 import { resolvePendingSkippedHistoryMarker, resolvePostActivationRetry, resolveSeasonCatchUpPolicy, type SeasonHistoryState } from './season-history-policy';
 import { evaluateCanonicalDocuments } from './season-canonical';
-import { inspectPreparedPyramidCupIntegrity } from '@/app/lib/cup-participant-integrity';
+import {
+  isCanonicalCupParticipantField,
+  isCanonicalPyramidCupOpeningField,
+  isValidCupParticipantMatchSnapshot,
+  isCupParticipantMatchSnapshotCompatible,
+} from '@/app/lib/cup-participant-integrity';
 import { resolvePreparedSlotRetry, shouldRepairExistingMatchCoordinates } from './season-calendar-retry-policy';
 import { publishRecoveryRolloverDecision } from './season-recovery-publication';
 import { inspectGroupReconciliation } from './season-rollover-standings';
@@ -37,26 +42,6 @@ const LEAGUE_ID = 'ALPHA';
 const CALENDAR_REVISION = 4;
 const FIRST_SEASON_START_ISO = '2026-09-21T15:00:00.000Z'; // 18:00 MSK
 const BATCH_LIMIT = 450;
-
-function timestampValueToMillis(value: any): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (value instanceof Date) return value.getTime();
-  if (value && typeof value.toMillis === 'function') {
-    const result = Number(value.toMillis());
-    return Number.isFinite(result) ? result : NaN;
-  }
-  if (value && typeof value.toDate === 'function') {
-    const date = value.toDate();
-    return date instanceof Date ? date.getTime() : NaN;
-  }
-  if (typeof value === 'string' && value.trim()) {
-    const numeric = Number(value);
-    if (Number.isFinite(numeric)) return numeric;
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : NaN;
-  }
-  return NaN;
-}
 
 /**
  * A normal rollover plan is publishable only while it is still bound to the
@@ -295,12 +280,10 @@ function getTeamsFromStats(stats: Record<string, any>, tier: number, group: numb
     const rank = index + 1;
     const existing = byRank.get(rank);
     if (existing) {
-      const clubCreatedAtMs = Number(existing.clubCreatedAtMs);
       return {
         id: existing.id,
         name: existing.name || getBotName(tier, group, rank),
         rank,
-        ...(Number.isSafeInteger(clubCreatedAtMs) && clubCreatedAtMs > 0 ? { clubCreatedAtMs } : {}),
       };
     }
 
@@ -884,10 +867,7 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
   // Preflight every existing target slot against the immutable rollover placement
   // before the first target-world write. A retry must never silently evict a
   // human club or replace a conflicting occupant from a partially built world.
-  const preparedClubCreatedAtMsById = new Map<string, number>();
   if (rolloverPlan) {
-    const preparedSlotSnapshots = new Map<string, any>();
-    const plannedHumanIds = new Set<string>();
     for (let index = 1; index <= TOTAL_GROUPS; index++) {
       const { tier, group } = getGroupCoordinates(index);
       const seededTeams = rolloverPlan.groups?.[`D${tier}-G${group}`];
@@ -900,52 +880,17 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
         const plannedId = String(seededTeams[rank - 1]?.id || '');
         const slotId = `S${seasonNumber}_L${LEAGUE_ID}_D${tier}_G${group}_R${rank}`;
         const slotSnap = await db.collection('league_slots_v1').doc(slotId).get();
-        const existingSlot = slotSnap.exists ? slotSnap.data() || {} : null;
-        const decision = resolvePreparedSlotRetry(existingSlot, plannedId);
+        const decision = resolvePreparedSlotRetry(slotSnap.exists ? slotSnap.data() || {} : null, plannedId);
         if (!decision.ready) {
           return { success: false, action: 'WORLD_BUILDING', worldReady: current.worldReady === true,
             seasonNumber: activeSeasonBefore, targetSeasonNumber: seasonNumber,
             reason: decision.reason, slotId, plannedTeamId: plannedId,
-            existingOccupantId: String(existingSlot?.occupantId || ''), writesStarted: false };
+            existingOccupantId: String((slotSnap.data() || {}).occupantId || ''), writesStarted: false };
         }
-        preparedSlotSnapshots.set(slotId, existingSlot);
-        if (plannedId && !plannedId.startsWith('BOT_')) plannedHumanIds.add(plannedId);
-      }
-    }
-
-    const profileRefs = [...plannedHumanIds].map(uid => db.collection('players_v14').doc(uid));
-    const profileSnapshots = profileRefs.length ? await db.getAll(...profileRefs) : [];
-    for (let index = 0; index < profileSnapshots.length; index++) {
-      const profileSnap = profileSnapshots[index];
-      const uid = profileRefs[index].id;
-      const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-      const createdAtMs = timestampValueToMillis(profile.createdAt);
-      if (!profileSnap.exists || !Number.isFinite(createdAtMs) || createdAtMs <= 0) {
-        return {
-          success: false, action: 'WORLD_BUILDING', worldReady: current.worldReady === true,
-          seasonNumber: activeSeasonBefore, targetSeasonNumber: seasonNumber,
-          reason: 'PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE', participantId: uid,
-          writesStarted: false,
-        };
-      }
-      preparedClubCreatedAtMsById.set(uid, createdAtMs);
-    }
-
-    for (const [slotId, existingSlot] of preparedSlotSnapshots) {
-      if (!existingSlot || String(existingSlot.status || '') !== 'OCCUPIED') continue;
-      const uid = String(existingSlot.occupantId || '');
-      const expectedCreatedAtMs = preparedClubCreatedAtMsById.get(uid);
-      const savedCreatedAtMs = timestampValueToMillis(existingSlot.occupantCreatedAtMs);
-      if (!expectedCreatedAtMs || !Number.isFinite(savedCreatedAtMs) || savedCreatedAtMs !== expectedCreatedAtMs) {
-        return {
-          success: false, action: 'WORLD_BUILDING', worldReady: current.worldReady === true,
-          seasonNumber: activeSeasonBefore, targetSeasonNumber: seasonNumber,
-          reason: 'PREPARED_SLOT_GENERATION_SNAPSHOT_CONFLICT', slotId, participantId: uid,
-          writesStarted: false,
-        };
       }
     }
   }
+
   // The active world remains registration-ready while the next world is built.
   // Prepared readiness is tracked separately and becomes true only after all
   // 15 groups, 120 slots and 840 matches pass the canonical gate.
@@ -1013,15 +958,7 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
     // stale results from a previous season leak into the new season's standings.
     const resetCounters = current.worldReady !== true || Boolean(rolloverPlan);
     const stats = normalizeGroupStats(rawStats, tier, group, resetCounters);
-    const teams = getTeamsFromStats(stats, tier, group).map(team => {
-      const id = String(team.id || '');
-      if (!id || id.startsWith('BOT_') || !rolloverPlan) return team;
-      const clubCreatedAtMs = preparedClubCreatedAtMsById.get(id);
-      if (!Number.isSafeInteger(clubCreatedAtMs) || Number(clubCreatedAtMs) <= 0) {
-        throw new Error(`PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE:${id}`);
-      }
-      return { ...team, clubCreatedAtMs };
-    });
+    const teams = getTeamsFromStats(stats, tier, group);
 
     if (!tableSnap.exists) {
       batch.set(tableRef, {
@@ -1053,10 +990,6 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       const placedTeam = Array.isArray(seededTeams) ? seededTeams[rank - 1] : null;
       const placedId = String(placedTeam?.id || '');
       const isHumanClub = Boolean(placedId && !placedId.startsWith('BOT_'));
-      const placedCreatedAtMs = isHumanClub ? preparedClubCreatedAtMsById.get(placedId) ?? null : null;
-      if (isHumanClub && rolloverPlan && !Number.isFinite(placedCreatedAtMs)) {
-        throw new Error(`PREPARED_PARTICIPANT_GENERATION_UNVERIFIABLE:${placedId}`);
-      }
       const slotDecision = rolloverPlan
         ? resolvePreparedSlotRetry(slotSnap.exists ? slotSnap.data() || {} : null, placedId)
         : { ready: true, action: slotSnap.exists ? 'PRESERVE' : 'CREATE' };
@@ -1068,8 +1001,6 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
           season: seasonNumber, leagueId: LEAGUE_ID, division: tier, group, rank,
           status: isHumanClub ? 'OCCUPIED' : 'FREE',
           occupantId: isHumanClub ? placedId : null,
-          occupancyGeneration: isHumanClub ? 1 : 0,
-          occupantCreatedAtMs: isHumanClub ? placedCreatedAtMs : null,
           updatedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
         batchCount++;
@@ -1600,6 +1531,27 @@ async function verifyInitialPyramidCup(db: any, seasonStartValue: any) {
   const cup = cupSnap.data() || {};
   const participants = Array.isArray(cup.participants) ? cup.participants : [];
   const firstRound = Array.isArray(cup.rounds?.r1) ? cup.rounds.r1 : [];
+  const ordered = [...participants].sort((a: any, b: any) => Number(a.seed) - Number(b.seed));
+  const eligible = ordered.filter((team: any) => Number(team.level) !== 1);
+  const d1Ids = new Set<string>(participants.filter((team: any) => Number(team.level) === 1).map((team: any) => String(team.id || '')));
+  const restTeams = Array.isArray(cup.openingRoundRestTeams) ? cup.openingRoundRestTeams : [];
+  const restIds = new Set<string>(restTeams.map((team: any) => String(team.id || '')));
+  if (Number(cup.season) !== 1 || cup.status !== 'active' ||
+      cup.name !== 'Кубок Пирамиды' || Number(cup.currentRound) !== 1 || Number(cup.totalRounds) !== 7 ||
+      Number(cup.formatVersion) !== 4 || cup.format !== 'D1_REST_OPENING_ROUND' ||
+      Number(cup.totalParticipants) !== 120 || Number(cup.totalMatches) !== 119 || participants.length !== 120 ||
+      !isCanonicalCupParticipantField(participants) ||
+      !isCanonicalPyramidCupOpeningField(participants, firstRound, restTeams) ||
+      new Set(participants.map((team: any) => String(team?.id || ''))).size !== 120 ||
+      new Set(participants.map((team: any) => Number(team?.seed))).size !== 120 ||
+      ordered.some((team: any, index: number) => Number(team?.seed) !== index + 1 || !team?.id) ||
+      Number(cup.preliminaryMatches) !== 56 || Number(cup.byeCount) !== 0 ||
+      Number(cup.openingRoundRestCount) !== 8 || restTeams.length !== 8 || restIds.size !== 8 ||
+      d1Ids.size !== 8 || [...d1Ids].some(id => !restIds.has(id)) || [...restIds].some(id => !d1Ids.has(id)) ||
+      restTeams.some((team: any) => Number(team.level) !== 1 || !participants.some((candidate: any) => candidate.id === team.id)) ||
+      firstRound.length !== 56 || firstRound.some((pairing: any) => pairing?.status === 'bye')) {
+    return { ready: false, reason: 'INITIAL_CUP_BRACKET_INVALID' };
+  }
 
   const seasonStart = new Date(seasonStartValue);
   if (!Number.isFinite(seasonStart.getTime())) {
@@ -1608,72 +1560,63 @@ async function verifyInitialPyramidCup(db: any, seasonStartValue: any) {
   const expectedKickoff = new Date(seasonStart.getTime() + 86400000);
   expectedKickoff.setUTCHours(4, 0, 0, 0);
 
-  const [participantSnapshots, dedicatedFixtures, legacyFixtures] = await Promise.all([
-    Promise.all(participants.map((team: any) =>
-      db.collection('cup_participant_snapshots_v1').doc(id).collection('teams').doc(String(team.id)).get()
-    )),
-    db.collection(MATCH_COLLECTIONS.cup).where('cupId', '==', id).get(),
-    db.collection('matches_v2').where('cupId', '==', id).get(),
-  ]);
-  const fixtureDocuments = [
-    ...(dedicatedFixtures.docs || []).map((document: any) => ({
-      id: String(document.id),
-      data: document.data() || {},
-    })),
-    ...(legacyFixtures.docs || []).map((document: any) => ({
-      id: String(document.id),
-      data: document.data() || {},
-    })),
-  ];
-  const integrity = inspectPreparedPyramidCupIntegrity(
-    cup,
-    1,
-    participantSnapshots.map((snapshot: any, index: number) => ({
-      id: String(participants[index]?.id || ''),
-      data: snapshot.exists ? snapshot.data() || {} : {},
-    })),
-    fixtureDocuments,
-  );
-  if (!integrity.ready) {
-    const mappedReason: Record<string, string> = {
-      CUP_PREPARED_METADATA_INVALID: 'INITIAL_CUP_BRACKET_INVALID',
-      CUP_PREPARED_PARTICIPANT_FIELD_INVALID: 'INITIAL_CUP_BRACKET_INVALID',
-      CUP_PREPARED_OPENING_FIELD_INVALID: 'INITIAL_CUP_BRACKET_INVALID',
-      CUP_PREPARED_PROGRESSION_INVALID: 'INITIAL_CUP_BRACKET_INVALID',
-      CUP_PREPARED_FUTURE_ROUNDS_NOT_EMPTY: 'INITIAL_CUP_BRACKET_INVALID',
-      CUP_PREPARED_PARTICIPANT_SNAPSHOT_INVALID: 'INITIAL_CUP_PARTICIPANT_SNAPSHOTS_INCOMPLETE',
-      CUP_PREPARED_FIXTURE_CONTRACT_INVALID: 'INITIAL_CUP_FIXTURE_IDENTITY_INVALID',
-      CUP_PREPARED_FIXTURE_METADATA_INVALID: 'INITIAL_CUP_FIXTURE_IDENTITY_INVALID',
-      CUP_PREPARED_FIXTURE_SNAPSHOT_INVALID: 'INITIAL_CUP_FIXTURE_IDENTITY_INVALID',
-      CUP_PREPARED_FIXTURE_GENERATION_INVALID: 'INITIAL_CUP_FIXTURE_GENERATION_INVALID',
-      CUP_PREPARED_FIXTURE_RESULT_INVALID: 'INITIAL_CUP_FIXTURE_RESULT_INVALID',
-      CUP_PREPARED_PAIRING_ORDER_INVALID: 'INITIAL_CUP_PAIRINGS_INVALID',
-    };
-    const reason = integrity.reason === 'CUP_PREPARED_FIXTURE_COUNT_INVALID'
-      ? (fixtureDocuments.length < 56 ? 'INITIAL_CUP_FIXTURES_INCOMPLETE' : 'INITIAL_CUP_FIXTURE_COLLECTION_AMBIGUOUS')
-      : mappedReason[integrity.reason || ''] || 'INITIAL_CUP_INTEGRITY_INVALID';
-    return { ready: false, reason, integrity };
+  const participantSnapshots = await Promise.all(participants.map((team: any) =>
+    db.collection('cup_participant_snapshots_v1').doc(id).collection('teams').doc(String(team.id)).get()
+  ));
+  const participantSnapshotById = new Map<string, any>();
+  if (participantSnapshots.some((snapshot: any, index: number) => {
+    if (!snapshot.exists) return true;
+    const data = snapshot.data() || {};
+    const teamId = String(participants[index]?.id || '');
+    if (data.cupId !== id || Number(data.season) !== 1 || data.teamId !== teamId ||
+        !isValidCupParticipantMatchSnapshot(data.matchSnapshot, teamId)) return true;
+    participantSnapshotById.set(teamId, data.matchSnapshot);
+    return false;
+  })) {
+    return { ready: false, reason: 'INITIAL_CUP_PARTICIPANT_SNAPSHOTS_INCOMPLETE' };
   }
 
-  const fixtureById = new Map(fixtureDocuments.map(document => [document.id, document.data]));
-  for (const pairing of firstRound) {
-    const matchId = String(pairing.matchId || '');
-    const fixture = fixtureById.get(matchId);
-    const scheduledAtMs = fixture?.scheduledAt?.toMillis?.() ?? Date.parse(String(fixture?.scheduledAt || ''));
-    if (scheduledAtMs !== expectedKickoff.getTime()) {
-      return { ready: false, reason: 'INITIAL_CUP_FIXTURE_SCHEDULE_INVALID', matchId: matchId || null };
+  const invalidPairing = firstRound.some((pairing: any, index: number) => {
+    const expectedId = `cup_S1_R1_M${String(index + 1).padStart(2, '0')}`;
+    const stronger = eligible[eligible.length - 2 - index * 2];
+    const weaker = eligible[eligible.length - 1 - index * 2];
+    return pairing?.id !== `r1_m${index + 1}` || pairing?.matchId !== expectedId ||
+      pairing?.status !== 'scheduled' ||
+      pairing?.away?.id !== stronger?.id ||
+      pairing?.home?.id !== weaker?.id;
+  });
+  if (invalidPairing) return { ready: false, reason: 'INITIAL_CUP_PAIRINGS_INVALID' };
+  const fixtureSnapshots = await Promise.all(firstRound.map((_: any, index: number) => {
+    const expectedId = `cup_S1_R1_M${String(index + 1).padStart(2, '0')}`;
+    return db.collection(MATCH_COLLECTIONS.cup).doc(expectedId).get();
+  }));
+  if (fixtureSnapshots.some((fixture: any) => !fixture.exists)) {
+    return { ready: false, reason: 'INITIAL_CUP_FIXTURES_INCOMPLETE' };
+  }
+  for (let index = 0; index < fixtureSnapshots.length; index++) {
+    const fixture = fixtureSnapshots[index].data() || {};
+    const pairing = firstRound[index];
+    const scheduledAtMs = fixture.scheduledAt?.toMillis?.() ?? Date.parse(String(fixture.scheduledAt || ''));
+    if (fixture.cupId !== id || Number(fixture.season) !== 1 ||
+        Number(fixture.cupRound) !== 1 || fixture.bestOf !== 1 ||
+        fixture.homeId !== pairing.home.id || fixture.awayId !== pairing.away.id ||
+        scheduledAtMs !== expectedKickoff.getTime() ||
+        !isCupParticipantMatchSnapshotCompatible(
+          fixture.homeTeamSnapshot,
+          participantSnapshotById.get(pairing.home.id),
+          pairing.home.id,
+        ) ||
+        !isCupParticipantMatchSnapshotCompatible(
+          fixture.awayTeamSnapshot,
+          participantSnapshotById.get(pairing.away.id),
+          pairing.away.id,
+        )) {
+      return { ready: false, reason: 'INITIAL_CUP_FIXTURE_IDENTITY_INVALID', matchId: fixture.id || null };
     }
   }
 
-  return {
-    ready: true,
-    participants: 120,
-    totalMatches: 119,
-    preliminaryMatches: 56,
-    openingRoundRestCount: 8,
-    byes: 0,
-    integrity,
-  };
+
+  return { ready: true, participants: 120, totalMatches: 119, preliminaryMatches: 56, openingRoundRestCount: 8, byes: 0 };
 }
 
 /**

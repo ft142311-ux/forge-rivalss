@@ -12,8 +12,6 @@ import {
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
-import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
-import { assertPlayerNotMarketLocked } from '@/app/lib/player-roster-transitions';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
@@ -28,15 +26,6 @@ type CarePurchaseResult = {
 function safeNumber(value: unknown, fallback = 0): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function readCurrencyBalance(value: unknown): number {
-  if (value === undefined || value === null) return 0;
-  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('INVALID_BALANCE');
-  if (typeof value === 'string' && value.trim().length === 0) throw new Error('INVALID_BALANCE');
-  const balance = Number(value);
-  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error('INVALID_BALANCE');
-  return balance;
 }
 
 function validOperationId(value: unknown): value is string {
@@ -80,7 +69,7 @@ async function commitCarePurchase(
     }
 
     const profile = profileSnap.data() || {};
-    const balance = readCurrencyBalance(profile[currency]);
+    const balance = safeNumber(profile[currency]);
     if (balance < cost) throw new Error('INSUFFICIENT_FUNDS');
 
     const mutation = mutate(profile);
@@ -132,12 +121,9 @@ export async function purchasePlayerCareAction(
       `PLAYER_CARE_${mode.toUpperCase()}`,
       playerId,
       (profile) => {
-        const { ownedPlayers } = readManagerPlayerRosters(profile);
-        const player = ownedPlayers.find((entry: any) => entry.id === playerId);
-        if (!player) throw new Error('PLAYER_NOT_OWNED');
-        assertPlayerNotMarketLocked(player);
+        const players = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
         const mutation = applyPlayerCareToOwnedPlayers(
-          ownedPlayers,
+          players,
           playerId,
           mode,
           safeNumber(profile.managerSkills?.medical),
@@ -175,14 +161,9 @@ export async function treatPlayerInjuryAction(
       'PLAYER_INJURY_TREATMENT',
       playerId,
       (profile) => {
-        const { ownedPlayers, youthAcademyPlayers } = readManagerPlayerRosters(profile);
-        const player = ownedPlayers.find((entry: any) => entry.id === playerId)
-          || youthAcademyPlayers.find((entry: any) => entry.id === playerId);
-        if (!player) throw new Error('PLAYER_NOT_OWNED');
-        assertPlayerNotMarketLocked(player, player.isYouth === true ? 'YOUTH_PLAYER_ON_MARKET' : 'PLAYER_ON_MARKET');
         const mutation = applyPlayerInjuryTreatmentToRosters(
-          ownedPlayers,
-          youthAcademyPlayers,
+          Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [],
+          Array.isArray(profile.youthAcademyPlayers) ? profile.youthAcademyPlayers : [],
           playerId,
           Date.now(),
           safeNumber(getInfrastructureEffects(profile).healingSpeedMultiplier, 1),
@@ -227,17 +208,9 @@ export async function recoverSquadEnergyAction(
       'SQUAD_ENERGY_RECOVERY',
       'assigned-squad',
       (profile) => {
-        const { ownedPlayers } = readManagerPlayerRosters(profile);
-        const lineup = profile.lineup && typeof profile.lineup === 'object' && !Array.isArray(profile.lineup)
-          ? profile.lineup
-          : {};
-        const assignedIds = new Set(
-          Object.values(lineup).filter((id): id is string => typeof id === 'string' && id.length > 0),
-        );
-        for (const player of ownedPlayers) {
-          if (assignedIds.has(player.id)) assertPlayerNotMarketLocked(player);
-        }
-        const mutation = recoverAssignedSquadPlayers(ownedPlayers, lineup);
+        const players = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
+        const lineup = profile.lineup && typeof profile.lineup === 'object' ? profile.lineup : {};
+        const mutation = recoverAssignedSquadPlayers(players, lineup);
         return {
           profilePatch: { ownedPlayers: mutation.updatedPlayers },
           result: { recoveredPlayers: mutation.recoveredPlayers },

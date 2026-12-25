@@ -14,10 +14,7 @@ import { isTournamentMatchLeaseExpired, TOURNAMENT_MATCH_LEASE_MS } from '@/app/
 import { TOURNAMENT_MATCH_MAX_ATTEMPTS, TOURNAMENT_MATCH_RETRY_EXHAUSTED } from '@/app/lib/tournament-match-health';
 import { reconcileTournamentOperationalHealth } from '@/app/lib/tournament-cycle-health-firestore';
 import { mergeTournamentCatalogEntries } from '@/app/lib/tournament-catalog';
-import { getTournamentClubGeneration, isTournamentClubGenerationCurrent, normalizeTournamentClubGenerations } from '@/app/lib/tournament-club-generation';
-import { resolveTournamentRegistrationContract } from '@/app/lib/tournament-registration-contract';
-import { syncCompletedTournamentHistory } from '@/app/lib/tournament-history-sync-firestore';
-import { isTournamentMatchSettlementIdentityCurrent, isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
+import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '@/app/lib/tournament-stage-utils';
 import { getTournamentRegistrationCapacity, getTournamentRegistrationWindow, normalizeTournamentRegisteredIds } from '@/app/lib/tournament-registration-window';
 import { isTournamentStageFixtureCompatible } from '@/app/lib/tournament-stage-transition';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
@@ -50,7 +47,6 @@ type Team = {
   players?: any[];
   lineup?: any;
   clubName?: string;
-  clubCreatedAtMs?: number | null;
 };
 
 function moscowDateAt(dateString: string, hhmm: string) {
@@ -148,7 +144,6 @@ async function readManager(db: any, id: string): Promise<Team | null> {
     players: Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [],
     lineup: data.lineup || {},
     clubName: data.clubName || data.displayName,
-    clubCreatedAtMs: getTournamentClubGeneration(data.createdAt),
   };
 }
 
@@ -186,8 +181,6 @@ async function generateDailyTournamentsInternal() {
       registrationCloseAt: addMinutes(startAt, -REGISTRATION_CLOSE_MINUTES),
       startAt,
       registeredIds: [],
-      registrationGenerationVersion: 1,
-      registeredClubGenerations: {},
       participantCount: 0,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
@@ -265,34 +258,18 @@ export async function registerForTournamentAction(idToken: string, tournamentId:
     const { uid } = await requireServerActor(idToken);
     const db = getAdminDb();
     const ref = db.collection('tournaments_v1').doc(tournamentId);
-    const profileRef = db.collection('players_v14').doc(uid);
+    const manager = await readManager(db, uid);
+    if (!manager) throw new Error('PLAYER_NOT_FOUND');
 
-    // Read the live club and tournament in the same transaction. A profile
-    // reset between a preflight read and registration must not attach the
-    // replacement club to an older registration.
-    const manager = await db.runTransaction(async (t: any) => {
-      const [resetConfigSnap, profileSnap, snap] = await Promise.all([
-        t.get(db.collection('system_v1').doc('season_config')),
-        t.get(profileRef),
-        t.get(ref),
-      ]);
-      const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
-      if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
-        throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
-      }
-      if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+    await db.runTransaction(async (t: any) => {
+    const resetConfigSnap = await t.get(db.collection('system_v1').doc('season_config'));
+    const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
+    if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
+      throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
+    }
+      const snap = await t.get(ref);
       if (!snap.exists) throw new Error('TOURNAMENT_NOT_FOUND');
-
-      const profile = profileSnap.data() || {};
       const data = snap.data() || {};
-      const registrationContract = resolveTournamentRegistrationContract(data);
-      if (registrationContract === 'unsupported') throw new Error('TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED');
-      const generationAware = registrationContract === 'generation_v1';
-      const clubCreatedAtMs = getTournamentClubGeneration(profile.createdAt);
-      if (generationAware && clubCreatedAtMs === null) {
-        throw new Error('TOURNAMENT_CLUB_GENERATION_MISSING');
-      }
-
       const now = Date.now();
       const registrationWindow = getTournamentRegistrationWindow(data);
       const capacity = getTournamentRegistrationCapacity(data.maxParticipants);
@@ -304,24 +281,14 @@ export async function registerForTournamentAction(idToken: string, tournamentId:
       if (now >= registrationWindow.closesAt) throw new Error('REGISTRATION_CLOSED');
       if (ids.includes(uid)) throw new Error('ALREADY_REGISTERED');
       if (ids.length >= capacity) throw new Error('TOURNAMENT_FULL');
-
-      const patch: Record<string, any> = {
+      t.update(ref, {
         registeredIds: [...ids, uid],
         participantCount: ids.length + 1,
         updatedAt: FieldValue.serverTimestamp(),
-      };
-      if (generationAware && clubCreatedAtMs !== null) {
-        const generations = normalizeTournamentClubGenerations(data.registeredClubGenerations);
-        patch.registeredClubGenerations = { ...generations, [uid]: clubCreatedAtMs };
-      }
-      t.update(ref, patch);
-      return {
-        id: uid,
-        name: String(profile.clubName || profile.displayName || `Manager ${uid.slice(0, 6)}`),
-      };
+      });
     });
 
-    return { success: true, team: manager };
+    return { success: true, team: { id: manager.id, name: manager.name } };
   } catch (e: any) {
     return { success: false, error: e?.message || 'TOURNAMENT_REGISTER_FAILED' };
   }
@@ -332,47 +299,23 @@ export async function unregisterFromTournamentAction(idToken: string, tournament
     const { uid } = await requireServerActor(idToken);
     const db = getAdminDb();
     const ref = db.collection('tournaments_v1').doc(tournamentId);
-    const profileRef = db.collection('players_v14').doc(uid);
     await db.runTransaction(async (t: any) => {
-      const [resetConfigSnap, snap, profileSnap] = await Promise.all([
-        t.get(db.collection('system_v1').doc('season_config')), t.get(ref), t.get(profileRef),
-      ]);
-      const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
-      if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
-        throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
-      }
+    const resetConfigSnap = await t.get(db.collection('system_v1').doc('season_config'));
+    const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
+    if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
+      throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
+    }
+      const snap = await t.get(ref);
       if (!snap.exists) throw new Error('TOURNAMENT_NOT_FOUND');
       const data = snap.data() || {};
-      const contract = resolveTournamentRegistrationContract(data);
-      if (contract === 'unsupported') throw new Error('TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED');
       if (data.status !== 'registration') throw new Error('REGISTRATION_CLOSED');
       const registrationWindow = getTournamentRegistrationWindow(data);
       if (!registrationWindow) throw new Error('REGISTRATION_WINDOW_INVALID');
       if (Date.now() >= registrationWindow.closesAt) throw new Error('REGISTRATION_CLOSED');
       const ids = normalizeTournamentRegisteredIds(data.registeredIds);
       if (!ids.includes(uid)) throw new Error('NOT_REGISTERED');
-
-      if (contract === 'generation_v1') {
-        const profile = profileSnap.exists ? profileSnap.data() || {} : {};
-        const generations = normalizeTournamentClubGenerations(data.registeredClubGenerations);
-        if (!profileSnap.exists ||
-            !isTournamentClubGenerationCurrent(generations[uid], getTournamentClubGeneration(profile.createdAt))) {
-          throw new Error('TOURNAMENT_CLUB_GENERATION_CHANGED');
-        }
-        delete generations[uid];
-        t.update(ref, {
-          registeredIds: ids.filter(id => id !== uid),
-          participantCount: ids.length - 1,
-          registeredClubGenerations: generations,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        return;
-      }
-      t.update(ref, {
-        registeredIds: ids.filter(id => id !== uid),
-        participantCount: ids.length - 1,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      const next = ids.filter(id => id !== uid);
+      t.update(ref, { registeredIds: next, participantCount: next.length, updatedAt: FieldValue.serverTimestamp() });
     });
     return { success: true };
   } catch (e: any) {
@@ -395,28 +338,6 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     const snap = await t.get(ref);
     if (!snap.exists) return null;
     const data = snap.data() || {};
-    const registrationContract = resolveTournamentRegistrationContract(data);
-    if (registrationContract === 'unsupported') {
-      const errorCode = 'TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED';
-      const changed = data.registrationOperationalStatus !== 'attention_required' ||
-        data.registrationOperationalErrorCode !== errorCode || data.operationalStatus !== 'attention_required';
-      if (changed) {
-        t.update(ref, {
-          status: 'registration',
-          stage: 'registration',
-          initializationToken: FieldValue.delete(),
-          initializingAt: FieldValue.delete(),
-          initializationError: errorCode,
-          registrationOperationalStatus: 'attention_required',
-          registrationOperationalErrorCode: errorCode,
-          operationalStatus: 'attention_required',
-          operationalErrorCode: errorCode,
-          operationalUpdatedAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      }
-      return { _blocked: true };
-    }
     const isRegistrationDue = data.status === 'registration' && now >= Number(data.startAt);
     // Legacy initializing records created before tokenized leases have no
     // active owner to fence, so they are safe to reclaim immediately.
@@ -435,9 +356,9 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
       updatedAt: FieldValue.serverTimestamp(),
       initializationError: FieldValue.delete(),
     });
-    return { id: snap.id, ...data, initializationToken, registrationContract };
+    return { id: snap.id, ...data, initializationToken };
   });
-  if (!tournament || tournament._blocked) return false;
+  if (!tournament) return false;
 
   try {
     const maxParticipants = getTournamentRegistrationCapacity(tournament.maxParticipants);
@@ -449,22 +370,9 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     if (registeredIds.length > maxParticipants) {
       throw new Error('TOURNAMENT_PARTICIPANT_INTEGRITY_FAILED');
     }
-    const generationAwareRegistration = tournament.registrationContract === 'generation_v1';
-    const registeredClubGenerations = normalizeTournamentClubGenerations(tournament.registeredClubGenerations);
-    if (generationAwareRegistration && registeredIds.some(id => !Number.isSafeInteger(registeredClubGenerations[id]))) {
-      throw new Error('TOURNAMENT_CLUB_GENERATION_MISSING');
-    }
     const managerResults = await Promise.all(registeredIds.map(id => readManager(db, id)));
-    const realTeams = managerResults.filter((team, index): team is Team => {
-      if (!team) return false;
-      if (!generationAwareRegistration) return true;
-      return isTournamentClubGenerationCurrent(registeredClubGenerations[registeredIds[index]], team.clubCreatedAtMs);
-    });
+    const realTeams = managerResults.filter((team): team is Team => Boolean(team));
     const uniqueRealTeams = Array.from(new Map(realTeams.map(team => [team.id, team])).values());
-    const activeRegisteredIds = uniqueRealTeams.map(team => team.id);
-    const activeRegisteredGenerations = generationAwareRegistration
-      ? Object.fromEntries(activeRegisteredIds.map(id => [id, registeredClubGenerations[id]]))
-      : undefined;
     const teams: Team[] = [...uniqueRealTeams];
     for (let i = teams.length; i < maxParticipants; i++) {
       teams.push(botTeam(tournamentId, i));
@@ -535,29 +443,6 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
           current.initializationToken !== initializationToken) {
         throw new Error('TOURNAMENT_INITIALIZATION_LEASE_LOST');
       }
-      if (resolveTournamentRegistrationContract(current) !== tournament.registrationContract) {
-        throw new Error('TOURNAMENT_REGISTRATION_VERSION_CHANGED');
-      }
-
-      if (generationAwareRegistration) {
-        if (resolveTournamentRegistrationContract(current) !== 'generation_v1') {
-          throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
-        }
-        const currentGenerations = normalizeTournamentClubGenerations(current.registeredClubGenerations);
-        const profileSnaps = await Promise.all(uniqueRealTeams.map(team =>
-          t.get(db.collection('players_v14').doc(team.id))
-        ));
-        for (let index = 0; index < uniqueRealTeams.length; index += 1) {
-          const team = uniqueRealTeams[index];
-          const profileSnap = profileSnaps[index];
-          const profileData = profileSnap.exists ? profileSnap.data() || {} : {};
-          if (!profileSnap.exists ||
-              !isTournamentClubGenerationCurrent(registeredClubGenerations[team.id], currentGenerations[team.id]) ||
-              !isTournamentClubGenerationCurrent(team.clubCreatedAtMs, getTournamentClubGeneration(profileData.createdAt))) {
-            throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
-          }
-        }
-      }
 
       participantWrites.forEach(item => t.create(ref.collection('participants').doc(item.id), item.data));
       groupWrites.forEach(item => t.create(ref.collection('groups').doc(item.id), item.data));
@@ -565,8 +450,7 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
       t.update(ref, {
         status: 'groups',
         stage: 'groups',
-        registeredIds: activeRegisteredIds,
-        ...(generationAwareRegistration ? { registeredClubGenerations: activeRegisteredGenerations } : {}),
+        registeredIds,
         participantCount: teams.length,
         realParticipantCount: uniqueRealTeams.length,
         botParticipantCount: teams.length - uniqueRealTeams.length,
@@ -575,8 +459,6 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
         initializationToken: FieldValue.delete(),
         initializingAt: FieldValue.delete(),
         initializationError: FieldValue.delete(),
-        registrationOperationalStatus: 'healthy',
-        registrationOperationalErrorCode: FieldValue.delete(),
       });
     });
     return true;
@@ -592,23 +474,12 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
       const current = fresh.data() || {};
       if (!fresh.exists || current.status !== 'initializing' ||
           current.initializationToken !== initializationToken) return;
-      const errorCode = String(error?.message || error || 'TOURNAMENT_INITIALIZATION_FAILED');
-      const versionError = errorCode === 'TOURNAMENT_REGISTRATION_VERSION_CHANGED' ||
-        errorCode === 'TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED' ||
-        errorCode === 'TOURNAMENT_CLUB_GENERATION_MISSING';
       t.update(ref, {
         status: 'registration',
         stage: 'registration',
         initializationToken: FieldValue.delete(),
         initializingAt: FieldValue.delete(),
-        initializationError: errorCode,
-        ...(versionError ? {
-          registrationOperationalStatus: 'attention_required',
-          registrationOperationalErrorCode: errorCode,
-          operationalStatus: 'attention_required',
-          operationalErrorCode: errorCode,
-          operationalUpdatedAt: FieldValue.serverTimestamp(),
-        } : {}),
+        initializationError: String(error?.message || error || 'TOURNAMENT_INITIALIZATION_FAILED'),
         updatedAt: FieldValue.serverTimestamp(),
       });
     }).catch(() => undefined);
@@ -710,9 +581,6 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
       const fresh = await t.get(matchRef);
       const freshData = fresh.data() || {};
       if (!fresh.exists || freshData.status !== 'processing' || freshData.processingToken !== processingToken) return false;
-      if (!isTournamentMatchSettlementIdentityCurrent(m, freshData)) {
-        throw new Error('TOURNAMENT_MATCH_IDENTITY_CHANGED_DURING_SETTLEMENT');
-      }
       const groupRef = m.stage === 'groups' ? tournamentRef.collection('groups').doc(m.groupId) : null;
       const groupSnap = groupRef ? await t.get(groupRef) : null;
       const groupRows = groupSnap?.exists && Array.isArray(groupSnap.data()?.teams)
@@ -740,11 +608,6 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         if (!profileSnap.exists) return [];
         const profileData = profileSnap.data() || {};
         if (!isEligibleManagerProfile(team.id, profileData)) return [];
-        if (team.clubCreatedAtMs !== undefined && team.clubCreatedAtMs !== null &&
-            !isTournamentClubGenerationCurrent(team.clubCreatedAtMs, getTournamentClubGeneration(profileData.createdAt))) {
-          managerXpSkipped.push({ userId: team.id, reason: 'CLUB_GENERATION_CHANGED' });
-          return [];
-        }
         const attempt = tryCreateManagerXpAward(profileData, Math.round(getManagerMatchXp('tournament', winnerId === team.id) * getInfrastructureEffects(profileData).managerXpMultiplier), 'tournament_match');
         if (!attempt.award) {
           if (attempt.skippedReason) managerXpSkipped.push({ userId: team.id, reason: attempt.skippedReason });
@@ -932,6 +795,76 @@ function expectedStageMatchCount(maxParticipants: number, stage: string) {
  * Keep a durable pending marker until every human profile receives its
  * idempotent arrayUnion entry, so an interrupted cron run can resume.
  */
+async function syncTournamentHistoryForParticipant(db: any, participantId: string, historyEntry: Record<string, any>) {
+  const playerRef = db.collection('players_v14').doc(participantId);
+  const archiveRef = db.collection('inactive_clubs_v1').doc(participantId);
+  return db.runTransaction(async (t: any) => {
+    const resetConfigSnap = await t.get(db.collection('system_v1').doc('season_config'));
+    const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
+    if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
+      throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
+    }
+    const [playerSnap, archiveSnap] = await Promise.all([
+      t.get(playerRef),
+      t.get(archiveRef),
+    ]);
+    if (playerSnap.exists) {
+      t.update(playerRef, {
+        tournamentHistory: FieldValue.arrayUnion(historyEntry),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return 'active';
+    }
+    // Inactive-club retirement deletes the live profile but preserves its
+    // snapshot. Keep completed tournament history with that archived club.
+    if (archiveSnap.exists) {
+      t.update(archiveRef, {
+        'clubSnapshot.tournamentHistory': FieldValue.arrayUnion(historyEntry),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return 'archived';
+    }
+    throw new Error('TOURNAMENT_HISTORY_PROFILE_MISSING');
+  });
+}
+
+async function syncCompletedTournamentHistory(db: any, tournament: any) {
+  if (tournament?.status !== 'completed' || tournament?.historySyncStatus === 'completed') {
+    return tournament?.historySyncStatus === 'completed';
+  }
+  if (tournament?.historySyncStatus !== 'pending') return false;
+
+  const tournamentRef = db.collection('tournaments_v1').doc(String(tournament.id));
+  const participantSnap = await tournamentRef.collection('participants').get();
+  const finishedAtMs = Number(tournament.finishedAt);
+  const endDate = new Date(Number.isFinite(finishedAtMs) && finishedAtMs > 0 ? finishedAtMs : Date.now()).toISOString();
+  const startAtMs = Number(tournament.startAt);
+  const startDate = new Date(Number.isFinite(startAtMs) ? startAtMs : 0).toISOString();
+
+  const updates = participantSnap.docs.map(async (participantDoc: any) => {
+    const participant = participantDoc.data() || {};
+    if (participant.isBot || !participant.id) return null;
+    const participantId = String(participant.id);
+    const historyEntry = {
+      tournamentId: String(tournament.id),
+      tournamentName: String(tournament.name || tournament.id),
+      result: participantId === String(tournament.winnerId) ? 'Победитель' : 'Участник',
+      status: 'finished',
+      startDate,
+      endDate,
+    };
+    return syncTournamentHistoryForParticipant(db, participantId, historyEntry);
+  });
+
+  await Promise.all(updates);
+  await tournamentRef.update({
+    historySyncStatus: 'completed',
+    historySyncedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return true;
+}
+
 /**
  * Commit stage advancement only while the tournament remains on the expected
  * source stage. Deterministic IDs make retries safe; stale workers cannot
@@ -1107,11 +1040,12 @@ export async function runTournamentCycle(cronToken: string) {
     }
     throw error;
   }
-
   const now = Date.now();
+  // Retry participant history independently from active tournament stages.
+  const pendingHistorySnap = await db.collection('tournaments_v1')
+    .where('historySyncStatus', '==', 'pending')
+    .get();
   let historiesSynced = 0;
-  const attentionTournamentIds = new Set<string>();
-  const pendingHistorySnap = await db.collection('tournaments_v1').where('historySyncStatus', '==', 'pending').get();
   for (const pendingDoc of pendingHistorySnap.docs) {
     const pendingTournament = { id: pendingDoc.id, ...pendingDoc.data() } as any;
     if (pendingTournament.status !== 'completed') continue;
@@ -1120,96 +1054,51 @@ export async function runTournamentCycle(cronToken: string) {
     } catch (error) {
       console.error('[TOURNAMENT HISTORY SYNC] retry pending:', pendingDoc.id, error);
     }
-    try {
-      const health = await reconcileTournamentOperationalHealth(db, pendingDoc.ref);
-      if (health.operationalStatus === 'attention_required') attentionTournamentIds.add(pendingDoc.id);
-    } catch (error) {
-      console.error('[TOURNAMENT HISTORY HEALTH] reconcile pending:', pendingDoc.id, error);
-    }
   }
 
-  const snap = await db.collection('tournaments_v1')
-    .where('status', 'in', ['registration', 'initializing', 'groups', 'active']).get();
+  const snap = await db.collection('tournaments_v1').where('status', 'in', ['registration', 'initializing', 'groups', 'active']).get();
   let initialized = 0;
   let resolved = 0;
   let advanced = 0;
   let retryExhaustedMatches = 0;
-  let unsupportedRegistrationTournaments = 0;
+  let tournamentsRequiringAttention = 0;
 
   for (const doc of snap.docs) {
     const tournament = { id: doc.id, ...doc.data() } as any;
-    if ((tournament.status === 'registration' && now >= Number(tournament.startAt)) ||
-        tournament.status === 'initializing') {
-      if (await initializeTournament(db, tournament.id, now)) {
-        initialized++;
-      } else {
-        const latest = await doc.ref.get();
-        const latestData = latest.exists ? latest.data() || {} : {};
-        if (latestData.registrationOperationalStatus === 'attention_required') {
-          unsupportedRegistrationTournaments++;
-          attentionTournamentIds.add(doc.id);
-        }
-      }
+    if ((tournament.status === 'registration' && now >= Number(tournament.startAt)) || tournament.status === 'initializing') {
+      if (await initializeTournament(db, tournament.id, now)) initialized++;
       continue;
     }
-
-    const matchesSnap = await doc.ref.collection('matches')
-      .where('status', 'in', ['scheduled', 'error', 'processing']).get();
+    const matchesSnap = await doc.ref.collection('matches').where('status', 'in', ['scheduled', 'error', 'processing']).get();
     for (const matchDoc of matchesSnap.docs) {
       const match = matchDoc.data() || {};
+      // Повторяем сбойную симуляцию до 3 попыток. Ошибки не считаются сыгранными
+      // и не позволяют турниру перейти к следующему этапу.
       if (Number(match.scheduledAt) <= now) {
         if (await resolveTournamentMatch(db, tournament.id, matchDoc.id, now)) resolved++;
       }
     }
-
     const fresh = (await doc.ref.get()).data();
     if (fresh && fresh.status !== 'completed') {
-      if (await advanceTournament(db, { id: doc.id, ...fresh }, now)) {
-        advanced++;
-        const afterAdvance = await doc.ref.get();
-        const afterData = afterAdvance.exists ? afterAdvance.data() || {} : {};
-        if (afterData.status === 'completed' && afterData.historySyncStatus === 'completed') historiesSynced++;
-      }
+      if (await advanceTournament(db, { id: doc.id, ...fresh }, now)) advanced++;
     }
 
     const health = await reconcileTournamentOperationalHealth(db, doc.ref);
     retryExhaustedMatches += health.retryExhaustedMatchCount;
-    if (health.operationalStatus === 'attention_required') attentionTournamentIds.add(doc.id);
+    if (health.retryExhaustedMatchCount > 0) tournamentsRequiringAttention++;
   }
 
-  const finalPendingHistorySnap = await db.collection('tournaments_v1').where('historySyncStatus', '==', 'pending').get();
-  let historiesPending = 0;
-  let historiesAttentionRequired = 0;
-  for (const pendingDoc of finalPendingHistorySnap.docs) {
-    const pending = pendingDoc.data() || {};
-    if (pending.status !== 'completed') continue;
-    historiesPending++;
-    if (pending.historySyncOperationalStatus === 'attention_required') {
-      historiesAttentionRequired++;
-      attentionTournamentIds.add(pendingDoc.id);
-    }
-  }
-
-  const success = retryExhaustedMatches === 0 && historiesPending === 0 && unsupportedRegistrationTournaments === 0;
-  const error = retryExhaustedMatches > 0
-    ? TOURNAMENT_MATCH_RETRY_EXHAUSTED
-    : unsupportedRegistrationTournaments > 0
-      ? 'TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED'
-      : historiesPending > 0 ? 'TOURNAMENT_HISTORY_SYNC_PENDING' : undefined;
-
+  const success = retryExhaustedMatches === 0;
   return {
     success,
-    ...(error ? { error } : {}),
+    ...(success ? {} : { error: TOURNAMENT_MATCH_RETRY_EXHAUSTED }),
     generated,
     initialized,
     resolved,
     advanced,
     historiesSynced,
-    historiesPending,
-    historiesAttentionRequired,
-    unsupportedRegistrationTournaments,
     retryExhaustedMatches,
-    tournamentsRequiringAttention: attentionTournamentIds.size,
+    tournamentsRequiringAttention,
   };
 }
 

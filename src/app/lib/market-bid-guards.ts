@@ -1,4 +1,3 @@
-import { isClubGenerationCurrent, resolveClubGeneration } from './club-generation';
 export function resolveMarketBidExpiryMs(value: unknown): number | null {
   try {
     const candidate = value as any;
@@ -70,39 +69,4 @@ export function isStandardMarketReservationOwnedByLot(
   const lockId = String(player.transferMarketId || '').trim();
   if (lockId) return lockId === marketId;
   return resolveMarketBidExpiryMs(player.onTransferUntil) === lotExpiryMs;
-}
-
-
-/**
- * Legacy market lots without a generation marker remain readable. Once a lot
- * records a generation, settlement and bidding must match that exact club
- * lifetime; a missing or malformed current profile timestamp fails closed.
- */
-export function isMarketClubGenerationCurrent(
-  lot: unknown,
-  markerKey: 'sellerClubCreatedAtMs' | 'highestBidderClubCreatedAtMs',
-  profile: unknown,
-): boolean {
-  if (!lot || typeof lot !== 'object' || Array.isArray(lot)) return false;
-  const data = lot as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(data, markerKey)) return true;
-  const currentProfile = profile && typeof profile === 'object' && !Array.isArray(profile)
-    ? profile as Record<string, unknown>
-    : {};
-  return isClubGenerationCurrent(data[markerKey], currentProfile.createdAt);
-}
-
-
-/**
- * Financial movement must never infer ownership of legacy escrow from a UID alone.
- * A lot must carry a valid generation snapshot that matches the current profile.
- */
-export function hasValidMarketClubGenerationMarker(
-  lot: unknown,
-  markerKey: 'sellerClubCreatedAtMs' | 'highestBidderClubCreatedAtMs',
-): boolean {
-  if (!lot || typeof lot !== 'object' || Array.isArray(lot)) return false;
-  const data = lot as Record<string, unknown>;
-  return Object.prototype.hasOwnProperty.call(data, markerKey) &&
-    resolveClubGeneration(data[markerKey]) !== null;
 }

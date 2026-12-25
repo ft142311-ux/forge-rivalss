@@ -12,9 +12,7 @@ export function expectedRolloverGroups() {
 }
 
 export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeason: number) {
-  if (!plan || plan.ready !== true || !Number.isSafeInteger(sourceSeason) || !Number.isSafeInteger(targetSeason) ||
-      typeof plan.sourceSeason !== 'number' || !Number.isSafeInteger(plan.sourceSeason) || plan.sourceSeason !== sourceSeason ||
-      typeof plan.targetSeason !== 'number' || !Number.isSafeInteger(plan.targetSeason) || plan.targetSeason !== targetSeason) {
+  if (!plan || plan.ready !== true || Number(plan.sourceSeason) !== sourceSeason || Number(plan.targetSeason) !== targetSeason) {
     return { valid: false, reason: 'ROLLOVER_PLAN_METADATA_INVALID' };
   }
   const groups = plan.groups && typeof plan.groups === 'object' ? plan.groups : null;
@@ -28,9 +26,9 @@ export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeas
     if (rows.length !== TEAMS_PER_GROUP) return { valid: false, reason: 'ROLLOVER_PLAN_GROUP_SIZE_INVALID', group: key };
     const ranks = new Set<number>();
     for (const row of rows) {
-      const id = typeof row?.id === 'string' ? row.id.trim() : '';
-      const rank = row?.rank;
-      if (!id || row.id !== id || !Number.isSafeInteger(rank) || rank !== rows.indexOf(row) + 1 || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
+      const id = String(row?.id || '');
+      const rank = Number(row?.rank);
+      if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
         return { valid: false, reason: 'ROLLOVER_PLAN_SLOT_CONFLICT', group: key, id, rank };
       }
       ranks.add(rank);
@@ -75,35 +73,7 @@ export function buildPromotionRelegationGroups(
   groups: Record<string, any[]>;
 } {
   const placements: Record<string, any[]> = {};
-  const expected = expectedRolloverGroups();
-  const expectedSet = new Set(expected);
-  const seenIds = new Set<string>();
-
-  // Validate the complete source snapshot before calculating any movements.
-  // Never coerce malformed IDs into apparently valid identities.
-  if (!standings || typeof standings !== 'object' ||
-      Object.keys(standings).length !== TOTAL_GROUPS ||
-      Object.keys(standings).some(key => !expectedSet.has(key))) {
-    return { ready: false, reason: 'ROLLOVER_STANDINGS_GROUPS_INVALID', group: '', count: 0, groups: placements };
-  }
-  for (const key of expected) {
-    const rows = standings[key];
-    if (!Array.isArray(rows) || rows.length !== TEAMS_PER_GROUP) {
-      return { ready: false, reason: 'ROLLOVER_STANDINGS_GROUP_SIZE_INVALID', group: key, count: Array.isArray(rows) ? rows.length : 0, groups: placements };
-    }
-    for (const [index, team] of rows.entries()) {
-      const id = typeof team?.id === 'string' ? team.id.trim() : '';
-      if (!id || team.id !== id || seenIds.has(id)) {
-        return { ready: false, reason: 'ROLLOVER_STANDINGS_TEAM_ID_INVALID', group: key, count: rows.length, groups: placements };
-      }
-      if (!Number.isSafeInteger(team.rank) || team.rank !== index + 1) {
-        return { ready: false, reason: 'ROLLOVER_STANDINGS_RANK_INVALID', group: key, count: rows.length, groups: placements };
-      }
-      seenIds.add(id);
-    }
-  }
-
-  const get = (level: number, group: number) => standings[`D${level}-G${group}`];
+  const get = (level: number, group: number) => standings[`D${level}-G${group}`] || [];
 
   for (let level = 1; level <= MAX_LEVELS; level++) {
     for (let group = 1; group <= Math.pow(2, level - 1); group++) {
@@ -125,11 +95,11 @@ export function buildPromotionRelegationGroups(
 
       const unique = new Map<string, any>();
       for (const team of [...retained, ...incoming]) {
-        if (team) unique.set(team.id, team);
+        if (team?.id) unique.set(String(team.id), team);
       }
       const normalized = [...unique.values()].slice(0, TEAMS_PER_GROUP).map((team, index) => ({
         ...team,
-        id: team.id,
+        id: String(team.id),
         rank: index + 1,
         matchesPlayed: 0,
         wins: 0,
@@ -165,16 +135,7 @@ export function buildCarryForwardGroups(
 } {
   const groups: Record<string, any[]> = {};
   const expected = expectedRolloverGroups();
-  const expectedSet = new Set(expected);
   const seen = new Set<string>();
-
-  // Reject the entire source shape before building any partial carry-forward
-  // result. Recovery must operate on exactly the canonical 15-group pyramid.
-  const sourceKeys = Object.keys(sourceGroups || {});
-  const unexpectedGroup = sourceKeys.find(key => !expectedSet.has(key));
-  if (sourceKeys.length !== TOTAL_GROUPS || unexpectedGroup) {
-    return { ready: false, reason: 'CARRY_FORWARD_UNEXPECTED_GROUP', group: unexpectedGroup || '' };
-  }
 
   for (const key of expected) {
     const rows = sourceGroups?.[key];
@@ -183,9 +144,9 @@ export function buildCarryForwardGroups(
     }
     const byRank = new Map<number, any>();
     for (const row of rows) {
-      const id = typeof row?.id === 'string' ? row.id.trim() : '';
-      const rank = row?.rank;
-      if (!id || row.id !== id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
+      const id = String(row?.id || '');
+      const rank = Number(row?.rank);
+      if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
           byRank.has(rank) || seen.has(id)) {
         return { ready: false, reason: 'CARRY_FORWARD_TEAM_OR_RANK_CONFLICT', group: key, id };
       }
@@ -210,7 +171,10 @@ export function buildCarryForwardGroups(
       };
     });
   }
- 
+
+  if (Object.keys(sourceGroups || {}).some(key => !expected.includes(key))) {
+    return { ready: false, reason: 'CARRY_FORWARD_UNEXPECTED_GROUP' };
+  }
   return { ready: true, groups };
 }
 

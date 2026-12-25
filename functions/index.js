@@ -13,7 +13,7 @@ admin.initializeApp();
 const db = admin.firestore();
 const serverTimestamp = () => new Date();
 
-const REGISTRATION_VERSION = '171';
+const REGISTRATION_VERSION = '169';
 
 // ============ Р“Р•РќР•Р РђР¦РРЇ РЎРћРЎРўРђР’Рђ (SERVER-SIDE) ============
 
@@ -238,21 +238,18 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         throw new functions.https.HttpsError('failed-precondition', 'LEAGUE_SCHEDULE_SLOT_CONFLICT');
       }
 
-      const clubCreatedAt = new Date();
-      const clubCreatedAtMs = clubCreatedAt.getTime();
       const matchPlan = buildRegistrationMatchPlan(
         matchesSnap.docs.map(doc => ({ ...(doc.data() || {}), id: doc.id })),
         botId,
         userId,
         clubName,
-        Date.now(),
-        clubCreatedAtMs
+        Date.now()
       );
       if (!matchPlan.ok) {
         throw new functions.https.HttpsError('failed-precondition', matchPlan.reason);
       }
 
-      const standingTransfer = transferBotStandingToUser(stats, botId, userId, clubName, Number(slot.rank), clubCreatedAtMs);
+      const standingTransfer = transferBotStandingToUser(stats, botId, userId, clubName, Number(slot.rank));
       if (!standingTransfer.ok) {
         throw new functions.https.HttpsError('failed-precondition', standingTransfer.reason);
       }
@@ -264,7 +261,6 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         status: 'OCCUPIED',
         occupantId: userId,
         occupancyGeneration: targetGeneration,
-        occupantCreatedAtMs: clubCreatedAt.getTime(),
         lastOccupantId: botId,
         lastTransitionReason: 'NEW_REGISTRATION',
         lastTransitionAt: serverTimestamp(),
@@ -291,7 +287,6 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         newOccupantId: userId,
         newOwnerUid: userId,
         newClubId: userId,
-        newClubCreatedAtMs: clubCreatedAt.getTime(),
         reason: 'NEW_REGISTRATION',
         operationId: userId,
         createdAt: serverTimestamp()
@@ -321,7 +316,7 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         selectedLeagueId: leagueId, leagueLevel: slot.division, groupId: slot.group, rank: slot.rank,
         credits: 1000000, crystals: 50, experiencePoints: 0, managerLevel: 1,
         lastProcessedSeason: seasonNum, lastLoginDate: new Date().toISOString(),
-        createdAt: clubCreatedAt, updatedAt: serverTimestamp(),
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
         version: 140, ownedPlayers: startingSquad,
         lineup: {
           carry: startingSquad[0].id, mid: startingSquad[1].id, offlane: startingSquad[2].id,

@@ -1,6 +1,6 @@
 export type ClubNotification = {
   id: string;
-  kind: 'gift' | 'youth_departure' | 'daily_reward' | 'next_match';
+  kind: 'gift' | 'youth_departure' | 'daily_reward' | 'next_match' | 'server';
   title: string;
   description: string;
   createdAt: number;
@@ -42,11 +42,42 @@ export function buildClubNotifications(input: {
   language?: string;
   rewardDay?: number;
   nextMatch?: unknown;
+  serverNotifications?: unknown;
   nowMs?: number;
 }): ClubNotification[] {
   const now = Number.isFinite(input.nowMs) ? Number(input.nowMs) : Date.now();
   const items: ClubNotification[] = [];
   const ru = input.language !== 'en';
+
+  const serverNotifications = Array.isArray(input.serverNotifications) ? input.serverNotifications : [];
+  for (const value of serverNotifications) {
+    if (!value || typeof value !== 'object') continue;
+    const notification = value as Record<string, any>;
+    const id = String(notification.id ?? '').trim();
+    if (!id) continue;
+    const title = String(notification.title ?? '').trim().slice(0, 160);
+    const description = String(notification.description ?? '').trim().slice(0, 500);
+    if (!title || !description) continue;
+    const type = String(notification.type ?? '').trim().toLowerCase();
+    const hrefByType: Record<string, string> = {
+      gift: '/profile',
+      market: '/transfers',
+      social: '/managers',
+      match: '/reports',
+      report: '/reports',
+    };
+    const requestedHref = typeof notification.href === 'string' && notification.href.startsWith('/')
+      ? notification.href.slice(0, 200)
+      : '';
+    items.push({
+      id: `server:${id}`,
+      kind: 'server',
+      title,
+      description,
+      createdAt: timestamp(notification.createdAt) || now,
+      href: requestedHref || hrefByType[type] || '/notifications',
+    });
+  }
 
   const gifts = Array.isArray(input.gifts) ? input.gifts : [];
   for (const value of gifts) {

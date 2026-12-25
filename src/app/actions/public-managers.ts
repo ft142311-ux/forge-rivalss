@@ -49,6 +49,7 @@ export async function listPublicManagersAction(idToken: string, cursor?: string 
     );
     const managers = page.flatMap((document) => {
       const data = document.data();
+      if (data.isBot === true) return [];
       const displayName = typeof data.displayName === 'string' ? data.displayName.trim().slice(0, 80) : '';
       if (displayName.length < 2 || displayName === 'Unknown Commander') return [];
       const premiumUntil = toIso(data.premiumUntil);

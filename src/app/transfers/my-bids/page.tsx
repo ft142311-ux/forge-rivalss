@@ -7,13 +7,12 @@ import { Button } from '@/components/ui/button';
 import { ChevronLeft, Loader2, Package, Search, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
-import { collection, or, query, where, doc } from 'firebase/firestore';
+import { collection, query, where, doc } from 'firebase/firestore';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { placePlayerBidAction } from '@/app/actions/gameplay';
 import { TransferPlayerCard } from '@/components/game/TransferPlayerCard';
 import { useToast } from '@/hooks/use-toast';
 import { getMoscowTime } from '@/app/lib/time-utils';
-import { MarketRecoveryNotice } from '@/components/game/MarketRecoveryNotice';
 
 export default function MyBidsPage() {
   const { language, isLoaded: isStoreLoaded } = useGameState();
@@ -29,14 +28,7 @@ export default function MyBidsPage() {
 
   const marketQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
-    return query(
-      collection(db, 'market_v7'),
-      or(
-        where('bidders', 'array-contains', user.uid),
-        where('highestBidderId', '==', user.uid),
-        where('highestBidderUid', '==', user.uid),
-      ),
-    );
+    return query(collection(db, 'market_v7'), where('bidders', 'array-contains', user.uid));
   }, [db, user?.uid]);
 
   const { data: agents, isLoading: isMarketLoading } = useCollection(marketQuery);
@@ -79,13 +71,8 @@ export default function MyBidsPage() {
     }
   }, [user, language, toast]);
 
-  const recoveryBids = useMemo(() =>
-    (agents || []).filter(a => a.status === 'recovery_required'),
-  [agents]);
-
   const activeBids = useMemo(() => {
     return (agents || []).filter(a => {
-      if (a.status === 'recovery_required') return false;
       if (a.isSystem && !a.id.includes('v900')) return false;
       return new Date(a.expiresAt).getTime() > now;
     }).sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
@@ -130,9 +117,6 @@ export default function MyBidsPage() {
       </header>
 
       <div className="space-y-3 animate-in fade-in duration-500">
-        {recoveryBids.map((agent) => (
-          <MarketRecoveryNotice key={agent.id} agent={agent} audience="buyer" language={language} />
-        ))}
         {activeBids.length > 0 ? (
           activeBids.map((agent) => (
             <TransferPlayerCard 
@@ -145,7 +129,7 @@ export default function MyBidsPage() {
               language={language}
             />
           ))
-        ) : recoveryBids.length === 0 ? (
+        ) : (
           <div className="py-20 text-center opacity-30 text-[10px] uppercase font-black border border-dashed border-white/10 rounded-2xl flex flex-col items-center gap-4 p-10 leading-relaxed">
             <Package className="w-10 h-10" />
             <p>You haven't placed any bids on active units</p>
@@ -155,7 +139,7 @@ export default function MyBidsPage() {
               </Button>
             </Link>
           </div>
-        ) : null}
+        )}
       </div>
     </div>
   );

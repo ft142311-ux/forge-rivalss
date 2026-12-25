@@ -246,7 +246,7 @@ function validateRegistrationSchedule(matches, rank, currentBotId, teamsPerGroup
  * Move the existing standings row from the temporary bot identity to the new
  * user identity without resetting any season-to-date sporting statistics.
  */
-function transferBotStandingToUser(stats, botId, userId, clubName, rank, clubCreatedAtMs = null) {
+function transferBotStandingToUser(stats, botId, userId, clubName, rank) {
   if (!stats || typeof stats !== 'object' || Array.isArray(stats) ||
       !botId || !userId || botId === userId || Object.prototype.hasOwnProperty.call(stats, userId)) {
     return { ok: false, reason: 'LEAGUE_TABLE_SLOT_CONFLICT' };
@@ -259,11 +259,6 @@ function transferBotStandingToUser(stats, botId, userId, clubName, rank, clubCre
     return { ok: false, reason: 'LEAGUE_TABLE_SLOT_CONFLICT' };
   }
 
-  const generation = clubCreatedAtMs == null ? null : Number(clubCreatedAtMs);
-  if (clubCreatedAtMs != null && (!Number.isSafeInteger(generation) || generation <= 0)) {
-    return { ok: false, reason: 'CLUB_GENERATION_UNVERIFIABLE' };
-  }
-
   const nextStats = { ...stats };
   delete nextStats[botId];
   nextStats[userId] = {
@@ -272,7 +267,6 @@ function transferBotStandingToUser(stats, botId, userId, clubName, rank, clubCre
     name: clubName,
     rank: Number(rank),
     isBot: false,
-    ...(generation === null ? {} : { clubCreatedAtMs: generation }),
   };
   return { ok: true, stats: nextStats, transferredRow: { ...botRow } };
 }
@@ -282,13 +276,9 @@ function transferBotStandingToUser(stats, botId, userId, clubName, rank, clubCre
  * and is never changed. A due or processing fixture blocks registration until
  * the canonical match resolver has settled it.
  */
-function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Date.now(), clubCreatedAtMs) {
+function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Date.now()) {
   if (!Array.isArray(matches) || !Number.isFinite(nowMs)) {
     return { ok: false, reason: 'LEAGUE_SCHEDULE_SLOT_CONFLICT', updates: [] };
-  }
-  const generation = Number(clubCreatedAtMs);
-  if (!Number.isSafeInteger(generation) || generation <= 0) {
-    return { ok: false, reason: 'CLUB_GENERATION_UNVERIFIABLE', updates: [] };
   }
 
   const updates = [];
@@ -318,13 +308,11 @@ function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Da
       patch.homeId = userId;
       patch.homeName = clubName;
       patch.homeLogo = null;
-      patch.homeClubCreatedAtMs = generation;
     }
     if (match.awayId === botId) {
       patch.awayId = userId;
       patch.awayName = clubName;
       patch.awayLogo = null;
-      patch.awayClubCreatedAtMs = generation;
     }
     if (Object.keys(patch).length) {
       updates.push({ matchId: match.id || null, patch });
@@ -335,6 +323,80 @@ function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Da
     return { ok: false, reason: 'NO_UPCOMING_FIXTURES_FOR_SLOT', updates: [] };
   }
   return { ok: true, updates };
+}
+
+/**
+ * Transfer a prebuilt Cup entrant when a manager claims the corresponding
+ * league slot after the Cup bracket has already been published.
+ *
+ * The slot coordinates, seed, and bracket position stay frozen. Only the
+ * owner identity, display name, and frozen match snapshot change from the
+ * temporary bot to the newly registered club.
+ */
+function buildRegistrationCupPlan(cup, cupMatches, botId, userId, clubName, matchSnapshot, clubCreatedAtMs = Date.now()) {
+  if (!cup || typeof cup !== 'object' || !Array.isArray(cup.participants) ||
+      !Array.isArray(cupMatches) || !botId || !userId || botId === userId ||
+      !matchSnapshot || typeof matchSnapshot !== 'object') {
+    return { ok: false, reason: 'CUP_REGISTRATION_SYNC_INVALID' };
+  }
+
+  const matches = cupMatches.map((match) => ({ ...match }));
+  const matchingParticipants = cup.participants.filter((team) => String(team?.id || '') === botId);
+  if (matchingParticipants.length !== 1) return { ok: false, reason: 'CUP_PARTICIPANT_NOT_FOUND' };
+  if (cup.participants.some((team) => String(team?.id || '') === userId)) {
+    return { ok: false, reason: 'CUP_PARTICIPANT_ID_CONFLICT' };
+  }
+
+  const botTeam = matchingParticipants[0];
+  const userTeam = {
+    ...botTeam,
+    id: userId,
+    name: clubName,
+    isBot: false,
+    clubCreatedAtMs: Number.isSafeInteger(Number(clubCreatedAtMs)) ? Number(clubCreatedAtMs) : Date.now(),
+  };
+  const replaceTeam = (team) => String(team?.id || '') === botId ? { ...userTeam } : team;
+  const nextCup = {
+    ...cup,
+    participants: cup.participants.map(replaceTeam),
+    openingRoundRestTeams: Array.isArray(cup.openingRoundRestTeams)
+      ? cup.openingRoundRestTeams.map(replaceTeam)
+      : cup.openingRoundRestTeams,
+    rounds: Object.fromEntries(Object.entries(cup.rounds || {}).map(([key, pairings]) => [
+      key,
+      Array.isArray(pairings)
+        ? pairings.map((pairing) => ({
+            ...pairing,
+            home: replaceTeam(pairing?.home),
+            away: replaceTeam(pairing?.away),
+          }))
+        : pairings,
+    ])),
+  };
+
+  const matchUpdates = [];
+  for (const match of matches) {
+    const patch = {};
+    if (String(match.homeId || '') === botId) {
+      patch.homeId = userId;
+      patch.homeName = clubName;
+      patch.homeTeamSnapshot = matchSnapshot;
+    }
+    if (String(match.awayId || '') === botId) {
+      patch.awayId = userId;
+      patch.awayName = clubName;
+      patch.awayTeamSnapshot = matchSnapshot;
+    }
+    if (Object.keys(patch).length) matchUpdates.push({ matchId: match.id, patch });
+  }
+
+  return {
+    ok: true,
+    cup: nextCup,
+    participant: userTeam,
+    participantSnapshot: matchSnapshot,
+    matchUpdates,
+  };
 }
 
 
@@ -368,7 +430,6 @@ function mapRegistrationError(error) {
     AUTH_TOKEN_REVOKED: { status: 401, code: 'AUTH_TOKEN_REVOKED' },
     AUTH_TOKEN_INVALID: { status: 401, code: 'AUTH_TOKEN_INVALID' },
     NO_UPCOMING_FIXTURES_FOR_SLOT: { status: 409, code: 'NO_UPCOMING_FIXTURES_FOR_SLOT' },
-    CLUB_GENERATION_UNVERIFIABLE: { status: 503, code: 'CLUB_GENERATION_UNVERIFIABLE' },
     LEAGUE_TABLE_SLOT_CONFLICT: { status: 503, code: 'LEAGUE_TABLE_SLOT_CONFLICT' },
     LEAGUE_SCHEDULE_SLOT_CONFLICT: { status: 503, code: 'LEAGUE_SCHEDULE_SLOT_CONFLICT' },
   };
@@ -385,5 +446,6 @@ module.exports = {
   timestampToMillis,
   transferBotStandingToUser,
   buildRegistrationMatchPlan,
+  buildRegistrationCupPlan,
   mapRegistrationError,
 };

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
+import { requireAdminActor } from '@/lib/server-auth';
 import {
   GET as getResetPreflight,
   POST as executeReset,
@@ -32,6 +33,26 @@ function respond(status: number, body: Record<string, unknown>) {
     status,
     headers: { 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache' },
   });
+}
+
+async function authorizePreviewAdmin(request: NextRequest): Promise<NextResponse | null> {
+  const authorization = request.headers.get('authorization') || '';
+  const tokenMatch = authorization.match(/^Bearer\s+(\S+)$/i);
+  if (!tokenMatch) {
+    return respond(401, { success: false, error: 'AUTHENTICATION_REQUIRED', readOnly: request.method === 'GET' });
+  }
+
+  try {
+    await requireAdminActor(tokenMatch[1]);
+    return null;
+  } catch (error) {
+    const isAdminDenied = error instanceof Error && error.message === 'ADMIN_REQUIRED';
+    return respond(isAdminDenied ? 403 : 401, {
+      success: false,
+      error: isAdminDenied ? 'ADMIN_REQUIRED' : 'AUTHENTICATION_FAILED',
+      readOnly: request.method === 'GET',
+    });
+  }
 }
 
 async function readResetState() {
@@ -96,6 +117,9 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  const authFailure = await authorizePreviewAdmin(request);
+  if (authFailure) return authFailure;
+
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     return respond(503, {
@@ -129,6 +153,9 @@ export async function POST(request: NextRequest) {
       error: 'BETA_PREVIEW_SCOPE_MISMATCH',
     });
   }
+
+  const authFailure = await authorizePreviewAdmin(request);
+  if (authFailure) return authFailure;
 
   let body: unknown;
   try {

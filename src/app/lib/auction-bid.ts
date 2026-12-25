@@ -1,31 +1,10 @@
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
-import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionBidLimits, normalizeAuctionUserId, resolveAuctionBidderId, isAuctionLotRecoveryLocked } from './auction-settlement';
-import { hasValidMarketClubGenerationMarker, isMarketClubGenerationCurrent, isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
+import { resolveAuctionPrice, resolvePreviousAuctionBidEscrow, normalizeAuctionBalance, resolveAuctionCurrency, resolveAuctionBidLimits, normalizeAuctionUserId, resolveAuctionBidderId } from './auction-settlement';
+import { isStandardMarketReservationValidForBid, resolveMarketBidExpiryMs, resolveMarketBidPrice } from './market-bid-guards';
 import { resolveClubEntitlements } from './club-entitlements';
-import { resolveClubGeneration } from './club-generation';
-import { readFoundationRoster } from '@/game/foundation/guards';
 
 function money(value: unknown) {
   return normalizeAuctionBalance(value);
-}
-
-function readMarketRoster(value: unknown, errorCode: string): any[] {
-  try {
-    return readFoundationRoster(value ?? []);
-  } catch {
-    throw new Error(errorCode);
-  }
-}
-
-function assertBidderDoesNotAlreadyOwnMarketPlayer(bidder: any, playerId: string): void {
-  const ownedPlayers = readMarketRoster(bidder.ownedPlayers, 'MARKET_BIDDER_ROSTER_INVALID');
-  const youthPlayers = readMarketRoster(bidder.youthAcademyPlayers, 'MARKET_BIDDER_ROSTER_INVALID');
-  if (
-    ownedPlayers.some(player => player.id === playerId) ||
-    youthPlayers.some(player => player.id === playerId)
-  ) {
-    throw new Error('MARKET_BIDDER_ALREADY_OWNS_PLAYER');
-  }
 }
 
 async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, marketId: string, now: number, lotExpiryMs: number) {
@@ -38,17 +17,10 @@ async function assertStandardMarketSellerListing(tx: any, db: any, lot: any, mar
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
-  const youthPlayers = readMarketRoster(seller.youthAcademyPlayers, 'MARKET_SELLER_ROSTER_INVALID');
-  if (youthPlayers.some(player => player.id === playerId)) {
-    throw new Error('MARKET_SELLER_CROSS_ROSTER_DUPLICATE');
+  if (seller.ownedPlayers !== undefined && seller.ownedPlayers !== null && !Array.isArray(seller.ownedPlayers)) {
+    throw new Error('MARKET_SELLER_ROSTER_INVALID');
   }
-  if (!hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs')) {
-    throw new Error('MARKET_SELLER_GENERATION_UNVERIFIABLE');
-  }
-  if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
-    throw new Error('MARKET_SELLER_GENERATION_CHANGED');
-  }
-  const players: any[] = readMarketRoster(seller.ownedPlayers, 'MARKET_SELLER_ROSTER_INVALID');
+  const players: any[] = Array.isArray(seller.ownedPlayers) ? [...seller.ownedPlayers] : [];
   const matches = players.filter(player => String(player?.id || '') === playerId);
   if (matches.length !== 1) throw new Error('MARKET_PLAYER_NOT_LISTED');
 
@@ -72,17 +44,11 @@ async function assertYouthMarketSellerListing(tx: any, db: any, lot: any, market
   const sellerSnap = await tx.get(sellerRef);
   if (!sellerSnap.exists) throw new Error('MARKET_SELLER_UNAVAILABLE');
   const seller = sellerSnap.data() || {};
-  const ownedPlayers = readMarketRoster(seller.ownedPlayers, 'MARKET_SELLER_ROSTER_INVALID');
-  if (ownedPlayers.some(player => player.id === playerId)) {
-    throw new Error('MARKET_SELLER_CROSS_ROSTER_DUPLICATE');
+  if (seller.youthAcademyPlayers !== undefined && seller.youthAcademyPlayers !== null &&
+      !Array.isArray(seller.youthAcademyPlayers)) {
+    throw new Error('MARKET_SELLER_ROSTER_INVALID');
   }
-  if (!hasValidMarketClubGenerationMarker(lot, 'sellerClubCreatedAtMs')) {
-    throw new Error('MARKET_SELLER_GENERATION_UNVERIFIABLE');
-  }
-  if (!isMarketClubGenerationCurrent(lot, 'sellerClubCreatedAtMs', seller)) {
-    throw new Error('MARKET_SELLER_GENERATION_CHANGED');
-  }
-  const players: any[] = readMarketRoster(seller.youthAcademyPlayers, 'MARKET_SELLER_ROSTER_INVALID');
+  const players: any[] = Array.isArray(seller.youthAcademyPlayers) ? [...seller.youthAcademyPlayers] : [];
   const matches = players.filter(player => String(player?.id || '') === playerId);
   if (matches.length !== 1) throw new Error('MARKET_PLAYER_NOT_LISTED');
 
@@ -129,18 +95,12 @@ export async function placeSpecialMarketBidWithDb(
     if (!bidderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
 
     const lot: any = lotSnap.data() || {};
-    if (isAuctionLotRecoveryLocked(lot)) throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
     if (lot.status === 'settled' || lot.status === 'expired') throw new Error('MARKET_LOT_NOT_ACTIVE');
     const bidder: any = bidderSnap.data() || {};
-    const bidderClubCreatedAtMs = resolveClubGeneration(bidder.createdAt);
-    if (bidderClubCreatedAtMs === null) throw new Error('MARKET_BIDDER_GENERATION_MISSING');
     const isExpectedLot = marketKind === 'pro'
       ? lot.isPro === true && lot.currency === 'crystals'
       : lot.isYouth === true && (lot.currency === undefined || lot.currency === null || lot.currency === '' || lot.currency === 'credits');
     if (!isExpectedLot) throw new Error('INVALID_MARKET_LOT_TYPE');
-    const playerId = String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim();
-    if (!playerId) throw new Error('MARKET_PLAYER_UNAVAILABLE');
-    assertBidderDoesNotAlreadyOwnMarketPlayer(bidder, playerId);
     const sellerId = normalizeAuctionUserId(lot.sellerId);
     if (sellerId === bidderId) throw new Error('SELLER_CANNOT_BID');
 
@@ -155,9 +115,6 @@ export async function placeSpecialMarketBidWithDb(
     const minimumBid = Math.ceil(currentBid * 1.03);
     const currency = marketKind === 'pro' ? 'crystals' : 'credits';
     const previousBidderId = resolveAuctionBidderId(lot);
-    if (previousBidderId === bidderId && !isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', bidder)) {
-      throw new Error('MARKET_BIDDER_GENERATION_CHANGED');
-    }
     if (previousBidderId && previousBidderId === sellerId) {
       throw new Error('MARKET_PREVIOUS_BIDDER_INVALID');
     }
@@ -180,10 +137,6 @@ export async function placeSpecialMarketBidWithDb(
       currentBid,
       previousBidderId,
     });
-    if (previousEscrow > 0 && previousBidderId === bidderId &&
-        !hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
-      throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
-    }
     const sameEscrowedBidder = previousBidderId === bidderId && previousEscrow === currentBid;
     const chargeAmount = sameEscrowedBidder ? bid - currentBid : bid;
     const bidderBalance = money(bidder[currency]);
@@ -191,20 +144,11 @@ export async function placeSpecialMarketBidWithDb(
 
     let previousBidderRef: DocumentReference | null = null;
     let previousBidder: any = null;
-    let previousBidderClubCreatedAtMs: number | null = null;
     if (previousBidderId && previousBidderId !== bidderId && previousEscrow > 0) {
       previousBidderRef = db.collection('players_v14').doc(previousBidderId);
       const previousBidderSnap = await tx.get(previousBidderRef);
       if (!previousBidderSnap.exists) throw new Error('PREVIOUS_BIDDER_NOT_FOUND');
       previousBidder = previousBidderSnap.data() || {};
-      if (!hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
-        throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
-      }
-      if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
-        throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
-      }
-      previousBidderClubCreatedAtMs = resolveClubGeneration(previousBidder.createdAt);
-      if (previousBidderClubCreatedAtMs === null) throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
     }
 
     const bidderName = String(bidder.displayName || bidder.clubName || 'Manager').slice(0, 80);
@@ -233,7 +177,6 @@ export async function placeSpecialMarketBidWithDb(
     });
     tx.set(bidderLedgerRef, {
       userId: bidderId,
-      clubCreatedAtMs: bidderClubCreatedAtMs,
       amount: -chargeAmount,
       currency,
       type: 'SPECIAL_AUCTION_BID_ESCROW',
@@ -255,7 +198,6 @@ export async function placeSpecialMarketBidWithDb(
       });
       tx.set(refundLedgerRef, {
         userId: previousBidderId,
-        clubCreatedAtMs: previousBidderClubCreatedAtMs,
         amount: refundAmount,
         currency,
         type: 'SPECIAL_AUCTION_OUTBID_REFUND',
@@ -270,7 +212,6 @@ export async function placeSpecialMarketBidWithDb(
     tx.update(lotRef, {
       currentBid: bid,
       highestBidderId: bidderId,
-      highestBidderClubCreatedAtMs: bidderClubCreatedAtMs ?? FieldValue.delete(),
       highestBidderName: bidderName,
       bidders,
       escrowedAmount: bid,
@@ -335,7 +276,6 @@ export async function placeStandardMarketBidWithDb(
     if (!marketSnap.exists) throw new Error('MARKET_LOT_NOT_FOUND');
 
     const lot: any = marketSnap.data() || {};
-    if (isAuctionLotRecoveryLocked(lot)) throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
     if (lot.status === 'settled' || lot.status === 'expired') throw new Error('MARKET_LOT_NOT_ACTIVE');
     if (lot.isPro === true || lot.isYouth === true) throw new Error('INVALID_MARKET_LOT_TYPE');
     const sellerId = normalizeAuctionUserId(lot.sellerId);
@@ -354,18 +294,10 @@ export async function placeStandardMarketBidWithDb(
     const bidderSnap = await tx.get(bidderRef);
     if (!bidderSnap.exists) throw new Error('PLAYER_NOT_FOUND');
     const bidderData: any = bidderSnap.data() || {};
-    const bidderClubCreatedAtMs = resolveClubGeneration(bidderData.createdAt);
-    if (bidderClubCreatedAtMs === null) throw new Error('MARKET_BIDDER_GENERATION_MISSING');
-    const playerId = String(lot.heroData?.id || '').trim() || String(lot.playerId || '').trim();
-    if (!playerId) throw new Error('MARKET_PLAYER_UNAVAILABLE');
-    assertBidderDoesNotAlreadyOwnMarketPlayer(bidderData, playerId);
     const currentBid = resolveMarketBidPrice(lot.currentBid, lot.startingPrice);
     if (currentBid === null) throw new Error('MARKET_PRICE_INVALID');
     const minimumBid = Math.ceil(currentBid * 1.03);
     const previousBidderId = resolveAuctionBidderId(lot);
-    if (previousBidderId === bidderId && !isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', bidderData)) {
-      throw new Error('MARKET_BIDDER_GENERATION_CHANGED');
-    }
     // A legacy or corrupt lot must not refund a seller-funded self-bid to the seller
     // while allowing a third party to buy the player at the inflated price.
     if (previousBidderId && previousBidderId === sellerId) {
@@ -391,10 +323,6 @@ export async function placeStandardMarketBidWithDb(
       currentBid,
       previousBidderId,
     });
-    if (previousEscrow > 0 && previousBidderId === bidderId &&
-        !hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
-      throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
-    }
     const sameEscrowedBidder = previousBidderId === bidderId && previousEscrow === currentBid;
     const chargeAmount = sameEscrowedBidder ? amount - currentBid : amount;
     const bidderBalance = normalizeAuctionBalance(bidderData.credits);
@@ -402,20 +330,11 @@ export async function placeStandardMarketBidWithDb(
 
     let previousBidderRef: DocumentReference | null = null;
     let previousBidder: any = null;
-    let previousBidderClubCreatedAtMs: number | null = null;
     if (previousBidderId && previousBidderId !== bidderId && previousEscrow > 0) {
       previousBidderRef = db.collection('players_v14').doc(previousBidderId);
       const previousBidderSnap = await tx.get(previousBidderRef);
       if (!previousBidderSnap.exists) throw new Error('PREVIOUS_BIDDER_NOT_FOUND');
       previousBidder = previousBidderSnap.data() || {};
-      if (!hasValidMarketClubGenerationMarker(lot, 'highestBidderClubCreatedAtMs')) {
-        throw new Error('MARKET_ESCROW_RECOVERY_REQUIRED');
-      }
-      if (!isMarketClubGenerationCurrent(lot, 'highestBidderClubCreatedAtMs', previousBidder)) {
-        throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
-      }
-      previousBidderClubCreatedAtMs = resolveClubGeneration(previousBidder.createdAt);
-      if (previousBidderClubCreatedAtMs === null) throw new Error('MARKET_PREVIOUS_BIDDER_GENERATION_CHANGED');
     }
 
     const displayName = String(bidderData.displayName || bidderData.name || 'Manager').slice(0, 80);
@@ -446,10 +365,9 @@ export async function placeStandardMarketBidWithDb(
     });
     tx.set(bidderLedgerRef, {
       userId: bidderId,
-      clubCreatedAtMs: bidderClubCreatedAtMs,
       amount: -chargeAmount,
       currency,
-      type: 'STANDARD_AUCTION_BID_ESCROW',
+      type: 'SPECIAL_AUCTION_BID_ESCROW',
       referenceId: marketId,
       description: 'Escrow for standard transfer-market bid',
       balanceBefore: bidderBalance,
@@ -467,10 +385,9 @@ export async function placeStandardMarketBidWithDb(
       });
       tx.set(refundLedgerRef, {
         userId: previousBidderId,
-        clubCreatedAtMs: previousBidderClubCreatedAtMs,
         amount: previousEscrow,
         currency,
-        type: 'STANDARD_AUCTION_OUTBID_REFUND',
+        type: 'SPECIAL_AUCTION_OUTBID_REFUND',
         referenceId: marketId,
         description: 'Refund after being outbid in standard transfer market',
         balanceBefore: previousBalance,
@@ -482,7 +399,6 @@ export async function placeStandardMarketBidWithDb(
     tx.update(marketRef, {
       currentBid: amount,
       highestBidderId: bidderId,
-      highestBidderClubCreatedAtMs: bidderClubCreatedAtMs ?? FieldValue.delete(),
       highestBidderName: displayName,
       bidders,
       escrowedAmount: amount,

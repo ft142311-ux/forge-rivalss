@@ -278,7 +278,6 @@ export async function releasePlayerSlot(idToken: string) {
         rank,
         status: 'FREE',
         occupantId: null,
-        occupantCreatedAtMs: null,
         updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
       transaction.update(tableRef, { stats: restoredStats, updatedAt: FieldValue.serverTimestamp() });
