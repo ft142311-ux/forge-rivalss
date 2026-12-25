@@ -199,9 +199,25 @@ export default function SetupPage() {
       else if (msg === 'PROFILE_REQUEST_TIMEOUT') errorMsg = 'PROFILE_REQUEST_TIMEOUT';
       else if (msg.includes('SERVER_DATABASE_UNAVAILABLE')) errorMsg = 'SERVER_DATABASE_UNAVAILABLE';
       const details = e.details || {};
+      const safeRegistrationReasons = [
+        'SLOT_MATCH_DUE',
+        'SLOT_MATCH_IN_PROGRESS',
+        'SLOT_MATCH_TIME_UNKNOWN',
+        'REGISTRATION_MATCH_CATCH_UP_FAILED',
+        'SEASON_ACTIVATION_PENDING',
+        'SEASON_TRANSITION_IN_PROGRESS',
+        'PYRAMID_CUP_NOT_READY',
+        'NO_UPCOMING_FIXTURES_FOR_SLOT',
+        'WORLD_NOT_READY',
+        'WORLD_INITIALIZING',
+      ];
+      const safeReason = safeRegistrationReasons.find((reason) =>
+        String(msg).includes(reason) || String(originalMessage || '').includes(reason)
+      );
 
-      // Анализ диагностических сообщений от HttpsError
-      if (msg.includes('SEASON_CONFIG_MISSING')) errorMsg = "SEASON_CONFIG_MISSING";
+      // Keep actionable registration and season-gate reasons visible to the user.
+      if (safeReason) errorMsg = safeReason;
+      else if (msg.includes('SEASON_CONFIG_MISSING')) errorMsg = "SEASON_CONFIG_MISSING";
       else if (msg.includes('WORLD_INITIALIZING')) errorMsg = "WORLD_INITIALIZING";
       else if (msg.includes('WORLD_NOT_READY')) errorMsg = "WORLD_NOT_READY";
       else if (msg.includes('AUTH_TOKEN_REVOKED')) errorMsg = "AUTH_TOKEN_REVOKED";

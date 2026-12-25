@@ -62,23 +62,19 @@ async function runSeasonOrchestratorUnlocked() {
         now: new Date(),
       });
       if (retryLifecycle.leagueMatchesPaused) {
-        return {
-          action: 'WAITING_FOR_SEASON_RESULTS' as const,
-          worldReady: configData.worldReady === true,
-          season: sourceSeason,
-          targetSeason,
-          rollover: world.rollover || { ready: false, reason: 'INCOMPLETE_CANONICAL_FIXTURES' },
-          catchUp: { skipped: true, reason: 'OFFSEASON_LEAGUE_MATCHES_DISABLED', writesStarted: false },
-        };
-      }
-
-      // Before offseason, overdue fixtures may still be settled by the normal
-      // resolver. The rollover itself remains responsible for validating all
-      // 840 canonical results before it creates the promotion/relegation plan.
-      catchUp = await resolveDailyMatches();
-      if (catchUp?.success !== true) {
-        logger.warn('Season rollover blocked because overdue-match settlement failed', catchUp);
-        return { action: 'WAITING_FOR_SEASON_RESULTS' as const, worldReady: false, season: sourceSeason, rollover: { ready: false, reason: 'OVERDUE_MATCH_SETTLEMENT_FAILED' }, catchUp };
+        // Freeze league simulation during the offseason, but keep the
+        // idempotent archive/rollover work running. A completed season can be
+        // safely finalized here even when a prior Cron tick was missed.
+        catchUp = { skipped: true, reason: 'OFFSEASON_LEAGUE_MATCHES_DISABLED', writesStarted: false };
+      } else {
+        // Before offseason, overdue fixtures may still be settled by the normal
+        // resolver. The rollover itself validates all 840 canonical results
+        // before it creates the promotion/relegation plan.
+        catchUp = await resolveDailyMatches();
+        if (catchUp?.success !== true) {
+          logger.warn('Season rollover blocked because overdue-match settlement failed', catchUp);
+          return { action: 'WAITING_FOR_SEASON_RESULTS' as const, worldReady: false, season: sourceSeason, rollover: { ready: false, reason: 'OVERDUE_MATCH_SETTLEMENT_FAILED' }, catchUp };
+        }
       }
 
       const rolloverRetry = await prepareSeasonRollover(db, sourceSeason, targetSeason);

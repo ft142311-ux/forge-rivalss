@@ -19,6 +19,32 @@ test('offseason freezes unfinished league matches before any catch-up resolver c
   assert.doesNotMatch(pauseBlock, /resolveDailyMatches\s*\(/);
 });
 
+test('offseason skips match simulation but still retries safe rollover and calendar preparation', () => {
+  const waiting = source.indexOf('if (world?.waitingForSeasonResults)');
+  const pause = source.indexOf('if (retryLifecycle.leagueMatchesPaused)', waiting);
+  const rollover = source.indexOf('prepareSeasonRollover(db, sourceSeason, targetSeason)', pause);
+  const calendarRetry = source.indexOf('world = await ensureSeasonCalendar()', rollover);
+  assert.ok(waiting >= 0 && pause > waiting && rollover > pause && calendarRetry > rollover);
+  const pauseBlock = source.slice(pause, source.indexOf('} else {', pause));
+  assert.match(pauseBlock, /OFFSEASON_LEAGUE_MATCHES_DISABLED/);
+  assert.doesNotMatch(pauseBlock, /return\s*\{/);
+  assert.doesNotMatch(pauseBlock, /resolveDailyMatches\s*\(/);
+});
+
+test('setup preserves safe season and overdue-match registration reasons', () => {
+  const setup = readFileSync(resolve(import.meta.dirname, '../src/app/setup/page.tsx'), 'utf8');
+  for (const reason of [
+    'SLOT_MATCH_DUE',
+    'SLOT_MATCH_IN_PROGRESS',
+    'SLOT_MATCH_TIME_UNKNOWN',
+    'REGISTRATION_MATCH_CATCH_UP_FAILED',
+    'SEASON_ACTIVATION_PENDING',
+    'SEASON_TRANSITION_IN_PROGRESS',
+  ]) {
+    assert.match(setup, new RegExp(reason));
+  }
+});
+
 test('prepared season is published before activation and activation ends the scheduler tick', () => {
   const prepared = source.indexOf("if (world?.prepared === true)");
   const publish = source.indexOf('publishPreparedSeason()', prepared);
