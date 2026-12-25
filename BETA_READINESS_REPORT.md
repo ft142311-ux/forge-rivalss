@@ -107,7 +107,7 @@ CI-команда: `npm audit --omit=dev --audit-level=critical`. Она зав�
 - Новый run для HEAD `b83b09a`: на момент фиксации отчёта gate и основной job ещё выполнялись; последняя проверка не дала итогового заключения.
 - Control app в предыдущем run: tests, typecheck и build прошли. Это отдельное приложение и не подтверждает готовность Forge Rivals.
 - Preview коммита `d6ca002`: **ERROR**, выявил несовместимость TypeScript status типа; это исправлено в `b83b09a`.
-- Preview `dpl_7kxgJPVNMEAb56Gf9go9oNx4FeaT` для HEAD `b83b09a`: **BUILDING** на последней проверке, target `null` (Preview). Успешный deployment не подтверждён.
+- Preview `dpl_7kxgJPVNMEAb56Gf9go9oNx4FeaT` для кодового коммита `b83b09a`: **READY**, target `null` (Preview). Репозиторий после этого получил только документальный коммит отчёта. Это подтверждает сборку Preview, но не полный тестовый pipeline и не runtime-сценарии.
 - Firebase Emulator в текущем run: не запускался из-за gate.
 - ESLint: отдельный текущий pass не подтверждён.
 - npm audit: **FAIL**, результаты выше.
