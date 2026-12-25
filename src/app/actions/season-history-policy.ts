@@ -66,9 +66,7 @@ export function resolveSeasonCatchUpPolicy(
   const retainedArchiveSeason = completedSeasons.length
     ? completedSeasons[completedSeasons.length - 1]
     : null;
-  const archivesToPruneAfterActivation = retainedArchiveSeason === null
-    ? []
-    : completedSeasons.filter(season => season !== retainedArchiveSeason);
+  const archivesToPruneAfterActivation: number[] = [];
 
   return {
     ready: blocked.length === 0,

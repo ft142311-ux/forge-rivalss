@@ -185,24 +185,24 @@ export function resolveRolloverPlanPruneIds(
   targetSeason: number,
 ) {
   if (!Number.isSafeInteger(targetSeason) || targetSeason < 2) {
-    return { ready: false as const, reason: 'ROLLOVER_PLAN_PRUNE_TARGET_INVALID', pruneIds: [] as string[] };
+    return { ready: false as const, reason: 'ROLLOVER_PLAN_RETENTION_TARGET_INVALID', pruneIds: [] as string[] };
   }
   let targetFound = false;
-  const pruneIds: string[] = [];
+  const seen = new Set<number>();
   for (const item of plans) {
     const match = /^S([1-9]\d*)$/.exec(String(item.id || ''));
     const season = match ? Number(match[1]) : NaN;
-    if (!Number.isSafeInteger(season) || season > targetSeason ||
+    if (!Number.isSafeInteger(season) || season > targetSeason || seen.has(season) ||
         !validateRolloverPlan(item.plan, season - 1, season).valid) {
-      return { ready: false as const, reason: 'ROLLOVER_PLAN_PRUNE_IDENTITY_CONFLICT', planId: item.id, pruneIds: [] as string[] };
+      return { ready: false as const, reason: 'ROLLOVER_PLAN_RETENTION_IDENTITY_CONFLICT', planId: item.id, pruneIds: [] as string[] };
     }
+    seen.add(season);
     if (season === targetSeason) targetFound = true;
-    else pruneIds.push(item.id);
   }
   if (!targetFound) {
-    return { ready: false as const, reason: 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_PRUNE_SET', pruneIds: [] as string[] };
+    return { ready: false as const, reason: 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_HISTORY', pruneIds: [] as string[] };
   }
-  return { ready: true as const, reason: null, pruneIds };
+  return { ready: true as const, reason: null, pruneIds: [] as string[] };
 }
 
 

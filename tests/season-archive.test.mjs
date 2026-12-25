@@ -108,7 +108,7 @@ test('archive list hides preparing, incomplete, and malformed future seasons and
   assert.notEqual(listed[0].marker, 'duplicate');
 });
 
-test('archive UI shows only the immediately preceding completed season', () => {
+test('archive UI exposes every completed season in newest-first order', () => {
   const archives = [1, 2, 3].map(season => {
     const archive = makeSeasonArchive(season).archive;
     archive.status = 'completed';
@@ -116,7 +116,7 @@ test('archive UI shows only the immediately preceding completed season', () => {
     return archive;
   });
 
-  assert.deepEqual(getVisibleSeasonArchives(archives).map(item => item.sourceSeason), [3]);
+  assert.deepEqual(getVisibleSeasonArchives(archives).map(item => item.sourceSeason), [3, 2, 1]);
   assert.deepEqual(getCompletedSeasonArchives(archives).map(item => item.sourceSeason), [3, 2, 1],
     'internal validation can still inspect every archive before rolling cleanup');
 });
@@ -165,7 +165,7 @@ test('recovered archive rejects invalid counters, timestamps, metadata, extra gr
 
 
 
-test('archive cleanup retains only the newest completed archive', async () => {
+test('archive cleanup validates all completed archives and never schedules historical deletion', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const first = makeSeasonArchive(1);
   first.archive.status = 'completed';
@@ -178,7 +178,7 @@ test('archive cleanup retains only the newest completed archive', async () => {
     { id: 'S2', archive: second.archive, matches: second.matches },
   ], 4, 2);
   assert.equal(result.ready, true);
-  assert.deepEqual(result.pruneIds, ['S1']);
+  assert.deepEqual(result.pruneIds, []);
   assert.equal(result.retainedArchiveSeason, 2);
 });
 
@@ -361,7 +361,7 @@ test('recovered season archive refuses incomplete or duplicate starting particip
 });
 
 
-test('archive retention remains a rolling single-season window after many transitions', async () => {
+test('archive retention preserves every verified season after many transitions', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const seasons = Array.from({ length: 5 }, (_, index) => makeSeasonArchive(index + 1));
   const archives = seasons.map((entry, index) => {
@@ -372,11 +372,11 @@ test('archive retention remains a rolling single-season window after many transi
   const result = resolveArchivePrunePlan(archives, 6, 5);
   assert.equal(result.ready, true);
   assert.equal(result.retainedArchiveSeason, 5);
-  assert.deepEqual(result.pruneIds, ['S1', 'S2', 'S3', 'S4']);
+  assert.deepEqual(result.pruneIds, []);
 });
 
 
-test('rolling archive pruning resumes after partial deletion across five completed seasons', async () => {
+test('historical archive cleanup fails closed if any prior season is missing', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const seasons = Array.from({ length: 5 }, (_, index) => makeSeasonArchive(index + 1));
   const archives = seasons.map((entry, index) => {
@@ -385,28 +385,13 @@ test('rolling archive pruning resumes after partial deletion across five complet
     return { id: `S${index + 1}`, archive: entry.archive, matches: entry.matches };
   });
 
-  const initial = resolveArchivePrunePlan(archives, 6, 5);
-  assert.equal(initial.ready, true);
-  assert.deepEqual(initial.pruneIds, ['S1', 'S2', 'S3', 'S4']);
+  const intact = resolveArchivePrunePlan(archives, 6, 5);
+  assert.equal(intact.ready, true);
+  assert.deepEqual(intact.pruneIds, []);
+  assert.deepEqual(intact.completedSeasons, [1, 2, 3, 4, 5]);
 
-  // Simulate a worker that persisted deletion intent and removed only S1/S2
-  // before interruption. The retry must accept matching intents for S3/S4.
-  for (const item of archives.filter(item => ['S3', 'S4'].includes(item.id))) {
-    item.archive.pruneStatus = 'PRUNING';
-    item.archive.pruneTargetSeason = 6;
-    item.archive.pruneRetainedArchiveSeason = 5;
-    item.archive.prunePolicyVersion = 1;
-  }
-  const afterInterruption = archives.filter(item => !['S1', 'S2'].includes(item.id))
-    .map(item => item.id === 'S5' ? item : { ...item, matches: [] });
-  const resumed = resolveArchivePrunePlan(afterInterruption, 6, 5);
-  assert.equal(resumed.ready, true);
-  assert.deepEqual(resumed.pruneIds, ['S3', 'S4']);
-  assert.equal(resumed.retainedArchiveSeason, 5);
-
-  // Once obsolete archives are gone, postflight must accept only S5.
-  const postflight = resolveArchivePrunePlan([archives[4]], 6, 5);
-  assert.equal(postflight.ready, true);
-  assert.deepEqual(postflight.pruneIds, []);
-  assert.equal(postflight.retainedArchiveSeason, 5);
+  const incompletePrior = { ...archives[0], matches: archives[0].matches.slice(0, 100) };
+  const invalidHistory = resolveArchivePrunePlan([incompletePrior, ...archives.slice(1)], 6, 5);
+  assert.equal(invalidHistory.ready, false);
+  assert.equal(invalidHistory.reason, 'HISTORICAL_ARCHIVE_INVALID');
 });

@@ -26,7 +26,8 @@ export default function LeaguePage() {
     { label: ru ? 'Таблица лиги' : 'League standings', desc: ru ? 'Положение клубов в своей группе' : 'Club positions in your group', href: '/league/standings', icon: Shield, color: 'text-primary' },
     { label: ru ? 'Матчи чемпионата' : 'League matches', desc: ru ? 'Расписание, туры и результаты' : 'Schedule, rounds and results', href: '/league/matches', icon: Trophy, color: 'text-cyan-300' },
     { label: ru ? 'Календарь лиги' : 'League calendar', desc: ru ? 'Ближайшие события и матчи клуба' : 'Upcoming club fixtures and events', href: '/league/calendar', icon: CalendarDays, color: 'text-accent' },
-    { label: ru ? 'Рейтинги и Кубок Пирамиды' : 'Rankings and Pyramid Cup', desc: ru ? 'Пирамида лиг, архив сезонов и Кубок' : 'League pyramid, season archive and Cup', href: '/rankings', icon: Medal, color: 'text-amber-300' },
+    { label: ru ? 'История сезонов' : 'Season history', desc: ru ? 'Итоговые таблицы и результаты прошлых сезонов' : 'Final standings and results from past seasons', href: '/seasons/history', icon: Medal, color: 'text-amber-300' },
+    { label: ru ? 'Рейтинги и Кубок Пирамиды' : 'Rankings and Pyramid Cup', desc: ru ? 'Пирамида лиг и Кубок' : 'League pyramid and Cup', href: '/rankings', icon: Trophy, color: 'text-cyan-300' },
   ];
 
   return (
