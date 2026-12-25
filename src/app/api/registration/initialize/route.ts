@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAppCheck } from 'firebase-admin/app-check';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
+import registrationCoreModule from '../../../../../functions/registration-core';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,7 +52,7 @@ type RegistrationCore = {
 };
 
 // Keep the same audited invariants and squad generator as the emulator callable.
-const registrationCore = require('../../../../../functions/registration-core') as RegistrationCore;
+const registrationCore = registrationCoreModule as RegistrationCore;
 
 const REGISTRATION_VERSION = 'v170';
 const LEAGUE_ID = 'ALPHA';

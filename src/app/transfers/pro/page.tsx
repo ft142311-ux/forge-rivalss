@@ -104,6 +104,15 @@ export default function ProTransfersPage() {
     offline: language === 'ru' ? "ОФЛАЙН: Рынок элитных атлетов недоступен." : "OFFLINE: Elite asset market restricted."
   };
 
+  const proAgents = useMemo(() => {
+    if (!agents) return [];
+    return agents.filter(a => {
+      if (a.isSystem && !a.id.includes('v900')) return false;
+      const expiry = new Date(a.expiresAt).getTime();
+      return expiry > now;
+    }).sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
+  }, [agents, now]);
+
   if (isUserLoading || !isStoreLoaded) return <LoadingScreen />;
 
   if (!db) {
@@ -120,17 +129,6 @@ export default function ProTransfersPage() {
       </div>
     );
   }
-
-  const proAgents = useMemo(() => {
-    if (!agents) return [];
-    
-    return agents.filter(a => {
-      if (a.isSystem && !a.id.includes('v900')) return false;
-      const expiry = new Date(a.expiresAt).getTime();
-      if (expiry <= now) return false;
-      return true;
-    }).sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
-  }, [agents, now]);
 
   return (
     <div className="max-w-md mx-auto px-4 pt-8 pb-32">

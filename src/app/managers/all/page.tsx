@@ -354,6 +354,38 @@ export default function AllManagersPage() {
 
   const t = translations[language as keyof typeof translations] || translations.ru;
 
+  const filteredAndSortedManagers = useMemo(() => {
+    if (!managers) return [];
+
+    let list = [...managers].filter(m =>
+      m.displayName &&
+      m.displayName.trim().length >= 2 &&
+      m.displayName !== "Unknown Commander"
+    );
+
+    if (search) {
+      list = list.filter(m => m.displayName?.toLowerCase().includes(search.toLowerCase()));
+    }
+
+    if (statusFilter === 'in_assoc') {
+      list = list.filter(m => !!m.associationId);
+    } else if (statusFilter === 'free') {
+      list = list.filter(m => !m.associationId);
+    }
+
+    list.sort((a, b) => {
+      const valA = sortField === 'level'
+        ? (a.managerLevel || 1)
+        : (a.createdAt ? new Date(a.createdAt).getTime() : 0);
+      const valB = sortField === 'level'
+        ? (b.managerLevel || 1)
+        : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+      return sortOrder === 'desc' ? valB - valA : valA - valB;
+    });
+
+    return list;
+  }, [managers, search, statusFilter, sortField, sortOrder]);
+
   if (isUserLoading || !isLoaded || !user) {
     return <LoadingScreen />;
   }
@@ -372,47 +404,6 @@ export default function AllManagersPage() {
       </div>
     );
   }
-
-  const filteredAndSortedManagers = useMemo(() => {
-    if (!managers) return [];
-
-    let list = [...managers].filter(m => 
-      m.displayName && 
-      m.displayName.trim().length >= 2 && 
-      m.displayName !== "Unknown Commander"
-    );
-
-    if (search) {
-      list = list.filter(m => m.displayName?.toLowerCase().includes(search.toLowerCase()));
-    }
-
-    if (statusFilter === 'in_assoc') {
-      list = list.filter(m => !!m.associationId);
-    } else if (statusFilter === 'free') {
-      list = list.filter(m => !m.associationId);
-    }
-
-    list.sort((a, b) => {
-      let valA: any;
-      let valB: any;
-
-      if (sortField === 'level') {
-        valA = a.managerLevel || 1;
-        valB = b.managerLevel || 1;
-      } else {
-        valA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        valB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      }
-
-      if (sortOrder === 'desc') {
-        return valB - valA;
-      } else {
-        return valA - valB;
-      }
-    });
-
-    return list;
-  }, [managers, search, statusFilter, sortField, sortOrder]);
 
   const isSelectedFriend = friendsIds.has(selectedManager?.id || '');
 

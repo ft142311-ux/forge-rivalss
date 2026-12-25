@@ -334,7 +334,7 @@ function MatchContent() {
         <div className="py-12 text-center animate-in zoom-in duration-700">
            <ShieldCheck className="w-20 h-20 text-green-500 mx-auto mb-6 drop-shadow-[0_0_15px_rgba(34,197,94,0.4)]" />
            <h2 className="text-2xl font-headline font-bold text-white uppercase mb-2">{t.tbdTitle}</h2>
-           <p className="text-xs text-muted-foreground px-10 italic">"{t.tbdDesc}"</p>
+            <p className="text-xs text-muted-foreground px-10 italic">&ldquo;{t.tbdDesc}&rdquo;</p>
         </div>
       );
     }

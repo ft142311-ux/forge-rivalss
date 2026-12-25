@@ -442,23 +442,6 @@ export default function YouthTransfersPage() {
     offline: language === 'ru' ? "ОФЛАЙН: Рынок юниоров недоступен." : "OFFLINE: Youth market restricted."
   };
 
-  if (isUserLoading || !isStoreLoaded || isMarketLoading) return <LoadingScreen />;
-
-  if (!db) {
-    return (
-      <div className="max-w-md mx-auto px-4 pt-8 text-center">
-        <header className="mb-6 flex items-center gap-4">
-          <Button variant="ghost" size="icon" className="rounded-full" onClick={() => router.push('/youth-academy')}><ChevronLeft className="w-6 h-6" /></Button>
-          <div><h1 className="text-2xl font-headline font-bold uppercase">{t.title}</h1></div>
-        </header>
-        <div className="py-20 opacity-30 flex flex-col items-center gap-6">
-           <Lock className="w-16 h-16" />
-           <p className="text-xs font-black uppercase tracking-widest">{t.offline}</p>
-        </div>
-      </div>
-    );
-  }
-
   const youthAgents = useMemo(() => {
     return (allAgents || [])
       .filter(a => {
@@ -496,6 +479,23 @@ export default function YouthTransfersPage() {
       toast({ title: localized, variant: 'destructive' });
     }
   }, [auth, user, language, toast, db]);
+
+  if (isUserLoading || !isStoreLoaded || isMarketLoading) return <LoadingScreen />;
+
+  if (!db) {
+    return (
+      <div className="max-w-md mx-auto px-4 pt-8 text-center">
+        <header className="mb-6 flex items-center gap-4">
+          <Button variant="ghost" size="icon" className="rounded-full" onClick={() => router.push('/youth-academy')}><ChevronLeft className="w-6 h-6" /></Button>
+          <div><h1 className="text-2xl font-headline font-bold uppercase">{t.title}</h1></div>
+        </header>
+        <div className="py-20 opacity-30 flex flex-col items-center gap-6">
+           <Lock className="w-16 h-16" />
+           <p className="text-xs font-black uppercase tracking-widest">{t.offline}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-md mx-auto px-4 pt-8 pb-32">

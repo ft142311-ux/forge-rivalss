@@ -1,7 +1,8 @@
 import { getAuth } from 'firebase-admin/auth';
 import { getAdminDb } from '@/lib/firebase-admin';
+import activityFenceModule from '../../functions/club-activity-fence.js';
 
-const { recordUserActivityUnlessRetiring } = require('../../functions/club-activity-fence.js') as {
+const { recordUserActivityUnlessRetiring } = activityFenceModule as {
   recordUserActivityUnlessRetiring: (
     db: ReturnType<typeof getAdminDb>,
     uid: string,

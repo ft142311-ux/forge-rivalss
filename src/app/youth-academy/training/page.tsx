@@ -98,7 +98,7 @@ export default function YouthTrainingPage() {
         <Card className="bg-primary/5 border-primary/20">
           <CardContent className="p-4 flex gap-4">
             <Info className="w-5 h-5 text-primary shrink-0" />
-            <p className="text-[10px] text-muted-foreground leading-relaxed italic">"{t.desc}"</p>
+             <p className="text-[10px] text-muted-foreground leading-relaxed italic">&ldquo;{t.desc}&rdquo;</p>
           </CardContent>
         </Card>
 

@@ -174,7 +174,7 @@ export default function FinancesPage() {
                 </div>
                 <h3 className="text-xl font-headline font-bold uppercase text-white">{t.bankruptcyInfo.title}</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed italic px-4">
-                  "{t.bankruptcyInfo.desc}"
+                   &ldquo;{t.bankruptcyInfo.desc}&rdquo;
                 </p>
               </CardContent>
             </Card>

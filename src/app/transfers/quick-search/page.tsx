@@ -47,7 +47,7 @@ export default function QuickSearchPage() {
   const handleGlobalBid = useCallback(async (agent: any, amount: number) => {
     if (!user) return;
     try {
-      let idToken = await user.getIdToken(true);
+      const idToken = await user.getIdToken(true);
       const result: any = await placePlayerBidAction(idToken, String(agent.id), amount);
 
       if (!result.success) {

@@ -424,7 +424,7 @@ export default function AssociationPage() {
               </div>
               <h2 className="text-2xl font-headline font-bold text-white uppercase italic">{assoc?.name}</h2>
               <Badge className="bg-primary/20 text-primary text-[10px] uppercase font-black tracking-widest mt-2 px-3">Ур {assoc?.level || 1}</Badge>
-              <p className="text-xs text-muted-foreground italic mt-4 px-6">"{assoc?.description}"</p>
+               <p className="text-xs text-muted-foreground italic mt-4 px-6">&ldquo;{assoc?.description}&rdquo;</p>
               <div className="mt-8 w-full flex flex-col gap-2">
                 {isCurrentMyAssoc && !isOwner && (
                   <div className="space-y-2">
@@ -530,7 +530,7 @@ export default function AssociationPage() {
                  <Lock className="w-10 h-10 text-red-400/50" />
                </div>
                <h2 className="text-xl font-headline font-bold uppercase text-white">{t.lockedCreate}</h2>
-               <p className="text-xs text-muted-foreground mt-4 px-10 italic">"Only S-Tier commanders have the authority to establish global alliance networks."</p>
+                <p className="text-xs text-muted-foreground mt-4 px-10 italic">&ldquo;Only S-Tier commanders have the authority to establish global alliance networks.&rdquo;</p>
             </div>
           );
         }

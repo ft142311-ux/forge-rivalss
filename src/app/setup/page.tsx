@@ -302,7 +302,7 @@ export default function SetupPage() {
                    <Progress value={66} className="h-1" />
                  </div>
                ) : (
-                 <p className="text-[10px] text-muted-foreground leading-relaxed italic uppercase font-bold">"{t.desc}"</p>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed italic uppercase font-bold">&ldquo;{t.desc}&rdquo;</p>
                )}
                {error && (
                  <div className="mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-3 text-red-400">

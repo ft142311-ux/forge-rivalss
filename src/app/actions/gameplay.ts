@@ -348,8 +348,8 @@ export async function applyMatchConsequencesAction(
         const stats = { ...(player.proStats || {}) } as Record<string, number>;
         const talents = { ...(player.proTalents || {}) } as Record<string, number>;
         const fatigueCost = ['league', 'cup', 'association'].includes(safeMatchType) ? 16 : 9;
-        let nextFatigue = Math.min(100, Math.max(0, Number(player.fatigue ?? 100) - fatigueCost + infrastructure.postMatchFatigueRecovery));
-        let nextForm = Math.max(35, Math.min(100, Number(player.form ?? 100) + (verifiedMinutesPlayed >= 45 ? 1 : -1)));
+        const nextFatigue = Math.min(100, Math.max(0, Number(player.fatigue ?? 100) - fatigueCost + infrastructure.postMatchFatigueRecovery));
+        const nextForm = Math.max(35, Math.min(100, Number(player.form ?? 100) + (verifiedMinutesPlayed >= 45 ? 1 : -1)));
         let tilt = Math.max(0, Number(player.tilt || 0));
 
         if (focus && Object.prototype.hasOwnProperty.call(stats, focus)) {
