@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { calculatePlayerMarketValue } from './moba-data';
 import { resolveMarketBidExpiryMs } from './market-bid-guards';
+import { resolveClubGeneration } from './club-generation';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { readFoundationRoster } from '@/game/foundation/guards';
 
@@ -86,6 +87,8 @@ export async function createStandardMarketListingWithDb(
     const hasTransferExpiry = player.onTransferUntil !== undefined && player.onTransferUntil !== null &&
       player.onTransferUntil !== '';
     if (hasTransferMarketId || hasTransferExpiry) throw new Error('ALREADY_ON_MARKET');
+    const sellerClubCreatedAtMs = resolveClubGeneration(profile.createdAt);
+    if (sellerClubCreatedAtMs === null) throw new Error('MARKET_SELLER_GENERATION_MISSING');
     const price = resolveMarketListingPrice(calculatePlayerMarketValue(player));
 
     tx.create(marketRef, {
@@ -96,6 +99,7 @@ export async function createStandardMarketListingWithDb(
       highestBidderId: null,
       highestBidderName: null,
       sellerId: uid,
+      sellerClubCreatedAtMs,
       sellerName: String(profile.displayName || 'Manager').slice(0, 80),
       marketType: 'player',
       currency: 'credits',
