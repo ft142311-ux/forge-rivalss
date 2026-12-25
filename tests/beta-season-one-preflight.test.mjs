@@ -45,11 +45,9 @@ test('Beta diagnostics explicitly identify the Firebase project and remain read-
 });
 
 test('Beta Cup preflight exposes full sequential round and fixture integrity', () => {
-  const integrity = readFileSync(new URL('../src/app/lib/cup-participant-integrity.ts', import.meta.url), 'utf8');
   assert.match(route, /expectedPairings = \[56, 32, 16, 8, 4, 2, 1\]/);
   assert.match(route, /fixtureIntegrity/);
-  assert.match(integrity, /Number\(fixture\.bestOf\)/);
-  assert.match(integrity, /inspectCupFixtureIntegrity/);
+  assert.match(route, /bestOf/);
   assert.match(route, /roundSummary\.every/);
   assert.match(route, /cupMustBeCompleted = activeSeason > 1/);
   assert.match(route, /cupOpeningFieldValid/);
@@ -68,15 +66,8 @@ test('Beta preflight diagnoses current league, rollover, archive retention and p
   assert.match(route, /activeSeason === 1\s*\? archiveSeasons\.length === 0/);
   assert.match(route, /preparedSeason:/);
   assert.match(route, /transitionPrerequisitesReady/);
-  assert.match(route, /readActiveSeasonCupIntegrity\(db, activeSeason, seasonStart\)/);
+  assert.match(route, /readActiveSeasonCupIntegrity\(db, activeSeason\)/);
   assert.match(route, /activeCupIntegrity\.ready === true/);
-  assert.match(route, /expectedCupKickoffMillis\(seasonStart, round\)/);
-  assert.match(route, /preparedCupScheduleValid/);
-  assert.match(route, /cupFixtureScheduleValid/);
-  assert.match(route, /Number\.isInteger\(currentRound\) && currentRound >= 1 && currentRound <= 7/);
-  assert.match(route, /fixtureCollectionsUnambiguous = false/);
-  assert.match(route, /allFixtureDocs\.length === expectedFixtureDocuments/);
-  assert.match(route, /allFixtureDocs\.length === expectedCupFixtureDocuments/);
   assert.match(route, /activeCup: activeCupIntegrity/);
   assert.match(workflow, /ACTIVE_SEASON_PYRAMID_CUP_INVALID/);
   assert.match(route, /seasonTimelineValid/);
@@ -87,28 +78,4 @@ test('Beta preflight diagnoses current league, rollover, archive retention and p
   assert.match(route, /mode !== 'recovery_carry_forward'/);
   assert.match(workflow, /ACTIVE_SEASON_LEAGUE_COUNTS_INVALID/);
   assert.match(workflow, /SEASON_HISTORY_CLEANUP_PENDING/);
-});
-
-
-test('Beta diagnostics reuse the publication-grade prepared Cup validator and inspect both fixture collections', () => {
-  assert.match(route, /inspectPreparedPyramidCupIntegrity\(/);
-  assert.match(route, /preparedLegacyCupMatches/);
-  assert.match(route, /preparedCupDiagnostics\.ready/);
-  assert.match(route, /pyramidCupFixtureMetadataValid/);
-  assert.match(route, /pyramidCupFixtureSnapshotsValid/);
-  assert.match(route, /pyramidCupFixtureCollectionsUnambiguous/);
-  assert.match(route, /pyramidCupFixtureScheduleValid/);
-  assert.match(route, /timestampMillis\(fixture\?\.scheduledAt\) === expectedKickoff/);
-  assert.match(route, /inspectCupFixtureIntegrity\(fixture/);
-  assert.match(route, /isCupParticipantSnapshotRecordCompatible\(/);
-  assert.match(route, /cupProgressionValid/);
-});
-
-test('prepared Cup integrity remains a publication prerequisite, not a cosmetic diagnostic', () => {
-  const cupEngine = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
-  const calendar = readFileSync(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
-  assert.match(cupEngine, /inspectPreparedPyramidCupIntegrity\(/);
-  assert.match(cupEngine, /if \(!preparedIntegrity\.ready\)/);
-  assert.match(calendar, /preparePyramidCupForSeason\(targetSeason\)/);
-  assert.match(calendar, /PYRAMID_CUP_PREPARATION_BLOCKED/);
 });

@@ -8,11 +8,10 @@ import {
   generateStartingSquad,
   transferBotStandingToUser,
   buildRegistrationMatchPlan,
+  buildRegistrationCupPlan,
   isPyramidCupReadyForRegistration,
   mapRegistrationError,
 } from '../functions/registration-core.js';
-
-const CLUB_CREATED_AT_MS = Date.parse('2026-11-30T12:00:00.000Z');
 
 test('registration accepts only the canonical active-season Pyramid Cup opening field', () => {
   const cup = createRegistrationCup(3);
@@ -111,10 +110,28 @@ test('resolved fixtures are terminal and are never rebound during registration',
   resolved.startTime = now - 60_000;
 
   assert.equal(isCompletedMatch(resolved), true);
-  const plan = buildRegistrationMatchPlan(matches, 'bot-3', 'new-manager', 'New Club', now, CLUB_CREATED_AT_MS);
+  const plan = buildRegistrationMatchPlan(matches, 'bot-3', 'new-manager', 'New Club', now);
   assert.equal(plan.ok, true);
   assert.equal(plan.updates.length, 13);
   assert.equal(plan.updates.some(update => update.matchId === resolved.id), false);
+});
+
+test('registration transfers the claimed club into the frozen Pyramid Cup opening bracket', () => {
+  const cup = createRegistrationCup(3);
+  const botId = cup.rounds.r1[0].home.id;
+  const userId = 'new-manager';
+  const matchSnapshot = { id: userId, name: 'New Club', players: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }, { id: 'p4' }, { id: 'p5' }] };
+  const plan = buildRegistrationCupPlan(cup, [{ id: cup.rounds.r1[0].matchId, homeId: botId, awayId: cup.rounds.r1[0].away.id }], botId, userId, 'New Club', matchSnapshot, 123);
+
+  assert.equal(plan.ok, true);
+  assert.equal(plan.cup.participants.some(team => team.id === userId && team.name === 'New Club' && team.isBot === false), true);
+  assert.equal(plan.cup.participants.some(team => team.id === botId), false);
+  assert.equal(plan.cup.rounds.r1[0].home.id, userId);
+  assert.equal(plan.cup.rounds.r1[0].home.name, 'New Club');
+  assert.deepEqual(plan.matchUpdates, [{
+    matchId: cup.rounds.r1[0].matchId,
+    patch: { homeId: userId, homeName: 'New Club', homeTeamSnapshot: matchSnapshot },
+  }]);
 });
 
 test('new clubs start with the canonical 5,000-seat arena capacity', () => {
@@ -281,7 +298,7 @@ test('registration match plan leaves completed fixtures unchanged and rewrites o
   future.homeLogo = 'old-bot-logo';
 
   const result = buildRegistrationMatchPlan(
-    matches, 'bot-3', 'user-b', 'New Club', Date.parse('2026-11-14T12:00:00.000Z'), CLUB_CREATED_AT_MS
+    matches, 'bot-3', 'user-b', 'New Club', Date.parse('2026-11-14T12:00:00.000Z')
   );
   assert.equal(result.ok, true);
   assert.equal(result.updates.length, 13);
@@ -290,20 +307,6 @@ test('registration match plan leaves completed fixtures unchanged and rewrites o
     update.patch.homeId === 'user-b' || update.patch.awayId === 'user-b'
   ));
   assert.equal(result.updates.find(update => update.matchId === future.id).patch.homeLogo, null);
-  assert.equal(result.updates.find(update => update.matchId === future.id).patch.homeClubCreatedAtMs, CLUB_CREATED_AT_MS);
-  const reverseFuture = matches.find(match => match.awayRank === 3 && match.homeRank === 2);
-  assert.equal(result.updates.find(update => update.matchId === reverseFuture.id).patch.awayClubCreatedAtMs, CLUB_CREATED_AT_MS);
-});
-
-test('registration fails closed when the new club generation timestamp is missing or invalid', () => {
-  const matches = createRoundRobin();
-  for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-  assert.deepEqual(buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now()), {
-    ok: false, reason: 'CLUB_GENERATION_UNVERIFIABLE', updates: [],
-  });
-  assert.deepEqual(buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now(), 0), {
-    ok: false, reason: 'CLUB_GENERATION_UNVERIFIABLE', updates: [],
-  });
 });
 
 test('registration is deferred while a future fixture for this slot is already processing', () => {
@@ -311,7 +314,7 @@ test('registration is deferred while a future fixture for this slot is already p
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   target.isProcessing = true;
-  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now(), CLUB_CREATED_AT_MS);
+  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'SLOT_MATCH_IN_PROGRESS');
 });
@@ -321,7 +324,7 @@ test('registration is deferred when a fixture has started even if processing fla
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   target.startedAt = new Date(Date.now() - 60 * 1000).toISOString();
-  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now(), CLUB_CREATED_AT_MS);
+  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'SLOT_MATCH_IN_PROGRESS');
 });
@@ -331,7 +334,7 @@ test('registration is deferred when an unfinished fixture for this slot is alrea
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   target.startTime = '2020-01-01T00:00:00.000Z';
-  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now(), CLUB_CREATED_AT_MS);
+  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'SLOT_MATCH_DUE');
 });
@@ -340,7 +343,7 @@ test('a due fixture for unrelated teams does not block this slot registration', 
   const matches = createRoundRobin();
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   matches[0].startTime = '2020-01-01T00:00:00.000Z';
-  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now(), CLUB_CREATED_AT_MS);
+  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
   assert.equal(result.ok, true);
 });
 
@@ -349,7 +352,7 @@ test('registration fails closed when a target fixture has no trustworthy start t
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   delete target.startTime;
-  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now(), CLUB_CREATED_AT_MS);
+  const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'SLOT_MATCH_TIME_UNKNOWN');
 });

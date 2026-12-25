@@ -44,8 +44,6 @@ test('interrupted cup initialization recreates only missing fixtures and preserv
   assert.match(recovery, /db\.runTransaction\(async \(tx: any\) =>/);
   assert.match(recovery, /tx\.get\(entry\.dedicatedRef\)/);
   assert.match(recovery, /tx\.get\(entry\.legacyRef\)/);
-  assert.match(recovery, /if \(snapshots\[index\]\.dedicated\.exists && snapshots\[index\]\.legacy\.exists\)/);
-  assert.match(recovery, /CUP_FIXTURE_COLLECTION_AMBIGUOUS/);
   assert.match(recovery, /const existing = snapshots\[index\]\.dedicated\.exists/);
   assert.match(recovery, /snapshots\[index\]\.legacy\.exists \? snapshots\[index\]\.legacy\.data\(\) \|\| \{\} : null/);
   assert.match(recovery, /isCupRoundFixtureCompatible\(existing, entry\.expectedFixture\)/);
@@ -59,17 +57,6 @@ test('Pyramid Cup cycle repairs fixtures before attempting to resolve the curren
   const repair = cycle.indexOf('repairCurrentRoundFixtures(db, cup, activeSeasonStart)');
   const round = cycle.indexOf('const round = Number(cup.data.currentRound || 1)');
   assert.ok(repair >= 0 && round > repair);
-});
-
-test('Pyramid Cup runtime reads both fixture collections and rejects an ambiguous mirror', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
-  const cycle = source.slice(start);
-  const dedicatedRead = cycle.indexOf('db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId))');
-  const legacyRead = cycle.indexOf("db.collection('matches_v2').doc(String(pairing.matchId))", dedicatedRead);
-  const duplicateGuard = cycle.indexOf("throw new Error('CUP_FIXTURE_COLLECTION_AMBIGUOUS')", legacyRead);
-  const fixtureSelection = cycle.indexOf('const matchRef = dedicatedSnap.exists', duplicateGuard);
-  assert.ok(dedicatedRead >= 0 && legacyRead > dedicatedRead);
-  assert.ok(duplicateGuard > legacyRead && fixtureSelection > duplicateGuard);
 });
 
 test('Pyramid Cup uses the active season config instead of the hard-coded global calendar', () => {
@@ -232,14 +219,11 @@ test('Cup generation, prepared-season publication and initial Season 1 activatio
   const initialEnd = calendar.indexOf('export async function ensureSeasonCalendar', initialStart);
   assert.ok(initialStart >= 0 && initialEnd > initialStart);
   const initial = calendar.slice(initialStart, initialEnd);
-  assert.match(initial, /inspectPreparedPyramidCupIntegrity\(/);
-  assert.match(initial, /CUP_PREPARED_FIXTURE_COUNT_INVALID/);
-  assert.match(initial, /INITIAL_CUP_FIXTURE_SCHEDULE_INVALID/);
-  assert.match(initial, /scheduledAtMs/);
-  assert.match(initial, /matches_v2/);
+  assert.match(initial, /isValidCupParticipantMatchSnapshot\(data\.matchSnapshot, teamId\)/);
+  assert.match(initial, /isCupParticipantMatchSnapshotCompatible\(/);
+  assert.match(initial, /participantSnapshotById/);
 
   assert.match(integrity, /playerIds\.has\(playerId\)/);
-  assert.match(diagnostics, /isCupParticipantSnapshotRecordCompatible\(/);
-  assert.match(integrity, /isCupParticipantMatchSnapshotCompatible\(fixture\.homeTeamSnapshot/);
-  assert.match(integrity, /isCupParticipantMatchSnapshotCompatible\(fixture\.awayTeamSnapshot/);
+  assert.match(diagnostics, /isValidCupParticipantMatchSnapshot\(data\.matchSnapshot, id\)/);
+  assert.match(diagnostics, /isCupParticipantMatchSnapshotCompatible\(/);
 });

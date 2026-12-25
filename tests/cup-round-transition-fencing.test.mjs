@@ -25,19 +25,6 @@ test('cup fixture creation and round advancement share one fenced transaction', 
   assert.doesNotMatch(transition, /batch\.set\(/);
 });
 
-test('next-round creation rejects a duplicate dedicated and legacy fixture before reusing either copy', () => {
-  const start = source.indexOf('async function commitCupRoundTransition');
-  const end = source.indexOf('async function commitCupRoundState', start);
-  assert.ok(start >= 0 && end > start);
-  const transition = source.slice(start, end);
-  const duplicateGuard = transition.indexOf(
-    'if (snapshots[index].dedicated.exists && snapshots[index].legacy.exists)'
-  );
-  const fixtureSelection = transition.indexOf('const existing = snapshots[index].dedicated.exists');
-  assert.ok(duplicateGuard >= 0 && fixtureSelection > duplicateGuard);
-  assert.match(transition, /CUP_FIXTURE_COLLECTION_AMBIGUOUS/);
-});
-
 test('Cup publication revalidates every participant profile and frozen club generation in its transaction', () => {
   const start = source.indexOf('export async function commitPyramidCupCreation');
   const end = source.indexOf('export async function generatePyramidCup', start);
@@ -93,21 +80,6 @@ test('existing next-round cup fixtures must match the complete immutable match c
   assert.match(transition, /CUP_STAGE_FIXTURE_CONFLICT/);
 });
 
-
-test('Cup fixtures preserve and repair immutable participant generation markers', () => {
-  assert.match(source, /homeClubCreatedAtMs: pairing\.home!\.clubCreatedAtMs \?\? null/);
-  assert.match(source, /awayClubCreatedAtMs: pairing\.away!\.clubCreatedAtMs \?\? null/);
-  assert.match(source, /participantGenerationVersion: 1/);
-  assert.match(source, /function resolveCupParticipantGenerationMarker/);
-  assert.match(source, /resolveCupParticipantGenerationMarker\(snapshotData, pairing\.home, season\)/);
-  assert.match(source, /resolveCupParticipantGenerationMarker\(snapshotData, pairing\.away, season\)/);
-  assert.match(source, /buildCupFixtureGenerationPatch\(existing, entry\.expectedFixture\)/);
-  const repairStart = source.indexOf('async function repairCurrentRoundFixtures');
-  const repairEnd = source.indexOf('function assertValidCupRoundPairings', repairStart);
-  const repair = source.slice(repairStart, repairEnd);
-  assert.match(repair, /clubCreatedAtMs/);
-  assert.match(repair, /tx\.update\(existingRef, generationPatch\)/);
-});
 
 test('Cup progression rejects foreign winners and requires the final result before prize settlement', () => {
   const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));

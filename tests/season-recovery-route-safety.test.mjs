@@ -42,6 +42,15 @@ test('public staging health endpoint is uncached and does not expose backend exc
   assert.doesNotMatch(source, /error:\s*error\.message/);
 });
 
+test('public game-world health endpoint does not expose backend exception details', () => {
+  const source = read('src/app/api/health/game-world/route.ts');
+  assert.match(source, /status: 'DEGRADED'/);
+  assert.match(source, /error: 'WORLD_HEALTH_UNAVAILABLE'/);
+  assert.match(source, /console\.error\('\[WORLD HEALTH CHECK FAILED\]:', error\)/);
+  assert.match(source, /Cache-Control': 'no-store, max-age=0'/);
+  assert.doesNotMatch(source, /error:\s*error\.message/);
+});
+
 test('disposable Season 1 preparation action is locally fenced before Firestore access', () => {
   const source = read('src/app/actions/season-cycle.ts');
   const start = source.indexOf('export async function finishTestSeason1AndPrepareSeason2()');

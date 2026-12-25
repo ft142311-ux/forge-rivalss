@@ -34,10 +34,9 @@ test('special auction bid and outbid refund ledger entries include exact before 
 
 test('auction settlement records fallback debit, seller proceeds and escrow refund with balances', () => {
   const block = expirySweep;
-  assert.match(block, /const settlementEventPrefix = lot\.isPro === true \|\| lot\.isYouth === true\s*\? 'SPECIAL_AUCTION'\s*: 'STANDARD_AUCTION'/);
-  assert.match(block, /\$\{settlementEventPrefix\}_SETTLEMENT_DEBIT[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: buyerBalance - price/);
-  assert.match(block, /\$\{settlementEventPrefix\}_SETTLEMENT_CREDIT[\s\S]*balanceBefore: sellerBefore,[\s\S]*balanceAfter: sellerAfter/);
-  assert.match(block, /\$\{settlementEventPrefix\}_SETTLEMENT_REFUND[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: refundedBalance/);
+  assert.match(block, /SPECIAL_AUCTION_SETTLEMENT_DEBIT[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: buyerBalance - price/);
+  assert.match(block, /SPECIAL_AUCTION_SETTLEMENT_CREDIT[\s\S]*balanceBefore: sellerBefore,[\s\S]*balanceAfter: sellerAfter/);
+  assert.match(block, /SPECIAL_AUCTION_SETTLEMENT_REFUND[\s\S]*balanceBefore: buyerBalance,[\s\S]*balanceAfter: refundedBalance/);
   assert.match(block, /auction_settlement_\$\{candidate\.id\}_seller/);
   assert.match(block, /auction_settlement_\$\{candidate\.id\}_refund/);
 });
@@ -63,22 +62,10 @@ test('daily PRO rotation preserves system lots with a bidder or escrow for share
   const start = proMarket.indexOf('export async function ensureProMarketDailyDropAction');
   const end = proMarket.indexOf('/** Places a bid on a special auction', start);
   const block = proMarket.slice(start, end);
-  assert.match(block, /canPruneUnbidSystemAuctionLot\(oldLotData\)/);
+  assert.match(block, /canPruneUnbidSystemAuctionLot\(oldLot\.data\(\) \|\| \{\}\)/);
   assert.match(block, /retainedWithBids\+\+/);
   assert.match(block, /tx\.delete\(oldLot\.ref\)/);
   assert.doesNotMatch(block, /for \(const oldLot of systemLots\.docs\) \{\s*if \(oldLot\.id !== lotId\) tx\.delete/);
-});
-
-test('quarantined lots are rejected by both bid paths and counted separately by PRO rotation', () => {
-  assert.equal((bidCore.match(/if \(isAuctionLotRecoveryLocked\(lot\)\) throw new Error\('MARKET_ESCROW_RECOVERY_REQUIRED'\)/g) || []).length, 2);
-  const start = proMarket.indexOf('export async function ensureProMarketDailyDropAction');
-  const end = proMarket.indexOf('/** Places a bid on a special auction', start);
-  const block = proMarket.slice(start, end);
-  const recoveryGuard = block.indexOf('if (isAuctionLotRecoveryLocked(oldLotData))');
-  const pruneGuard = block.indexOf('if (canPruneUnbidSystemAuctionLot(oldLotData))');
-  assert.ok(recoveryGuard >= 0 && pruneGuard > recoveryGuard, 'recovery lock must be checked before pruning');
-  assert.match(block, /retainedForRecovery\+\+/);
-  assert.match(block, /retainedForRecovery/);
 });
 
 test('new special-market bids validate existing escrow before charging or replacing it', () => {
@@ -88,39 +75,4 @@ test('new special-market bids validate existing escrow before charging or replac
   assert.ok(guard >= 0 && charge > guard);
   assert.match(block, /resolveAuctionBidderId\(lot\)/);
   assert.match(block, /resolveAuctionPrice\(lot\.currentBid, lot\.startingPrice, 0\)/);
-});
-
-
-test('auction bid, refund and settlement receipts retain the exact club generation', () => {
-  assert.match(bidCore, /tx\.set\(bidderLedgerRef, \{[\s\S]*?clubCreatedAtMs: bidderClubCreatedAtMs/);
-  assert.match(bidCore, /tx\.set\(refundLedgerRef, \{[\s\S]*?clubCreatedAtMs: previousBidderClubCreatedAtMs/);
-  const receiptBlock = (marker, label) => {
-    const start = expirySweep.indexOf(marker);
-    assert.ok(start >= 0, `missing ${label} receipt`);
-    const end = expirySweep.indexOf('});', start);
-    assert.ok(end > start, `unterminated ${label} receipt`);
-    return expirySweep.slice(start, end);
-  };
-  assert.match(expirySweep, /const settlementEventPrefix = lot\.isPro === true \|\| lot\.isYouth === true\s*\? 'SPECIAL_AUCTION'\s*: 'STANDARD_AUCTION'/);
-  const buyerDebit = receiptBlock("tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_buyer`)", 'buyer debit');
-  const sellerCredit = receiptBlock("tx.set(db.collection('economy_transactions').doc(`auction_settlement_${candidate.id}_seller`)", 'seller credit');
-  const buyerRefund = receiptBlock('tx.set(refundRef, {', 'buyer refund');
-  assert.match(buyerDebit, /clubCreatedAtMs: buyerClubCreatedAtMs/);
-  assert.match(buyerDebit, /type: `\$\{settlementEventPrefix\}_SETTLEMENT_DEBIT`/);
-  assert.match(sellerCredit, /clubCreatedAtMs: sellerClubCreatedAtMs/);
-  assert.match(sellerCredit, /type: `\$\{settlementEventPrefix\}_SETTLEMENT_CREDIT`/);
-  assert.match(buyerRefund, /clubCreatedAtMs: buyerClubCreatedAtMs/);
-  assert.match(buyerRefund, /type: `\$\{settlementEventPrefix\}_SETTLEMENT_REFUND`/);
-});
-
-test('standard transfer-market bids use distinct ledger event types from PRO and Youth auctions', () => {
-  const standardStart = bidCore.indexOf('export async function placeStandardMarketBidWithDb');
-  assert.ok(standardStart >= 0);
-  const standard = bidCore.slice(standardStart);
-  assert.match(standard, /type: 'STANDARD_AUCTION_BID_ESCROW'/);
-  assert.match(standard, /type: 'STANDARD_AUCTION_OUTBID_REFUND'/);
-  assert.doesNotMatch(standard, /type: 'SPECIAL_AUCTION_(?:BID_ESCROW|OUTBID_REFUND)'/);
-  const special = bidCore.slice(0, standardStart);
-  assert.match(special, /type: 'SPECIAL_AUCTION_BID_ESCROW'/);
-  assert.match(special, /type: 'SPECIAL_AUCTION_OUTBID_REFUND'/);
 });

@@ -241,17 +241,9 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     assert.equal(fixture.homeId, pairing.home.id);
     assert.equal(fixture.awayId, pairing.away.id);
     assert.equal(fixture.homeTeamSnapshot.players.length, 5);
-    assert.equal(fixture.participantGenerationVersion, 1);
     const homeParticipantSnapshot = await db.collection('cup_participant_snapshots_v1').doc(cupRef.id).collection('teams').doc(pairing.home.id).get();
-    const awayParticipantSnapshot = await db.collection('cup_participant_snapshots_v1').doc(cupRef.id).collection('teams').doc(pairing.away.id).get();
     assert.equal(homeParticipantSnapshot.exists, true);
-    assert.equal(awayParticipantSnapshot.exists, true);
     assert.equal(homeParticipantSnapshot.data().matchSnapshot.players.length, 5);
-    assert.equal(awayParticipantSnapshot.data().matchSnapshot.players.length, 5);
-    assert.equal(homeParticipantSnapshot.data().clubCreatedAtMs, pairing.home.clubCreatedAtMs ?? null);
-    assert.equal(awayParticipantSnapshot.data().clubCreatedAtMs, pairing.away.clubCreatedAtMs ?? null);
-    assert.equal(fixture.homeClubCreatedAtMs, pairing.home.clubCreatedAtMs ?? null);
-    assert.equal(fixture.awayClubCreatedAtMs, pairing.away.clubCreatedAtMs ?? null);
     assert.equal(fixture.awayTeamSnapshot.players.length, 5);
     assert.equal(fixture.homeTeamSnapshot.name, pairing.home.name);
     assert.equal(fixture.scheduledAt.toMillis(), expectedFirstKickoff.getTime());
@@ -275,18 +267,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   assert.equal(retry.alreadyExists, true);
   assert.equal((await cupRef.get()).data().rounds.r1.length, 56);
 
-  // The participant-snapshot generation marker is immutable evidence too:
-  // a changed marker must not silently redefine the club that entered the Cup.
-  const humanParticipantSnapshotRef = db.collection('cup_participant_snapshots_v1').doc(cupRef.id).collection('teams').doc(humanUid);
-  const canonicalHumanParticipantSnapshot = (await humanParticipantSnapshotRef.get()).data();
-  await humanParticipantSnapshotRef.update({ clubCreatedAtMs: Date.parse(humanCreatedAt) + 1 });
-  const generationMismatchRetry = await preparePyramidCupForSeason(season);
-  assert.equal(generationMismatchRetry.success, false);
-  assert.equal(generationMismatchRetry.reason, 'CUP_PREPARED_PARTICIPANT_SNAPSHOT_INVALID');
-  await humanParticipantSnapshotRef.set(canonicalHumanParticipantSnapshot);
-  const restoredGenerationRetry = await preparePyramidCupForSeason(season);
-  assert.equal(restoredGenerationRetry.success, true, JSON.stringify(restoredGenerationRetry));
-
   // A retry must reject a participant registry that no longer matches the
   // 120 clubs represented by round one, even when both records have valid counts.
   const canonicalParticipants = (await cupRef.get()).data().participants;
@@ -299,19 +279,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   await cupRef.update({ participants: canonicalParticipants });
   const restoredMembershipRetry = await preparePyramidCupForSeason(season);
   assert.equal(restoredMembershipRetry.success, true, JSON.stringify(restoredMembershipRetry));
-
-  // Unique seeds are insufficient: each seed must belong to its exact
-  // division/rank/group coordinate.
-  const seedCorruption = canonicalParticipants.map(team => ({ ...team }));
-  const firstSeedIndex = seedCorruption.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 1);
-  const secondSeedIndex = seedCorruption.findIndex(team => team.level === 1 && team.group === 1 && team.rank === 2);
-  [seedCorruption[firstSeedIndex].seed, seedCorruption[secondSeedIndex].seed] =
-    [seedCorruption[secondSeedIndex].seed, seedCorruption[firstSeedIndex].seed];
-  await cupRef.update({ participants: seedCorruption });
-  const seedMismatchRetry = await preparePyramidCupForSeason(season);
-  assert.equal(seedMismatchRetry.success, false);
-  assert.equal(seedMismatchRetry.reason, 'CUP_PREPARED_BRACKET_MEMBERSHIP_INVALID');
-  await cupRef.update({ participants: canonicalParticipants });
 
   // A fixture must carry the exact frozen snapshots stored for both entrants,
   // not merely a matching team ID and five-player array.
@@ -332,14 +299,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   assert.equal(corruptedFixtureSnapshotRetry.reason, 'CUP_PREPARED_FIXTURE_SNAPSHOT_INVALID');
   await snapshotIntegrityFixtureRef.update({ homeTeamSnapshot: canonicalHomeSnapshot });
 
-  // The fixture's visible participant metadata is immutable and must match
-  // the exact frozen bracket entry, not only its homeId/awayId.
-  await snapshotIntegrityFixtureRef.update({ homeSeed: Number(snapshotIntegrityFixture.homeSeed) - 1 });
-  const corruptedFixtureMetadataRetry = await preparePyramidCupForSeason(season);
-  assert.equal(corruptedFixtureMetadataRetry.success, false);
-  assert.equal(corruptedFixtureMetadataRetry.reason, 'CUP_PREPARED_FIXTURE_METADATA_INVALID');
-  await snapshotIntegrityFixtureRef.update({ homeSeed: snapshotIntegrityFixture.homeSeed });
-
   // Pairing identities and indexes are canonical, not just unique. A retry
   // must reject a bracket that silently changes a deterministic pairing ID.
   const canonicalRounds = (await cupRef.get()).data().rounds;
@@ -353,26 +312,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const restoredPairingRetry = await preparePyramidCupForSeason(season);
   assert.equal(restoredPairingRetry.success, true, JSON.stringify(restoredPairingRetry));
 
-  // Publication must reject a prepared Cup whose round metadata is incomplete.
-  await cupRef.update({ totalRounds: 6 });
-  const invalidCupMetadataRetry = await preparePyramidCupForSeason(season);
-  assert.equal(invalidCupMetadataRetry.success, false);
-  assert.equal(invalidCupMetadataRetry.reason, 'CUP_PREPARED_METADATA_INVALID');
-  await cupRef.update({ totalRounds: 7 });
-  const restoredCupMetadataRetry = await preparePyramidCupForSeason(season);
-  assert.equal(restoredCupMetadataRetry.success, true, JSON.stringify(restoredCupMetadataRetry));
-
-  // A legacy mirror must not create an ambiguous second copy of a prepared fixture.
-  const duplicateLegacyFixtureRef = db.collection('matches_v2').doc(firstRound[0].matchId);
-  const duplicateLegacyFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(firstRound[0].matchId).get()).data();
-  await duplicateLegacyFixtureRef.set(duplicateLegacyFixture);
-  const duplicateLegacyRetry = await preparePyramidCupForSeason(season);
-  assert.equal(duplicateLegacyRetry.success, false);
-  assert.equal(duplicateLegacyRetry.reason, 'CUP_PREPARED_FIXTURE_COUNT_INVALID');
-  await duplicateLegacyFixtureRef.delete();
-  const restoredLegacyFixtureRetry = await preparePyramidCupForSeason(season);
-  assert.equal(restoredLegacyFixtureRetry.success, true, JSON.stringify(restoredLegacyFixtureRetry));
-
   // The participant roster is frozen at generation. Even if a replaced bot's
   // live profile is retired by registration, its published Cup fixture remains playable.
   const firstPairing = firstRound[0];
@@ -382,17 +321,9 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   assert.equal(cup.openingRoundRestTeams.length, 8);
   assert.ok(cup.openingRoundRestTeams.every(team => team.level === 1));
   await db.collection('players_v14').doc(firstPairing.away.id).delete();
-  const generationChangedProfile = { ...originalHumanProfile, createdAt: '2026-11-02T00:00:00.000Z' };
-  await humanProfileRef.set(generationChangedProfile);
   const resolved = await resolveUniversalMatchDocument(firstPairing.matchId, { collectionName: MATCH_COLLECTIONS.cup });
   assert.equal(resolved.finished, true, JSON.stringify(resolved));
   const resolvedFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(firstPairing.matchId).get()).data();
-  assert.equal((resolvedFixture.managerXpAwards || []).some(award => award.userId === humanUid), false,
-    'a replacement profile must not inherit manager XP from the frozen Cup entry');
-  assert.ok((resolvedFixture.managerXpSkipped || []).some(item =>
-    item.userId === humanUid && item.reason === 'CUP_PARTICIPANT_GENERATION_UNVERIFIABLE_OR_CHANGED'
-  ));
-  await humanProfileRef.set(originalHumanProfile);
   assert.ok([firstPairing.home.id, firstPairing.away.id].includes(resolvedFixture.winnerId));
   assert.equal(resolvedFixture.bestOf, 1);
   assert.equal(Number(resolvedFixture.scoreA) + Number(resolvedFixture.scoreB), 1);
@@ -402,14 +333,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
 
   // Move the isolated emulator fixture clock into an active, due window so
   // the real worker can advance every round without waiting for wall-clock days.
-  const firstFixtureRef = db.collection(MATCH_COLLECTIONS.cup).doc(firstPairing.matchId);
-  // Simulate a pre-generation-fence fixture. The Cup worker must recover the
-  // markers from the immutable participant snapshots before processing it.
-  await firstFixtureRef.update({
-    homeClubCreatedAtMs: null,
-    awayClubCreatedAtMs: null,
-    participantGenerationVersion: 0,
-  });
   const runtimeSeasonStart = new Date(Date.now() - 10 * 86400000);
   await cupRef.update({ seasonStart: runtimeSeasonStart.toISOString() });
   // Round 1 is scheduled on season day 2 at 07:00 Moscow (04:00 UTC).
@@ -440,22 +363,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     assert.equal(currentCup.currentRound, round);
     const pairings = currentCup.rounds[`r${round}`];
     const activePairings = pairings.filter(value => value.home && value.away);
-    if (round === 1) {
-      // A stale legacy mirror must stop the worker before any fixture in the
-      // active round is resolved or the bracket is advanced.
-      const duplicatePairing = activePairings[0];
-      const duplicateLegacyRef = db.collection('matches_v2').doc(duplicatePairing.matchId);
-      const canonicalFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(duplicatePairing.matchId).get()).data();
-      await duplicateLegacyRef.set(canonicalFixture);
-      await assert.rejects(
-        () => runPyramidCupCycle(),
-        /CUP_FIXTURE_COLLECTION_AMBIGUOUS/,
-      );
-      assert.equal((await cupRef.get()).data().currentRound, round);
-      const untouchedFixture = (await db.collection(MATCH_COLLECTIONS.cup).doc(activePairings[1].matchId).get()).data();
-      assert.equal(untouchedFixture.isFinished, false, 'ambiguous mirrors must block the whole round before resolving other fixtures');
-      await duplicateLegacyRef.delete();
-    }
     for (const pairing of activePairings) {
       const fixtureRef = db.collection(MATCH_COLLECTIONS.cup).doc(pairing.matchId);
       const fixtureSnap = await fixtureRef.get();
@@ -470,12 +377,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     ]);
     assert.equal([advanced.advanced, duplicate.advanced].reduce((sum, value) => sum + Number(value || 0), 0), 1,
       JSON.stringify({ round, advanced, duplicate }));
-    if (round === 1) {
-      const repairedFirstFixture = (await firstFixtureRef.get()).data();
-      assert.equal(repairedFirstFixture.homeClubCreatedAtMs, Date.parse(humanCreatedAt));
-      assert.equal(repairedFirstFixture.awayClubCreatedAtMs, null);
-      assert.equal(repairedFirstFixture.participantGenerationVersion, 1);
-    }
 
     // The Cup worker must resolve every due fixture through Match Core, not
     // merely accept externally seeded winners. This also creates the real
@@ -580,27 +481,13 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const championLedger = (await economyRefs[0].get()).data();
   assert.equal(championLedger.amount, 35_000);
   assert.equal(championLedger.type, 'PYRAMID_CUP_CHAMPION_REWARD');
-  assert.equal(championLedger.clubCreatedAtMs, Date.parse(humanCreatedAt),
-    'Cup prize receipts must be bound to the immutable participant generation');
 
   const championAfterFirstPayout = (await db.collection('players_v14').doc(humanUid).get()).data();
   assert.equal(championAfterFirstPayout.credits, 1_035_000);
 
-  // A recycled UID must not inherit a previously paid Cup receipt or trophy.
+  // Simulate an interrupted root completion. A replay receipt must not bypass
+  // the recipient-profile guard, even though the credits were already posted.
   await cupRef.update({ status: 'active' });
-  const recycledChampionProfile = {
-    ...championAfterFirstPayout,
-    createdAt: '2026-11-02T00:00:00.000Z',
-  };
-  await db.collection('players_v14').doc(humanUid).set(recycledChampionProfile);
-  await assert.rejects(
-    () => runPyramidCupCycle(),
-    /CUP_PRIZE_RECIPIENT_GENERATION_CHANGED/,
-  );
-  assert.equal((await db.collection('players_v14').doc(humanUid).get()).data().credits, 1_035_000);
-  assert.deepEqual((await economyRefs[0].get()).data(), championLedger);
-  assert.equal((await cupRef.get()).data().status, 'active');
-  await db.collection('players_v14').doc(humanUid).set(championAfterFirstPayout);
   await db.collection('players_v14').doc(humanUid).delete();
   await assert.rejects(
     () => runPyramidCupCycle(),

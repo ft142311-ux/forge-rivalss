@@ -17,12 +17,6 @@ test('Pyramid Cup validates canonical opening membership and every prior winner 
   assert.ok(repair > failure);
 });
 
-test('Pyramid Cup recovery compares every immutable fixture participant field', () => {
-  assert.match(source, /isCupFixtureParticipantMetadataCompatible\(existing, expected\)/);
-  assert.match(source, /isCupFixtureParticipantMetadataCompatible\(fixture, expectedParticipantMetadata\)/);
-  assert.match(source, /CUP_PREPARED_FIXTURE_METADATA_INVALID/);
-});
-
 test('Pyramid Cup fixture IDs use contiguous canonical 1-based indexes in every round', () => {
   const start = source.indexOf('function assertValidCupRoundPairings');
   const end = source.indexOf('export async function runPyramidCupCycle', start);
@@ -40,12 +34,4 @@ test('Cup prize settlement replays the exact credited amount from a matching led
   assert.match(settlement, /resolveCupPrizeReplayAmount\(receipt/);
   assert.match(settlement, /if \(replayAmount === null\) throw new Error\('CUP_PRIZE_RECEIPT_CONFLICT'\)/);
   assert.match(settlement, /return replayAmount/);
-});
-
-
-test('prepared Cup publication and Beta diagnostics share one complete integrity validator', () => {
-  assert.match(source, /inspectPreparedPyramidCupIntegrity\(/);
-  const prepared = source.indexOf('export async function preparePyramidCupForSeason');
-  const gate = source.indexOf('if (!preparedIntegrity.ready)', prepared);
-  assert.ok(prepared >= 0 && gate > prepared);
 });

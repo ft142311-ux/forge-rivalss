@@ -3,14 +3,15 @@
 /** Read-only audit of match type separation in the local Firestore Emulator. */
 const admin = require('firebase-admin');
 const { classifyMatch } = require('./match-type-classifier.cjs');
-const PROJECT_ID = 'studio-2788872209-f7092';
+const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'demo-forge-rivals';
 const EXPECTED_HOST = '127.0.0.1:8080';
 
 if (process.env.FIRESTORE_EMULATOR_HOST !== EXPECTED_HOST) {
   console.error(`[BLOCKED] Set FIRESTORE_EMULATOR_HOST=${EXPECTED_HOST}; got ${process.env.FIRESTORE_EMULATOR_HOST || '(unset)'}`);
   process.exit(2);
 }
-if ((process.env.GCLOUD_PROJECT && process.env.GCLOUD_PROJECT !== PROJECT_ID)
+if (PROJECT_ID !== 'demo-forge-rivals'
+  || (process.env.GCLOUD_PROJECT && process.env.GCLOUD_PROJECT !== PROJECT_ID)
   || (process.env.GCP_PROJECT && process.env.GCP_PROJECT !== PROJECT_ID)
   || (process.env.GOOGLE_CLOUD_PROJECT && process.env.GOOGLE_CLOUD_PROJECT !== PROJECT_ID)) {
   console.error('[BLOCKED] Unexpected Firebase project environment variable.');

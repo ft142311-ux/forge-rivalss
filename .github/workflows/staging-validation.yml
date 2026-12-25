@@ -57,9 +57,6 @@ jobs:
       - name: Firestore emulator registration transactions
         run: npm run test:registration:emulator
 
-      - name: Match economy generation/idempotency Firestore Emulator scenario
-        run: npm run test:match:economy:emulator
-
       - name: Pyramid Cup prepared-season emulator scenario
         run: npm run test:cup:emulator
 

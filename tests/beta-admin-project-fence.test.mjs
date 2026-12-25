@@ -5,6 +5,13 @@ import test from 'node:test';
 const preflight = readFileSync(new URL('../src/app/api/admin/staging-season-one-preflight/route.ts', import.meta.url), 'utf8');
 const reset = readFileSync(new URL('../src/app/api/admin/staging-season-one-reset/route.ts', import.meta.url), 'utf8');
 
+test('Season 1 Preview reset bridge requires a verified admin token on every route', () => {
+  assert.match(preflight, /import \{ requireAdminActor \} from '\@\/lib\/server-auth'/);
+  assert.match(preflight, /async function authorizePreviewAdmin\(request: NextRequest\)/);
+  assert.match(preflight, /await requireAdminActor\(tokenMatch\[1\]\)/);
+  assert.equal((preflight.match(/await authorizePreviewAdmin\(request\)/g) || []).length, 2);
+});
+
 test('Season 1 preflight is pinned to the current Beta Firebase project and branch', () => {
   assert.match(preflight, /const EXPECTED_PROJECT = 'forge-rivals-beta'/);
   assert.match(preflight, /const EXPECTED_BRANCH = 'feature\/beta-fresh-season-one'/);

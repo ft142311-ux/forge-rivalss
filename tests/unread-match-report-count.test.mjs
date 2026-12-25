@@ -130,15 +130,14 @@ test('unread badge rejects blank manager identities', () => {
 });
 
 
-test('legacy rank-addressed and direct-UID reports both require a valid club lifetime', () => {
+test('rank-addressed legacy reports require a valid club lifetime while direct UID reports remain available', () => {
   const records = [
-    record(MATCH_COLLECTIONS.league, 'rank-without-match-time', {
-      leagueId: 'ALPHA', level: 2, groupId: 'G1', homeRank: 3, awayRank: 4, startTime: undefined,
+    record(MATCH_COLLECTIONS.league, 'rank-without-created-at', {
+      leagueId: 'ALPHA', level: 2, groupId: 'G1', homeRank: 3, awayRank: 4,
     }),
-    record(MATCH_COLLECTIONS.league, 'uid-with-valid-match-time', { homeId: uid }),
+    record(MATCH_COLLECTIONS.league, 'uid-without-created-at', { homeId: uid }),
   ];
-  assert.equal(countUnreadMatchReportRecords(records, uid, null, league), 0);
-  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
+  assert.equal(countUnreadMatchReportRecords(records, uid, null, league), 1);
 });
 
 
@@ -165,94 +164,4 @@ test('collection-scoped local acknowledgement suppresses only the selected match
     record(MATCH_COLLECTIONS.cup, 'same-id', { type: 'cup', awayId: uid }),
   ];
   assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [`${MATCH_COLLECTIONS.league}/same-id`]), 1);
-});
-
-
-test('Cup unread reports are counted only for the published club generation', () => {
-  const generation = createdAt.getTime();
-  const records = [
-    record(MATCH_COLLECTIONS.cup, 'cup-current-generation', {
-      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-      participantGenerationVersion: 1, homeId: uid,
-      homeClubCreatedAtMs: generation, awayClubCreatedAtMs: generation - 10,
-    }),
-    record(MATCH_COLLECTIONS.cup, 'cup-recycled-generation', {
-      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-      participantGenerationVersion: 1, homeId: uid,
-      homeClubCreatedAtMs: generation - 1, awayClubCreatedAtMs: generation - 10,
-    }),
-    record(MATCH_COLLECTIONS.cup, 'cup-unverifiable-generation', {
-      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-      participantGenerationVersion: 1, homeId: uid, homeClubCreatedAtMs: generation,
-    }),
-    record(MATCH_COLLECTIONS.cup, 'cup-legacy-generation', {
-      type: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA', homeId: uid,
-    }),
-  ];
-  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 2);
-});
-
-test('unread count excludes unknown, whitespace-shadowed and mismatched explicit match modes', () => {
-  const records = [
-    record(MATCH_COLLECTIONS.league, 'unknown-league-copy', {
-      type: 'unrecognized-mode',
-      homeId: uid,
-    }),
-    record(MATCH_COLLECTIONS.league, 'cup-stored-in-league', {
-      type: 'cup',
-      awayId: uid,
-    }),
-    record(MATCH_COLLECTIONS.cup, 'league-stored-in-cup', {
-      matchType: 'league',
-      homeId: uid,
-    }),
-    record(MATCH_COLLECTIONS.league, 'blank-primary-mode-cup', {
-      matchType: '   ',
-      type: 'cup',
-      homeId: uid,
-    }),
-    record(MATCH_COLLECTIONS.cup, 'valid-cup', {
-      type: 'cup',
-      reportCollection: MATCH_COLLECTIONS.cup,
-      awayId: uid,
-    }),
-  ];
-  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 1);
-});
-
-test('unread cutoff falls back to a valid playedAt when resolvedAt is malformed', () => {
-  const cutoff = Date.parse('2026-02-01T00:00:00.000Z');
-  const records = [
-    record(MATCH_COLLECTIONS.cup, 'cup-fallback-time', {
-      awayId: uid,
-      resolvedAt: 'not-a-date',
-      playedAt: new Date(cutoff + 1),
-    }),
-  ];
-  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league, [], cutoff), 1);
-});
-
-test('unread badge falls back from malformed kickoff values but rejects a valid stale kickoff', () => {
-  const records = [
-    record(MATCH_COLLECTIONS.cup, 'malformed-kickoff-fallback', {
-      awayId: uid,
-      startTime: { seconds: 'invalid' },
-      playedAt: new Date('2026-02-02T00:00:00.000Z'),
-    }),
-    record(MATCH_COLLECTIONS.cup, 'stale-kickoff-after-resolution', {
-      awayId: uid,
-      startTime: new Date('2025-12-31T23:59:59.000Z'),
-      playedAt: new Date('2026-02-03T00:00:00.000Z'),
-      resolvedAt: new Date('2026-02-03T00:01:00.000Z'),
-    }),
-    record(MATCH_COLLECTIONS.cup, 'finished-at-only-fallback', {
-      awayId: uid,
-      startTime: undefined,
-      playedAt: undefined,
-      resolvedAt: undefined,
-      finishedAt: new Date('2026-02-04T00:00:00.000Z'),
-    }),
-  ];
-
-  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 2);
 });

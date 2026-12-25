@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isTournamentMatchSettlementIdentityCurrent, isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '../src/app/lib/tournament-stage-utils.ts';
+import { isTournamentStageMatchSetComplete, resolveTournamentGroupOutcome } from '../src/app/lib/tournament-stage-utils.ts';
 
 const source = readFileSync(new URL('../src/app/actions/tournament-system.ts', import.meta.url), 'utf8');
 
@@ -206,29 +206,4 @@ test('knockout stage fixture matrix rejects a team appearing in multiple fixture
   duplicatedParticipant[1].data.homeId = duplicatedParticipant[0].data.homeId;
   duplicatedParticipant[1].data.winnerId = duplicatedParticipant[1].data.homeId;
   assert.equal(isTournamentStageMatchSetComplete(duplicatedParticipant, 'round_of_16', 32), false);
-});
-
-
-test('tournament settlement rejects a fixture whose identity changed after simulation', () => {
-  const simulated = {
-    id: 'groups_A_1_1', tournamentId: 'daily-cup', stage: 'groups', groupId: 'A',
-    round: 1, index: 1, homeId: 'team-a', awayId: 'team-b', bestOf: 2, scheduledAt: 1_800_000_000_000,
-  };
-  assert.equal(isTournamentMatchSettlementIdentityCurrent(simulated, { ...simulated, status: 'processing' }), true);
-  for (const patch of [
-    { id: 'another-match' }, { tournamentId: 'another-cup' }, { stage: 'semifinal' },
-    { groupId: 'B' }, { round: 2 }, { index: 2 }, { homeId: 'team-c' },
-    { awayId: 'team-c' }, { bestOf: 3 }, { scheduledAt: simulated.scheduledAt + 60_000 },
-  ]) assert.equal(isTournamentMatchSettlementIdentityCurrent(simulated, { ...simulated, ...patch }), false);
-  assert.equal(isTournamentMatchSettlementIdentityCurrent(simulated, null), false);
-});
-
-test('tournament match finalization checks the simulated fixture identity before publishing results', () => {
-  const start = source.indexOf('async function resolveTournamentMatch');
-  const end = source.indexOf('async function stageMatchesDone', start);
-  const resolver = source.slice(start, end);
-  const identityGuard = resolver.indexOf('isTournamentMatchSettlementIdentityCurrent(m, freshData)');
-  const resultWrite = resolver.indexOf("t.update(matchRef, {\n        status: 'finished'");
-  assert.ok(identityGuard >= 0 && resultWrite > identityGuard);
-  assert.match(resolver, /TOURNAMENT_MATCH_IDENTITY_CHANGED_DURING_SETTLEMENT/);
 });

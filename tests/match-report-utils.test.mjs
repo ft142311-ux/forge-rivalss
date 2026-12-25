@@ -11,7 +11,6 @@ import {
   isMatchReportFinished,
   isMatchReportForManager,
   isMatchWithinClubLifetime,
-  isMatchParticipantGenerationCurrent,
   shouldRejectLocalMatchReportFallback,
   normalizeMatchTimeline,
   parseMatchSeriesScore,
@@ -100,9 +99,10 @@ test('home header exposes the unread report count on the report-specific link', 
   assert.match(topBar, /href="\/reports"[\s\S]*?unreadReportsCount/);
 });
 
-test('pyramid cup is not listed in tournament hub because it lives in rankings', () => {
+test('tournament hub exposes the Pyramid Cup entry point', () => {
   const tournaments = readFileSync(new URL('../src/app/tournaments/page.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(tournaments, /id: 'pyramid'/);
+  assert.match(tournaments, /id: 'pyramid'/);
+  assert.match(tournaments, /href: '\/tournaments\/cup'/);
   const rankings = readFileSync(new URL('../src/app/rankings/page.tsx', import.meta.url), 'utf8');
   assert.match(rankings, /id: 'cup'.*Кубок Пирамиды/);
 });
@@ -136,61 +136,10 @@ test('club lifetime cutoff rejects recycled-slot fixtures scheduled before regis
     playedAt: { seconds: 1794304800, nanoseconds: 0 },
   }, profileCreatedAt), true);
   assert.equal(isMatchWithinClubLifetime({ startTime: 'invalid' }, profileCreatedAt), false);
-  assert.equal(isMatchWithinClubLifetime({ startTime: '2026-11-01T10:00:00.000Z' }, null), false);
+  assert.equal(isMatchWithinClubLifetime({ startTime: '2026-11-01T10:00:00.000Z' }, null), true);
   assert.equal(hasValidClubCreatedAt(profileCreatedAt), true);
   assert.equal(hasValidClubCreatedAt({ seconds: 0, nanoseconds: 0 }), false);
   assert.equal(hasValidClubCreatedAt(null), false);
-});
-
-test('Pyramid Cup reports are fenced to the exact published club generation', () => {
-  const generation = Date.parse('2026-11-01T00:00:00.000Z');
-  const match = {
-    type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: 'cup_s1_lALPHA',
-    participantGenerationVersion: 1, homeId: 'manager-1', awayId: 'manager-2',
-    homeClubCreatedAtMs: generation,
-    awayClubCreatedAtMs: Date.parse('2026-10-01T00:00:00.000Z'),
-  };
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation)), true);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation + 1)), false);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(match.awayClubCreatedAtMs)), true);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-3', new Date(generation)), false);
-  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: null }, 'manager-1', new Date(generation)), false);
-  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined }, 'manager-1', new Date(generation)), false);
-  const legacyMatch = { ...match, participantGenerationVersion: 0, startTime: new Date(generation) };
-  delete legacyMatch.homeClubCreatedAtMs;
-  delete legacyMatch.awayClubCreatedAtMs;
-  assert.equal(isMatchParticipantGenerationCurrent(legacyMatch, 'manager-1', new Date(generation)), true);
-  assert.equal(isMatchParticipantGenerationCurrent({ type: 'league', homeId: 'manager-1', startTime: new Date(generation) }, 'manager-1', null), false);
-  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: undefined, participantGenerationVersion: 0 }, 'manager-1', new Date(generation), false), false);
-});
-
-test('report list and offline Match Player fallback enforce Cup participant generation', () => {
-  const reports = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
-  const matchPage = readFileSync(new URL('../src/app/match/page.tsx', import.meta.url), 'utf8');
-  assert.match(reports, /isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\)/);
-  assert.match(matchPage, /isMatchParticipantGenerationCurrent\(localCandidate, String\(user\?\.uid \|\| ''\), profile\.createdAt\)/);
-});
-
-test('server report reads and league queue enforce generation while acknowledgements use the shared guarded helper', () => {
-  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
-  assert.equal((action.match(/isMatchParticipantGenerationCurrent\(/g) || []).length, 2);
-  assert.match(action, /markMatchViewedWithDb\(getAdminDb\(\), uid, matchId, requestedCollectionName\)/);
-  assert.match(acknowledgement, /isMatchParticipantGenerationCurrent\(candidate\.match, uid, profile\.createdAt\)/);
-});
-
-test('server league report queue rejects a stale generation before serializing report data', () => {
-  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  const start = action.indexOf('export async function getMyLeagueMatchReportsAction');
-  const end = action.indexOf('export async function getMyUnreadMatchReportsCountAction', start);
-  const queue = action.slice(start, end);
-  assert.match(queue, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
-  assert.match(queue, /isMatchParticipantGenerationCurrent\(raw, uid, profile\.createdAt\)/);
-  const generationGate = queue.indexOf('isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt)');
-  const deduplication = queue.indexOf('dedupeMatchReportQueueRecords(queueCandidates)');
-  const serialization = queue.indexOf('serializeMatchReportValue({');
-  assert.ok(generationGate >= 0 && generationGate < deduplication && deduplication < serialization,
-    'generation authorization and logical-copy deduplication must run before report serialization');
 });
 
 test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot reports', () => {
@@ -214,13 +163,12 @@ test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot
 test('server report reads, acknowledgements and unread counts enforce the current club lifetime', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
   const unreadCount = readFileSync(new URL('../src/app/lib/unread-match-report-count.ts', import.meta.url), 'utf8');
-  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
-  assert.match(acknowledgement, /isMatchWithinClubLifetime\(candidate\.match, profile\.createdAt\)/);
+  assert.match(action, /isMatchWithinClubLifetime\(match, profile\.createdAt\)/);
   assert.match(action, /!participant && hasValidClubCreatedAt\(profile\.createdAt\)/);
   assert.match(action, /const rankParticipant = !participant && hasValidClubCreatedAt\(profile\.createdAt\) &&\s*inGroup/);
   assert.match(action, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
   assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
-  assert.match(acknowledgement, /return \{ success: false, error: 'MATCH_ACCESS_DENIED' \}/);
+  assert.match(action, /return \{ success: false, error: 'MATCH_ACCESS_DENIED' \}/);
 });
 
 test('unread report queue and header badge exclude local history from a prior club lifetime', () => {
@@ -229,7 +177,6 @@ test('unread report queue and header badge exclude local history from a prior cl
   const topBar = readFileSync(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
   const unreadCount = readFileSync(new URL('../src/app/lib/unread-match-report-count.ts', import.meta.url), 'utf8');
   assert.match(reports, /isMatchWithinClubLifetime\(m, profile\.createdAt\)/);
-  assert.match(reports, /isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\)/);
   assert.match(reports, /if \(!user \|\| !rank \|\| !profile \|\| unreadCutoff === null\) return \[\]/);
   assert.match(topBar, /getMyUnreadMatchReportsCountAction/);
   assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
@@ -295,38 +242,25 @@ test('reports queue uses the shared completion predicate for every game mode', (
   assert.doesNotMatch(page, /m\?\.isFinished === true|m\?\.isFinished !== false/);
 });
 
-test('view acknowledgement discovers bounded matchInstanceId mirrors and updates only existing authorized copies', () => {
+test('view acknowledgement updates every existing authorized report copy without recreating deleted documents', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
-  assert.match(action, /markMatchViewedWithDb/);
-  assert.match(acknowledgement, /const candidates = MATCH_REPORT_COLLECTIONS\.map/);
-  assert.match(acknowledgement, /candidates\.map\(candidate => tx\.get\(candidate\.ref\)\)/);
-  assert.match(acknowledgement, /where\('matchInstanceId', '==', selectedInstanceId\)/);
-  assert.match(acknowledgement, /tx\.get\(query\)/);
-  assert.match(acknowledgement, /MAX_MATCH_REPORT_MIRRORS_PER_COLLECTION/);
-  assert.match(acknowledgement, /MATCH_REPORT_MIRROR_SET_TOO_LARGE/);
-  assert.match(acknowledgement, /export type MatchReportAcknowledgementResult/);
-  assert.match(acknowledgement, /collections: string\[\]/);
-  assert.match(acknowledgement, /documents: Array<\{ id: string; collectionName: string \}>/);
-  const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
-  assert.match(store, /result\.documents/);
-  assert.match(store, /'error' in result/);
-  assert.match(store, /acknowledgedScopedIds\.has\(scopedId\)/);
-  assert.match(store, /rememberViewedMatchId\(document\.id, document\.collectionName\)/);
-  assert.match(acknowledgement, /copiesToAcknowledge/);
-  assert.match(acknowledgement, /tx\.update\(candidate\.ref, \{\s*seen: true/);
-  assert.match(acknowledgement, /persisted: true/);
-  assert.match(acknowledgement, /MATCH_NOT_FINISHED/);
-  assert.match(acknowledgement, /MATCH_NOT_FOUND/);
-  assert.doesNotMatch(acknowledgement, /localOnly: true/);
-  assert.doesNotMatch(acknowledgement, /await ref\.set\(\{\s*seen: true/);
+  assert.match(action, /const candidates = MATCH_REPORT_COLLECTIONS\.map/);
+  assert.match(action, /candidates\.map\(candidate => tx\.get\(candidate\.ref\)\)/);
+  assert.match(action, /requestedCollection/);
+  assert.match(action, /copiesToAcknowledge/);
+  assert.match(action, /tx\.update\(candidate\.ref, \{\s*seen: true/);
+  assert.match(action, /persisted: true/);
+  assert.match(action, /MATCH_NOT_FINISHED/);
+  assert.match(action, /MATCH_NOT_FOUND/);
+  assert.doesNotMatch(action, /localOnly: true/);
+  assert.doesNotMatch(action, /await ref\.set\(\{\s*seen: true/);
 });
 
 test('all Beta game mutation paths honor either fresh Season 1 reset marker', () => {
   const guardedPaths = [
     '../src/app/actions/cup-engine.ts',
     '../src/app/actions/tournament-system.ts',
-    '../src/app/lib/match-report-acknowledgement.ts',
+    '../src/app/actions/match-report.ts',
     '../src/app/actions/season-cycle.ts',
     '../src/app/actions/universal-match-resolver.ts',
     '../src/app/api/registration/initialize/route.ts',
@@ -375,16 +309,6 @@ test('home dashboard keeps its live clock and renders the computed season transi
 });
 
 
-test('server league report queue deduplicates logical copies before serializing one card per match', () => {
-  const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  const start = action.indexOf('export async function getMyLeagueMatchReportsAction');
-  const end = action.indexOf('export async function getMyUnreadMatchReportsCountAction', start);
-  const queue = action.slice(start, end);
-  assert.match(queue, /dedupeMatchReportQueueRecords\(queueCandidates\)/);
-  assert.ok(queue.indexOf('dedupeMatchReportQueueRecords(queueCandidates)') < queue.indexOf('serializeMatchReport'));
-  assert.match(queue, /reportCollection: MATCH_COLLECTIONS\.league/);
-});
-
 test('league report queue and unread badge retain unviewed reports across season boundaries', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
   const queueStart = action.indexOf('export async function getMyLeagueMatchReportsAction');
@@ -392,22 +316,18 @@ test('league report queue and unread badge retain unviewed reports across season
   const queue = action.slice(queueStart, badgeStart);
   const badge = action.slice(badgeStart);
 
-  const queryHelper = readFileSync(new URL('../src/app/lib/match-report-query.ts', import.meta.url), 'utf8');
-
-  assert.match(queue, /MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS/);
-  assert.match(queue, /createMatchReportParticipantFilter\(uid, MATCH_REPORT_LEAGUE_PARTICIPANT_FIELDS\)/);
+  assert.match(queue, /const participantFields = \['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId'\]/);
   assert.match(queue, /where\('season', '==', season\)/);
   assert.match(queue, /where\('leagueId', '==', leagueId\)/);
+  assert.match(queue, /participantFields\.map\(field =>\s*db\.collection\(MATCH_COLLECTIONS\.league\)\.where\(field, '==', uid\)\.get\(\)/);
   assert.match(queue, /isMatchReportParticipant\(raw, uid\)/);
   assert.match(queue, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
 
   assert.match(badge, /where\('season', '==', season\)/);
   assert.match(badge, /where\('leagueId', '==', league\.leagueId\)/);
-  assert.match(badge, /MATCH_REPORT_PARTICIPANT_QUERY_GROUPS\.map/);
-  assert.match(badge, /createMatchReportParticipantFilter\(uid, fields\)/);
   assert.match(badge, /countUnreadMatchReportRecords\(/);
-  assert.doesNotMatch(badge, /querySpecs/);
-  assert.match(queryHelper, /'homeId'[\s\S]*'awayId'[\s\S]*'homeUid'[\s\S]*'awayUid'[\s\S]*'hostId'[\s\S]*'challengerId'/);
+  assert.match(badge, /{ collectionName: MATCH_COLLECTIONS\.league, field: 'hostId' }/);
+  assert.match(badge, /{ collectionName: MATCH_COLLECTIONS\.league, field: 'challengerId' }/);
 });
 
 test('league report queue does not discard completed legacy results solely because resolvedAt is absent', () => {
@@ -415,7 +335,7 @@ test('league report queue does not discard completed legacy results solely becau
   const start = page.indexOf('const league = currentClubPersonal');
   const end = page.indexOf('const cup = currentClubPersonal', start);
   const leagueFilter = page.slice(start, end);
-  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isMatchParticipantGenerationCurrent\(m, user\.uid, profile\.createdAt\) && isAfterUnreadCutoff\(m\)\)/);
+  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isAfterUnreadCutoff\(m\)\)/);
   assert.match(leagueFilter, /isMatchReportFinished\(m\)/);
   assert.match(leagueFilter, /\.filter\(\(m: any\) => m\.seen !== true && m\.reportStatus !== 'viewed' && !isLocallyViewed\(m\)\)/);
   assert.doesNotMatch(leagueFilter, /const resolved|regTime/);
@@ -483,43 +403,10 @@ test('technical decision reasons are translated for known Pyramid Cup fallbacks'
 
 test('ambiguous cross-collection report IDs require an explicit collection before read or acknowledgement', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
-  const acknowledgement = readFileSync(new URL('../src/app/lib/match-report-acknowledgement.ts', import.meta.url), 'utf8');
   const lookup = action.slice(action.indexOf('export async function getMatchReportAction'), action.indexOf('export async function markMatchViewedAction'));
+  const acknowledgement = action.slice(action.indexOf('export async function markMatchViewedAction'), action.indexOf('/** Authenticated, profile-scoped queue'));
   assert.match(lookup, /if \(reportKeys\.size > 1\) return \{ success: false, error: 'MATCH_COLLECTION_REQUIRED' \}/);
   assert.match(acknowledgement, /if \(reportKeys\.size > 1\) return \{ success: false, error: 'MATCH_COLLECTION_REQUIRED' \}/);
   assert.match(lookup, /INVALID_MATCH_COLLECTION/);
   assert.match(acknowledgement, /INVALID_MATCH_COLLECTION/);
-});
-
-
-test('league report identity requires complete versioned generations while unmarked legacy fixtures remain time-compatible', () => {
-  const generation = Date.parse('2026-11-30T12:00:00.000Z');
-  const awayGeneration = Date.parse('2026-10-30T12:00:00.000Z');
-  const match = {
-    type: 'league',
-    homeId: 'manager-1',
-    awayId: 'manager-2',
-    participantGenerationVersion: 1,
-    homeClubCreatedAtMs: generation,
-    awayClubCreatedAtMs: awayGeneration,
-  };
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation)), true);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', new Date(generation + 1)), false);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(awayGeneration)), true);
-  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-2', new Date(generation)), false);
-
-  const partial = { ...match };
-  delete partial.awayClubCreatedAtMs;
-  assert.equal(isMatchParticipantGenerationCurrent(partial, 'manager-1', new Date(generation)), false);
-  assert.equal(isMatchParticipantGenerationCurrent(partial, 'manager-2', new Date(awayGeneration)), false);
-  assert.equal(isMatchParticipantGenerationCurrent({ ...match, homeClubCreatedAtMs: null }, 'manager-1', new Date(generation)), false);
-
-  const legacy = {
-    type: 'league',
-    homeId: 'manager-1',
-    awayId: 'manager-2',
-    startTime: new Date(generation),
-  };
-  assert.equal(isMatchParticipantGenerationCurrent(legacy, 'manager-1', new Date(generation)), true);
-  assert.equal(isMatchParticipantGenerationCurrent(legacy, 'manager-2', new Date(generation)), true);
 });

@@ -72,6 +72,37 @@ test('CW basket uses isolated association collection and shared match resolver',
   assert.match(cron, /resolveDueAssociationMatches/);
 });
 
+test('combined match cron still resolves non-league matches when calendar maintenance is blocked', () => {
+  const route = read('src/app/api/cron/resolve-matches/route.ts');
+  assert.match(route, /resolveDueAssociationMatches/);
+  assert.match(route, /calendarBlockedResult/);
+  assert.match(route, /friendlyResult/);
+  assert.match(route, /associationResult/);
+  assert.match(route, /calendarReady/);
+  assert.match(route, /const leagueStage = \(\) => resolveDailyMatches\(\)/);
+  assert.doesNotMatch(route, /if \(!isCalendarReady\(calendar\)\) \{[\s\S]{0,300}return NextResponse\.json\([\s\S]{0,300}calendarBlockedResult\(calendar\)/);
+});
+
+test('scheduled friendly matches can be cancelled by a participant before kickoff', () => {
+  const action = read('src/app/actions/friendly-matchmaking.ts');
+  const page = read('src/app/tournaments/page.tsx');
+  assert.match(action, /export async function cancelScheduledFriendlyMatchAction/);
+  assert.match(action, /status !== 'scheduled'/);
+  assert.match(action, /scheduledAtMs <= Date\.now\(\)/);
+  assert.match(action, /cancelledBy/);
+  assert.match(action, /matchId/);
+  assert.match(page, /cancelScheduledFriendlyMatchAction/);
+  assert.doesNotMatch(page, /cancellation unavailable/);
+  assert.match(page, /myLobby\?\.matchId/);
+});
+
+test('friendly cancellation treats already terminal matches as an idempotent cleanup', () => {
+  const action = read('src/app/actions/friendly-matchmaking.ts');
+  assert.match(action, /isFriendlyMatchTerminal\(match\)/);
+  assert.match(action, /alreadyFinished/);
+  assert.match(action, /alreadyCancelled/);
+});
+
 test('AI adapter and Cup compatibility utilities use the shared engine', () => {
   for (const file of ['src/ai/flows/simulate-moba-match.ts', 'src/app/lib/cup-utils.ts']) {
     const source = read(file);

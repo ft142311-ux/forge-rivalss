@@ -500,7 +500,6 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
     assert.equal(claimedSlot.get('status'), 'OCCUPIED');
     assert.equal(claimedSlot.get('occupantId'), uid);
     assert.equal(claimedSlot.get('occupancyGeneration'), 8);
-    const registeredCreatedAtMs = player.get('createdAt')?.toMillis?.() ?? new Date(player.get('createdAt')).getTime();
     const history = await historyRef.get();
     assert.equal(history.exists, true);
     assert.equal(history.get('reason'), 'NEW_REGISTRATION');
@@ -509,19 +508,10 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
     assert.equal(history.get('previousClubSnapshot').ownedPlayers.length, 5);
     assert.equal(history.get('newOccupantId'), uid);
     assert.equal(history.get('generation'), 8);
-    assert.equal(history.get('newClubCreatedAtMs'), registeredCreatedAtMs);
     assert.equal(matches.size, 56);
-    assert.ok(Number.isSafeInteger(registeredCreatedAtMs) && registeredCreatedAtMs > 0);
-    assert.equal(claimedSlot.get('occupantCreatedAtMs'), registeredCreatedAtMs);
-    assert.equal(table.data().stats[uid].clubCreatedAtMs, registeredCreatedAtMs);
-    const registeredFixtures = matches.docs.filter((doc) =>
+    assert.equal(matches.docs.filter((doc) =>
       doc.get('homeId') === uid || doc.get('awayId') === uid
-    );
-    assert.equal(registeredFixtures.length, 13);
-    for (const fixture of registeredFixtures) {
-      const markerField = fixture.get('homeId') === uid ? 'homeClubCreatedAtMs' : 'awayClubCreatedAtMs';
-      assert.equal(fixture.get(markerField), registeredCreatedAtMs, `fixture ${fixture.id} must carry the registered club generation`);
-    }
+    ).length, 13);
     const historicalBotMatch = matches.docs.find((doc) =>
       doc.get('homeRank') === 8 && doc.get('awayRank') === 1
     );

@@ -69,6 +69,15 @@ async function main() {
   const pairSeasonCounts = new Map();
   const groupTeams = new Map();
   const groupRounds = new Map();
+  const canonicalByGroupRank = new Map();
+
+  for (const slotDoc of slotsSnap.docs) {
+    const slot = slotDoc.data() || {};
+    const group = `ALPHA:D${slot.division}:G${slot.group}`;
+    const rank = Number(slot.rank);
+    if (!Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP) continue;
+    canonicalByGroupRank.set(`${group}:R${rank}`, String(slot.occupantId || `BOT_ALPHA_L${slot.division}_G${slot.group}_R${rank}`));
+  }
 
   for (const m of matches) {
     if (matchIds.has(m.id)) { errors++; fail('duplicate match id', m.id); }
@@ -96,14 +105,29 @@ async function main() {
     if (!groupRounds.has(roundKey)) groupRounds.set(roundKey, []);
     groupRounds.get(roundKey).push(m);
 
-    for (const teamId of [m.homeId, m.awayId]) {
-      if (!teamId) continue;
+    const homeRank = Number(m.homeRank);
+    const awayRank = Number(m.awayRank);
+    for (const rank of [homeRank, awayRank]) {
+      if (!Number.isInteger(rank)) continue;
       if (!groupTeams.has(g)) groupTeams.set(g, new Set());
-      groupTeams.get(g).add(teamId);
+      groupTeams.get(g).add(rank);
+    }
+
+    // Completed fixtures retain the historical participant identity by design.
+    // Only unfinished fixtures must match the current owner of each rank.
+    if (m.isFinished !== true) {
+      const expectedHome = canonicalByGroupRank.get(`${g}:R${homeRank}`);
+      const expectedAway = canonicalByGroupRank.get(`${g}:R${awayRank}`);
+      if (expectedHome && String(m.homeId || '') !== expectedHome) {
+        errors++; fail('unfinished home owner mismatch', `${m.id}: expected ${expectedHome}, got ${m.homeId || '(missing)'}`);
+      }
+      if (expectedAway && String(m.awayId || '') !== expectedAway) {
+        errors++; fail('unfinished away owner mismatch', `${m.id}: expected ${expectedAway}, got ${m.awayId || '(missing)'}`);
+      }
     }
 
     if (m.homeId && m.awayId) {
-      const pair = [String(m.homeId), String(m.awayId)].sort().join('|');
+      const pair = [homeRank, awayRank].sort((a, b) => a - b).join('|');
       const pr = `${g}:T${round}:${pair}`;
       if (pairRoundKeys.has(pr)) {
         errors++; fail('duplicate team pair in same round', `${g} round ${round} ${pair}`);
@@ -156,11 +180,13 @@ async function main() {
       }
       const seen = new Set();
       for (const m of r) {
-        if (seen.has(m.homeId) || seen.has(m.awayId)) {
+        const homeRank = Number(m.homeRank);
+        const awayRank = Number(m.awayRank);
+        if (seen.has(homeRank) || seen.has(awayRank)) {
           errors++; fail(`${g} round ${round}`, 'team appears more than once');
         }
-        if (m.homeId) seen.add(m.homeId);
-        if (m.awayId) seen.add(m.awayId);
+        if (Number.isInteger(homeRank)) seen.add(homeRank);
+        if (Number.isInteger(awayRank)) seen.add(awayRank);
       }
       if (seen.size !== TEAMS_PER_GROUP) {
         errors++; fail(`${g} round ${round} unique teams`, `${seen.size}/${TEAMS_PER_GROUP}`);

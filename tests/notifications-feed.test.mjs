@@ -60,6 +60,24 @@ test('next match reminder uses scheduled fixture timestamps and a direct match l
   assert.match(notifications[0].description, /North Stars/);
 });
 
+test('server notifications are included, sanitized, deduplicated and routed internally', () => {
+  const notifications = buildClubNotifications({
+    today: '2026-11-29',
+    lastRewardClaimDate: '2026-11-29',
+    nowMs: NOW,
+    serverNotifications: [
+      { id: 'market-1', type: 'market', title: 'Bid outbid', description: 'Your bid was replaced', createdAt: NOW },
+      { id: 'market-1', type: 'market', title: 'Duplicate', description: 'Should collapse', createdAt: NOW + 1000 },
+      { id: 'external', type: 'system', title: 'External', description: 'No external redirect', href: 'https://example.com' },
+      { id: 'invalid', type: 'system', title: '', description: 'Missing title' },
+    ],
+  });
+  assert.equal(notifications.filter(item => item.id === 'server:market-1').length, 1);
+  assert.equal(notifications.find(item => item.id === 'server:market-1')?.href, '/transfers');
+  assert.equal(notifications.find(item => item.id === 'server:external')?.href, '/notifications');
+  assert.equal(notifications.some(item => item.id === 'server:invalid'), false);
+});
+
 
 test('club notifications respect the selected English language', () => {
   const notifications = buildClubNotifications({
@@ -94,6 +112,8 @@ test('notifications page is driven by club events, not the match report queue', 
   const page = await readFile(new URL('../src/app/notifications/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /buildClubNotifications\(/);
   assert.match(page, /receivedGifts/);
+  assert.match(page, /notifications_v7/);
+  assert.match(page, /where\('userId', '==', user\.uid\)/);
   assert.match(page, /youthAcademyDepartureHistory/);
   assert.match(page, /markAllRead/);
   assert.match(page, /clearAll/);
@@ -102,4 +122,14 @@ test('notifications page is driven by club events, not the match report queue', 
   assert.match(page, /accountReadIds/);
   assert.match(page, /accountDismissedIds/);
   assert.doesNotMatch(page, /matchHistory\.map/);
+});
+
+test('notification read state is shared with the top bar counter', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../src/app/notifications/page.tsx', import.meta.url), 'utf8');
+  const topBar = await readFile(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
+  assert.match(page, /NOTIFICATIONS_UPDATED_EVENT/);
+  assert.match(topBar, /readSavedNotificationState/);
+  assert.match(topBar, /server:\$\{item\?\.id\}/);
+  assert.match(topBar, /dismissed/);
 });

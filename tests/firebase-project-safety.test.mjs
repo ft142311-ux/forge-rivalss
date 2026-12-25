@@ -17,3 +17,10 @@ test('Firebase Emulator Suite uses the documented local-only ports', () => {
   assert.equal(firebase.emulators.functions.port, 5001);
   assert.equal(firebase.emulators.ui.port, 4000);
 });
+
+test('Firebase Emulator Suite is reachable from trusted LAN devices', () => {
+  assert.equal(firebase.emulators.auth.host, '0.0.0.0');
+  assert.equal(firebase.emulators.firestore.host, '0.0.0.0');
+  assert.equal(firebase.emulators.functions.host, '0.0.0.0');
+  assert.equal(firebase.emulators.ui.host, '0.0.0.0');
+});
