@@ -1,3 +1,5 @@
+import { resolveClubGeneration } from './club-generation';
+
 export function resolveMarketBidExpiryMs(value: unknown): number | null {
   try {
     const candidate = value as any;
@@ -69,4 +71,25 @@ export function isStandardMarketReservationOwnedByLot(
   const lockId = String(player.transferMarketId || '').trim();
   if (lockId) return lockId === marketId;
   return resolveMarketBidExpiryMs(player.onTransferUntil) === lotExpiryMs;
+}
+
+
+/** Validate the immutable seller-club generation recorded on a market lot. */
+export function hasValidMarketClubGenerationMarker(lot: any, field: string): boolean {
+  if (!lot || typeof lot !== 'object' || typeof field !== 'string' || !field.trim()) return false;
+  const marker = lot[field];
+  return typeof marker === 'number' && Number.isSafeInteger(marker) && marker > 0;
+}
+
+/** Ensure the seller profile still belongs to the club generation that listed the lot. */
+export function isMarketClubGenerationCurrent(
+  lot: any,
+  field: string,
+  sellerProfile: any,
+): boolean {
+  if (!hasValidMarketClubGenerationMarker(lot, field) ||
+      !sellerProfile || typeof sellerProfile !== 'object') return false;
+  const expected = lot[field];
+  const actual = resolveClubGeneration(sellerProfile.createdAt);
+  return actual !== null && actual === expected;
 }
