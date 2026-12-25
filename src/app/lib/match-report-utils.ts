@@ -29,6 +29,37 @@ export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): bo
   return typeof matchAt === 'number' && matchAt >= createdAt;
 }
 
+/**
+ * Rejects reports created for a previous owner of a recycled club slot.
+ * Legacy matches without generation metadata keep their historical behavior.
+ */
+export function isMatchParticipantGenerationCurrent(
+  match: any,
+  uid: string,
+  profileCreatedAt: any,
+): boolean {
+  const version = Number(match?.participantGenerationVersion || 0);
+  if (!Number.isFinite(version) || version <= 0) return true;
+
+  const managerId = String(uid || '').trim();
+  if (!managerId) return false;
+
+  const homeIds = ['homeId', 'homeUid', 'hostId'];
+  const awayIds = ['awayId', 'awayUid', 'challengerId'];
+  const isHome = homeIds.some((field) => String(match?.[field] ?? '').trim() === managerId);
+  const isAway = awayIds.some((field) => String(match?.[field] ?? '').trim() === managerId);
+  if (isHome === isAway) return false;
+
+  const profileCreatedAtMs = timestampToMillis(profileCreatedAt);
+  const participantCreatedAtMs = Number(
+    isHome ? match?.homeClubCreatedAtMs : match?.awayClubCreatedAtMs,
+  );
+  return Number.isFinite(profileCreatedAtMs) &&
+    profileCreatedAtMs > 0 &&
+    Number.isFinite(participantCreatedAtMs) &&
+    participantCreatedAtMs === profileCreatedAtMs;
+}
+
 export function resolveMatchSimulation(matchData: any): any | null {
   if (!matchData) return null;
   return matchData.simulation || {
