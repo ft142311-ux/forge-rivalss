@@ -43,7 +43,7 @@ export async function getSeasonHistoryPageAction(idToken: string, beforeSeason?:
       success: true,
       archives: page.map((archive: any) => ({
         seasonNumber: Number(archive.sourceSeason),
-        status: isCompletedSeasonArchive(archive) ? 'completed' : 'recovered',
+        status: isCompletedSeasonArchive(archive) ? 'completed' as const : 'recovered' as const,
         completedAt: toIso(archive.completedAt || archive.recoveredAt),
         expectedMatches: Number(archive.expectedMatches || 0),
         finishedMatches: Number(archive.finishedMatches || 0),
