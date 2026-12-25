@@ -50,7 +50,7 @@ export function resolveAuctionPrice(currentBid: unknown, startingPrice: unknown,
   return amount;
 }
 
-function resolveRecordedEscrowAmount(value: unknown): number {
+export function resolveRecordedAuctionEscrowAmount(value: unknown): number {
   if (value === undefined || value === null || value === '') return 0;
   if (typeof value !== 'number' && typeof value !== 'string') {
     throw new Error('AUCTION_ESCROW_AMOUNT_INVALID');
@@ -133,7 +133,7 @@ export function resolveAuctionEscrow({
   bidderId: string;
   buyerExists: boolean;
 }) {
-  const amount = resolveRecordedEscrowAmount(escrowedAmount);
+  const amount = resolveRecordedAuctionEscrowAmount(escrowedAmount);
   if (amount <= 0) {
     return { amount: 0, hasRecordedEscrow: false, hasValidEscrow: false };
   }
@@ -167,7 +167,7 @@ export function resolvePreviousAuctionBidEscrow({
   currentBid: number;
   previousBidderId: string;
 }) {
-  const amount = resolveRecordedEscrowAmount(escrowedAmount);
+  const amount = resolveRecordedAuctionEscrowAmount(escrowedAmount);
   if (amount <= 0) return 0;
   if (escrowCurrency !== currency) {
     throw new Error('AUCTION_ESCROW_CURRENCY_MISMATCH');
