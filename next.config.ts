@@ -3,6 +3,15 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   // Standalone output keeps the OCI runtime image small and self-contained.
   output: 'standalone',
+  // Firebase Admin's auth dependency graph uses lazy CommonJS loading. Include
+  // the exact runtime packages so Vercel's file tracer does not omit them.
+  outputFileTracingIncludes: {
+    '/*': [
+      './node_modules/jwks-rsa/**',
+      './node_modules/lru-memoizer/**',
+      './node_modules/lru-cache/**',
+    ],
+  },
   images: {
     unoptimized: true,
     remotePatterns: [
