@@ -68,7 +68,7 @@ export default function MatchSettlementDiagnosticsPage() {
     <main className="mx-auto min-h-screen w-full max-w-5xl px-5 py-10 text-slate-100">
       <header className="mb-7">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Forge-Rivals · Beta Preview · Read only</p>
-        <h1 className="mt-2 text-3xl font-bold">Диагностика матчей</h1>
+        <h1 className="mt-2 text-3xl font-bold">Диагностика матчей</h1>\n        <a href="/admin/pro-players" className="mt-4 inline-flex rounded-lg border border-cyan-800 px-4 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-950/50">База профессиональных игроков</a>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
           Проверка незавершённых матчей лиги и Кубка Пирамиды, сроков, зависших обработок и блокировки перехода сезона.
           Страница ничего не исправляет и не изменяет в Firestore.
