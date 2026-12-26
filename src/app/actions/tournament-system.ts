@@ -49,7 +49,7 @@ type Team = {
   players?: any[];
   lineup?: any;
   clubName?: string;
-  clubCreatedAtMs?: number;
+  clubCreatedAtMs?: number | null;
 };
 
 function moscowDateAt(dateString: string, hhmm: string) {
