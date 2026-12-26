@@ -20,9 +20,10 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const isSetupPage = pathname === '/setup';
   const isBetaSeasonOneResumePage = pathname === '/admin/beta-season-one-resume';
   const isMatchSettlementDiagnosticsPage = pathname === '/admin/match-settlement-diagnostics';
+  const isProPlayersAdminPage = pathname === '/admin/pro-players';
 
   useEffect(() => {
-    if (isBetaSeasonOneResumePage || isMatchSettlementDiagnosticsPage || !isLoaded || isUserLoading) return;
+    if (isBetaSeasonOneResumePage || isMatchSettlementDiagnosticsPage || isProPlayersAdminPage || !isLoaded || isUserLoading) return;
 
     if (!user) {
       if (!isAuthPage) router.replace('/auth/login');
@@ -47,7 +48,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   // Operational recovery is isolated from the account/profile gate.
   // Preview deployment and server-side project/branch/secret fences protect its API.
-  if (isBetaSeasonOneResumePage || isMatchSettlementDiagnosticsPage) {
+  if (isBetaSeasonOneResumePage || isMatchSettlementDiagnosticsPage || isProPlayersAdminPage) {
     return <div className="min-h-screen">{children}</div>;
   }
 
