@@ -147,6 +147,7 @@ export default function BetaSeasonOneResumePage() {
     <main className="mx-auto min-h-screen w-full max-w-3xl px-5 py-10 text-slate-100">
       <header className="mb-8">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-cyan-300">Forge-Rivals · Beta Preview</p>
+        <a href="/admin/pro-players" className="mb-4 inline-flex rounded-lg border border-cyan-800 px-4 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-950/50">База профессиональных игроков</a>
         <h1 className="mt-3 text-3xl font-bold">Создание нового Season 1</h1>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
           Защищённый запуск создаёт новый мир только в Firebase-проекте Beta. Старые аккаунты и клубы не переносятся.
