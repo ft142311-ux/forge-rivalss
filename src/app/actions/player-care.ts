@@ -12,6 +12,7 @@ import {
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { readCurrencyBalance } from '@/app/lib/currency-balance';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
@@ -69,7 +70,7 @@ async function commitCarePurchase(
     }
 
     const profile = profileSnap.data() || {};
-    const balance = safeNumber(profile[currency]);
+    const balance = readCurrencyBalance(profile[currency]);
     if (balance < cost) throw new Error('INSUFFICIENT_FUNDS');
 
     const mutation = mutate(profile);
