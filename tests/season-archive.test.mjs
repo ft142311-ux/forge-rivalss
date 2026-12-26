@@ -208,7 +208,7 @@ test('archive pruning fails closed for malformed, partial, and unmarked recovere
   ], 4, null).reason, 'RECOVERED_ARCHIVE_SKIP_MARKER_MISSING');
 });
 
-test('recovered archive cannot be pruned from a pending activation marker', async () => {
+test('recovered archive is retained after a verified skip marker', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const startingParticipants = Object.fromEntries(expectedRolloverGroups().map(group => [group,
     Array.from({ length: 8 }, (_, i) => ({ id: `${group}-S2-${i + 1}`, rank: i + 1 }))]));
@@ -230,10 +230,10 @@ test('recovered archive cannot be pruned from a pending activation marker', asyn
     { id: 'S2', archive: recovered, matches: [], historyStatus: 'SKIPPED' },
   ], 4, null);
   assert.equal(finalized.ready, true);
-  assert.deepEqual(finalized.pruneIds, ['S2']);
+  assert.deepEqual(finalized.pruneIds, []);
 });
 
-test('recovered archive cleanup does not resume a legacy prune intent with a pending skip marker', async () => {
+test('legacy prune intent cannot delete a recovered archive', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const startingParticipants = Object.fromEntries(expectedRolloverGroups().map(group => [group,
     Array.from({ length: 8 }, (_, i) => ({ id: `${group}-S2-${i + 1}`, rank: i + 1 }))]));
@@ -256,10 +256,10 @@ test('recovered archive cleanup does not resume a legacy prune intent with a pen
     { id: 'S2', archive: recovered, matches: [], historyStatus: 'SKIPPED' },
   ], 4, null);
   assert.equal(finalized.ready, true);
-  assert.deepEqual(finalized.pruneIds, ['S2']);
+  assert.deepEqual(finalized.pruneIds, []);
 });
 
-test('matching legacy prune intent safely resumes deletion of an older archive', async () => {
+test('matching legacy prune intent cannot delete completed archive history', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const first = makeSeasonArchive(1);
   first.archive.status = 'completed';
@@ -276,12 +276,12 @@ test('matching legacy prune intent safely resumes deletion of an older archive',
     { id: 'S2', archive: second.archive, matches: second.matches },
   ], 4, 2);
   assert.equal(result.ready, true);
-  assert.deepEqual(result.pruneIds, ['S1']);
+  assert.deepEqual(result.pruneIds, []);
 });
 
 
 
-test('legacy prune metadata with mismatched intent fails closed', async () => {
+test('legacy prune metadata is ignored while archives remain fully validated', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const first = makeSeasonArchive(1);
   first.archive.status = 'completed';
@@ -304,13 +304,13 @@ test('legacy prune metadata with mismatched intent fails closed', async () => {
       { id: 'S1', archive, matches: first.matches },
       { id: 'S2', archive: second.archive, matches: second.matches },
     ], 4, 2);
-    assert.equal(result.ready, false);
-    assert.equal(result.reason, 'ARCHIVE_PRUNE_MARKER_CONFLICT');
+    assert.equal(result.ready, true);
     assert.deepEqual(result.pruneIds, []);
+    assert.deepEqual(result.completedSeasons, [1, 2]);
   }
 });
 
-test('a legacy prune marker cannot delete the newest retained completed archive', async () => {
+test('legacy prune markers never delete even the retained completed archive', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const retained = makeSeasonArchive(2);
   retained.archive.status = 'completed';
@@ -323,8 +323,7 @@ test('a legacy prune marker cannot delete the newest retained completed archive'
   const result = resolveArchivePrunePlan([
     { id: 'S2', archive: retained.archive, matches: retained.matches },
   ], 4, 2);
-  assert.equal(result.ready, false);
-  assert.equal(result.reason, 'RETAINED_ARCHIVE_MARKED_FOR_PRUNING');
+  assert.equal(result.ready, true);
   assert.deepEqual(result.pruneIds, []);
 });
 
