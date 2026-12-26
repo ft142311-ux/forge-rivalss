@@ -1,0 +1,42 @@
+name: Pro player admin validation
+
+on:
+  push:
+    branches:
+      - feature/admin-pro-player-database
+  pull_request:
+    branches:
+      - feature/beta-fresh-season-one
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pro-player-admin-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Admin feature typecheck, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+      GCLOUD_PROJECT: demo-forge-rivals
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: TypeScript
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Core regression
+        run: npm run test:core
+      - name: Production build
+        run: npm run build
