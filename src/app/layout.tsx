@@ -26,9 +26,10 @@ function GameInterface({ children }: { children: React.ReactNode }) {
   const isAuthOrSetup = pathname?.startsWith('/auth') || pathname === '/setup';
   const isBetaSeasonOneResumePage = pathname === '/admin/beta-season-one-resume';
   const isMatchSettlementDiagnosticsPage = pathname === '/admin/match-settlement-diagnostics';
+  const isProPlayersAdminPage = pathname === '/admin/pro-players';
 
   // Keep operational recovery independent from game-store/world hydration.
-  if (isBetaSeasonOneResumePage || isMatchSettlementDiagnosticsPage) {
+  if (isBetaSeasonOneResumePage || isMatchSettlementDiagnosticsPage || isProPlayersAdminPage) {
     return <main className="min-h-screen">{children}</main>;
   }
 
