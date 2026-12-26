@@ -56,21 +56,27 @@ jobs:
         run: npm test
 
       - name: Firestore emulator registration transactions
+        if: always() && !cancelled()
         run: npm run test:registration:emulator
 
       - name: Pyramid Cup prepared-season emulator scenario
+        if: always() && !cancelled()
         run: npm run test:cup:emulator
 
       - name: Fresh Season 1 reset Firestore emulator scenario
+        if: always() && !cancelled()
         run: ./node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-forge-rivals-reset-test "node --conditions=react-server --import tsx --test tests/fresh-season-one-reset-emulator.integration.test.mjs"
 
       - name: Full Season 1 to Season 2 lifecycle emulator acceptance
+        if: always() && !cancelled()
         run: npm run test:season:lifecycle:emulator
 
       - name: Production build
+        if: always() && !cancelled()
         run: npm run build
 
       - name: Production dependency security gate
+        if: always() && !cancelled()
         run: npm audit --omit=dev --audit-level=high
 
   control-validation:
