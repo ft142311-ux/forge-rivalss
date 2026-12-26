@@ -5,6 +5,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
+import { readCurrencyBalance } from '@/app/lib/currency-balance';
 
 const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 const text = (value: unknown, max = 80) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -63,7 +64,7 @@ export async function createAssociationAction(idToken: string, name: string, des
       const lastJoin = profile.lastJoinedAssocAt ? new Date(profile.lastJoinedAssocAt).getTime() : 0;
       if (Number.isFinite(lastJoin) && Date.now() < lastJoin + COOLDOWN_MS) throw new Error('ASSOCIATION_JOIN_COOLDOWN');
       if (!resolveClubEntitlements(profile).canCreateAssociation) throw new Error('CREATE_LICENSE_REQUIRED');
-      const crystals = Number(profile.crystals || 0);
+      const crystals = readCurrencyBalance(profile.crystals);
       if (!Number.isFinite(crystals) || crystals < 500) throw new Error('INSUFFICIENT_CRYSTALS');
       const now = isoNow();
       const displayName = text(profile.displayName, 80) || 'Manager';
