@@ -1,9 +1,19 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // SSR необходим для работы Server Actions и API в Firebase App Hosting
+  // Standalone output keeps the OCI runtime image small and self-contained.
+  output: 'standalone',
+  // Firebase Admin's auth dependency graph uses lazy CommonJS loading. Include
+  // the exact runtime packages so Vercel's file tracer does not omit them.
+  outputFileTracingIncludes: {
+    '/*': [
+      './node_modules/jwks-rsa/**',
+      './node_modules/lru-memoizer/**',
+      './node_modules/lru-cache/**',
+    ],
+  },
   images: {
-    unoptimized: true, 
+    unoptimized: true,
     remotePatterns: [
       { protocol: 'https', hostname: 'placehold.co' },
       { protocol: 'https', hostname: 'images.unsplash.com' },

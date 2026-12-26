@@ -353,7 +353,7 @@ export async function completeRecoveredSeasonTwo() {
     }
 
     const unresolved = leagueMatches.filter((doc: any) => !isValidSeasonTwoRecoveryResult(doc.data() || {}));
-    let simulationErrors: Array<{ matchId: string; error: string }> = [];
+    const simulationErrors: Array<{ matchId: string; error: string }> = [];
     await runWithConcurrency(unresolved, 5, async (doc: any) => {
       try {
         const result = await resolveUniversalMatchDocument(doc.id, { requireDue: true, rolloverLock: { ownerId: lock.ownerId, token: lock.token } });

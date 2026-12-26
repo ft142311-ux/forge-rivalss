@@ -176,7 +176,7 @@ export default function ItemsKnowledgePage() {
                   <Badge className="bg-secondary text-[6px] font-black uppercase tracking-tighter border-white/5">{item.type}</Badge>
                 </div>
                 <p className="text-[10px] text-muted-foreground italic leading-relaxed mb-2">
-                  "{item.desc}"
+                   &ldquo;{item.desc}&rdquo;
                 </p>
                 <div className="flex items-center gap-1.5 text-yellow-500 font-mono text-[10px] font-black">
                   <div className="w-3 h-3 rounded-full bg-yellow-500/20 flex items-center justify-center">

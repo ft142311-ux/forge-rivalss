@@ -23,6 +23,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { doc } from 'firebase/firestore';
 import { COUNTRIES } from '@/app/lib/countries-data';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { Badge } from '@/components/ui/badge';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { releasePlayerSlot } from '@/app/actions/season-init';
@@ -46,6 +47,7 @@ export default function ProfilePage() {
     isPremium, premiumUntil, resetProfile, trophies, receivedGifts = [], claimGift
   } = useGameState();
   const { user, isUserLoading } = useUser();
+  const vipFallback = { activeLicenseTier, isPremium, premiumUntil };
   const auth = useAuth();
   const db = useFirestore();
   const router = useRouter();
@@ -55,6 +57,12 @@ export default function ProfilePage() {
   const [isResetting, setIsResetting] = useState(false);
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [isClaiming, setIsClaiming] = useState<string | null>(null);
+  const [entitlementNow, setEntitlementNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setEntitlementNow(Date.now()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const userRef = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
@@ -62,6 +70,11 @@ export default function ProfilePage() {
   }, [db, user?.uid]);
   
   const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
+  const entitlements = resolveClubEntitlements(profile ?? vipFallback, entitlementNow);
+  const vipActive = entitlements.isVip;
+  const vipExpiryLabel = entitlements.vipUntil
+    ? new Date(entitlements.vipUntil).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
 
   useEffect(() => {
     if (!isUserLoading && !user) {
@@ -86,13 +99,13 @@ export default function ProfilePage() {
     const infraPoints = totalInfraLevels * 150;
     const proPlayerPoints = ownedPlayers.filter(p => p.isPro).length * 5000;
     const fanPoints = Math.floor((arena.capacity || 5000) * 0.5);
-    const premiumPoints = isPremium ? 25000 : 0;
+    const premiumPoints = vipActive ? 25000 : 0;
     let licensePoints = 0;
     if (activeLicenseTier === 3) licensePoints = 5000;
     else if (activeLicenseTier === 2) licensePoints = 15000;
     else if (activeLicenseTier === 1) licensePoints = 35000;
     return 5000 + leaguePoints + infraPoints + proPlayerPoints + fanPoints + premiumPoints + licensePoints;
-  }, [arena, hq, bootcamp, academy, medical, activeLicenseTier, leagueLevel, isPremium, ownedPlayers]);
+  }, [arena, hq, bootcamp, academy, medical, activeLicenseTier, leagueLevel, vipActive, ownedPlayers]);
 
   const currentXp = experiencePoints || 0;
   const xpThreshold = getLevelThreshold(managerLevel || 1);
@@ -196,8 +209,8 @@ export default function ProfilePage() {
       <header className="flex flex-col items-center mb-10 relative">
         <Button variant="ghost" size="icon" className="absolute left-0 top-0 rounded-full" onClick={() => router.push('/')}><ChevronLeft className="w-6 h-6" /></Button>
         <div className="relative group mb-4">
-          <div className={cn("absolute -inset-4 rounded-full blur-2xl transition-all", isPremium ? "bg-accent/30 group-hover:bg-accent/40" : "bg-primary/20 group-hover:bg-primary/30")}></div>
-          <div className={cn("w-24 h-24 rounded-full flex items-center justify-center shadow-2xl relative z-10 border-2", isPremium ? "bg-gradient-to-br from-accent to-blue-600 border-accent/40" : "bg-gradient-to-br from-primary to-accent border-white/10")}>
+          <div className={cn("absolute -inset-4 rounded-full blur-2xl transition-all", vipActive ? "bg-accent/30 group-hover:bg-accent/40" : "bg-primary/20 group-hover:bg-primary/30")}></div>
+          <div className={cn("w-24 h-24 rounded-full flex items-center justify-center shadow-2xl relative z-10 border-2", vipActive ? "bg-gradient-to-br from-accent to-blue-600 border-accent/40" : "bg-gradient-to-br from-primary to-accent border-white/10")}>
             <User className="w-12 h-12 text-white" />
           </div>
           <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-background border border-white/10 px-3 py-0.5 rounded-full z-20 shadow-xl">
@@ -213,6 +226,21 @@ export default function ProfilePage() {
             <p className="text-[10px] text-muted-foreground uppercase font-black tracking-[0.2em] opacity-60 flex items-center justify-center gap-2">
               <MapPin className="w-3 h-3 text-primary" /> {country || profile?.country || 'International'}
             </p>
+            <div className="flex items-center justify-center gap-2 mt-1">
+              <Badge variant="outline" className="text-[8px] border-primary/30 text-primary uppercase font-black">{entitlements.licenseName}</Badge>
+              {vipActive && <Badge className="text-[8px] bg-yellow-500 text-black uppercase font-black"><Crown className="w-3 h-3 mr-1" />VIP</Badge>}
+            </div>
+            <div className="mt-2 text-center space-y-1">
+              <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+                {language === 'ru' ? 'Лимит состава' : 'Senior roster limit'}: {entitlements.squadLimit}
+                {' · '}{entitlements.managerXpMultiplier}x XP
+              </p>
+              {vipActive && vipExpiryLabel && (
+                <p className="text-[9px] font-semibold text-yellow-500">
+                  {language === 'ru' ? 'VIP действует до' : 'VIP active until'}: {vipExpiryLabel}
+                </p>
+              )}
+            </div>
           </div>
         </div>
         <div className="w-full max-w-[240px] mt-6 space-y-2">

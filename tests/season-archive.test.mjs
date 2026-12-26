@@ -108,6 +108,19 @@ test('archive list hides preparing, incomplete, and malformed future seasons and
   assert.notEqual(listed[0].marker, 'duplicate');
 });
 
+test('archive UI exposes every completed season in newest-first order', () => {
+  const archives = [1, 2, 3].map(season => {
+    const archive = makeSeasonArchive(season).archive;
+    archive.status = 'completed';
+    archive.completedAt = new Date().toISOString();
+    return archive;
+  });
+
+  assert.deepEqual(getVisibleSeasonArchives(archives).map(item => item.sourceSeason), [3, 2, 1]);
+  assert.deepEqual(getCompletedSeasonArchives(archives).map(item => item.sourceSeason), [3, 2, 1],
+    'internal validation can still inspect every archive before rolling cleanup');
+});
+
 test('recovered archive is visible but never treated as a completed season or final standings', () => {
   const startingParticipants = Object.fromEntries(expectedRolloverGroups().map(group => [group,
     Array.from({ length: 8 }, (_, i) => ({ id: `${group}-S2-${i + 1}`, rank: i + 1, name: `${group} team ${i + 1}` }))]));
@@ -152,7 +165,7 @@ test('recovered archive rejects invalid counters, timestamps, metadata, extra gr
 
 
 
-test('archive pruning retains the newest completed archive and only prunes fully verified older archives', async () => {
+test('archive cleanup validates all completed archives and never schedules historical deletion', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const first = makeSeasonArchive(1);
   first.archive.status = 'completed';
@@ -165,7 +178,7 @@ test('archive pruning retains the newest completed archive and only prunes fully
     { id: 'S2', archive: second.archive, matches: second.matches },
   ], 4, 2);
   assert.equal(result.ready, true);
-  assert.deepEqual(result.pruneIds, ['S1']);
+  assert.deepEqual(result.pruneIds, []);
   assert.equal(result.retainedArchiveSeason, 2);
 });
 
@@ -195,7 +208,7 @@ test('archive pruning fails closed for malformed, partial, and unmarked recovere
   ], 4, null).reason, 'RECOVERED_ARCHIVE_SKIP_MARKER_MISSING');
 });
 
-test('recovered archive cannot be pruned from a pending activation marker', async () => {
+test('recovered archive is retained after a verified skip marker', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const startingParticipants = Object.fromEntries(expectedRolloverGroups().map(group => [group,
     Array.from({ length: 8 }, (_, i) => ({ id: `${group}-S2-${i + 1}`, rank: i + 1 }))]));
@@ -217,10 +230,10 @@ test('recovered archive cannot be pruned from a pending activation marker', asyn
     { id: 'S2', archive: recovered, matches: [], historyStatus: 'SKIPPED' },
   ], 4, null);
   assert.equal(finalized.ready, true);
-  assert.deepEqual(finalized.pruneIds, ['S2']);
+  assert.deepEqual(finalized.pruneIds, []);
 });
 
-test('recovered archive cleanup does not resume a legacy prune intent with a pending skip marker', async () => {
+test('legacy prune intent cannot delete a recovered archive', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const startingParticipants = Object.fromEntries(expectedRolloverGroups().map(group => [group,
     Array.from({ length: 8 }, (_, i) => ({ id: `${group}-S2-${i + 1}`, rank: i + 1 }))]));
@@ -243,10 +256,10 @@ test('recovered archive cleanup does not resume a legacy prune intent with a pen
     { id: 'S2', archive: recovered, matches: [], historyStatus: 'SKIPPED' },
   ], 4, null);
   assert.equal(finalized.ready, true);
-  assert.deepEqual(finalized.pruneIds, ['S2']);
+  assert.deepEqual(finalized.pruneIds, []);
 });
 
-test('archive pruning resumes interrupted subcollection deletion only with a matching intent marker', async () => {
+test('matching legacy prune intent cannot delete completed archive history', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const first = makeSeasonArchive(1);
   first.archive.status = 'completed';
@@ -263,12 +276,12 @@ test('archive pruning resumes interrupted subcollection deletion only with a mat
     { id: 'S2', archive: second.archive, matches: second.matches },
   ], 4, 2);
   assert.equal(result.ready, true);
-  assert.deepEqual(result.pruneIds, ['S1']);
+  assert.deepEqual(result.pruneIds, []);
 });
 
 
 
-test('archive pruning refuses to resume an interrupted deletion when any intent fence field changed', async () => {
+test('legacy prune metadata is ignored while archives remain fully validated', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const first = makeSeasonArchive(1);
   first.archive.status = 'completed';
@@ -288,16 +301,16 @@ test('archive pruning refuses to resume an interrupted deletion when any intent 
   ];
   for (const archive of variants) {
     const result = resolveArchivePrunePlan([
-      { id: 'S1', archive, matches: [] },
+      { id: 'S1', archive, matches: first.matches },
       { id: 'S2', archive: second.archive, matches: second.matches },
     ], 4, 2);
-    assert.equal(result.ready, false);
-    assert.equal(result.reason, 'ARCHIVE_PRUNE_MARKER_CONFLICT');
+    assert.equal(result.ready, true);
     assert.deepEqual(result.pruneIds, []);
+    assert.deepEqual(result.completedSeasons, [1, 2]);
   }
 });
 
-test('archive pruning never resumes deletion of the newest retained completed archive', async () => {
+test('legacy prune markers never delete even the retained completed archive', async () => {
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   const retained = makeSeasonArchive(2);
   retained.archive.status = 'completed';
@@ -310,8 +323,7 @@ test('archive pruning never resumes deletion of the newest retained completed ar
   const result = resolveArchivePrunePlan([
     { id: 'S2', archive: retained.archive, matches: retained.matches },
   ], 4, 2);
-  assert.equal(result.ready, false);
-  assert.equal(result.reason, 'RETAINED_ARCHIVE_MARKED_FOR_PRUNING');
+  assert.equal(result.ready, true);
   assert.deepEqual(result.pruneIds, []);
 });
 
@@ -345,4 +357,40 @@ test('recovered season archive refuses incomplete or duplicate starting particip
   });
   assert.equal(result.ready, false);
   assert.equal(result.reason, 'CARRY_FORWARD_TEAM_OR_RANK_CONFLICT');
+});
+
+
+test('archive retention preserves every verified season after many transitions', async () => {
+  const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
+  const seasons = Array.from({ length: 5 }, (_, index) => makeSeasonArchive(index + 1));
+  const archives = seasons.map((entry, index) => {
+    entry.archive.status = 'completed';
+    entry.archive.completedAt = new Date(Date.UTC(2026, 0, index + 1)).toISOString();
+    return { id: `S${index + 1}`, archive: entry.archive, matches: entry.matches };
+  });
+  const result = resolveArchivePrunePlan(archives, 6, 5);
+  assert.equal(result.ready, true);
+  assert.equal(result.retainedArchiveSeason, 5);
+  assert.deepEqual(result.pruneIds, []);
+});
+
+
+test('historical archive cleanup fails closed if any prior season is missing', async () => {
+  const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
+  const seasons = Array.from({ length: 5 }, (_, index) => makeSeasonArchive(index + 1));
+  const archives = seasons.map((entry, index) => {
+    entry.archive.status = 'completed';
+    entry.archive.completedAt = new Date(Date.UTC(2026, 0, index + 1)).toISOString();
+    return { id: `S${index + 1}`, archive: entry.archive, matches: entry.matches };
+  });
+
+  const intact = resolveArchivePrunePlan(archives, 6, 5);
+  assert.equal(intact.ready, true);
+  assert.deepEqual(intact.pruneIds, []);
+  assert.deepEqual(intact.completedSeasons, [1, 2, 3, 4, 5]);
+
+  const incompletePrior = { ...archives[0], matches: archives[0].matches.slice(0, 100) };
+  const invalidHistory = resolveArchivePrunePlan([incompletePrior, ...archives.slice(1)], 6, 5);
+  assert.equal(invalidHistory.ready, false);
+  assert.equal(invalidHistory.reason, 'HISTORICAL_ARCHIVE_INVALID');
 });

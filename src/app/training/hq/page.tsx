@@ -19,6 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { PlaceHolderImages } from '@/app/lib/placeholder-images';
+import { getInfrastructureConstructionQuote } from '@/app/lib/infrastructure-construction';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -28,11 +29,19 @@ const ACCEL_CREWS = [
 
 export default function HQPage() {
   const { 
-    hq, credits, crystals, startHQConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
+    hq, staff, credits, crystals, startHQConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
   } = useGameState();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
+  const selectedConstructionQuote = useMemo(() => {
+    if (!selectedFacility) return null;
+    try {
+      return getInfrastructureConstructionQuote('hq', selectedFacility, (hq as any)[selectedFacility], { hq, staff });
+    } catch {
+      return null;
+    }
+  }, [selectedFacility, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -81,11 +90,11 @@ export default function HQPage() {
       finishAt: "Finalizing at",
       facilities: "Department Upgrades",
       items: {
-        hrLevel: { label: "HR Department", desc: "Allows hiring the necessary number of professional staff members." },
-        financeLevel: { label: "Finance Dept", desc: "Provides discounts on building and facility maintenance." },
-        scoutsLevel: { label: "Scouting Center", desc: "Provides intelligence on opponents and detailed player search." },
-        pressOfficeLevel: { label: "Press Service", desc: "Interaction with the fan movement and attracting new supporters." },
-        adminLevel: { label: "Administration", desc: "Increases manager experience (XP) gained from each match." }
+        hrLevel: { label: "HR Department", desc: "Sets staff capacity to level + 1, with a minimum of 2 employees." },
+        financeLevel: { label: "Finance Dept", desc: "Reduces construction costs by 1% per level, capped at 20%." },
+        scoutsLevel: { label: "Scouting Center", desc: "Unlocks the analyst role, whose match-analysis bonus strengthens the team." },
+        pressOfficeLevel: { label: "Press Service", desc: "Boosts fan-group growth by 1% per level (max 25%) and TV revenue." },
+        adminLevel: { label: "Administration", desc: "Adds 1% manager XP from matches per level, capped at 20%." }
       }
     },
     ru: {
@@ -108,11 +117,11 @@ export default function HQPage() {
       finishAt: "Завершение в",
       facilities: "Улучшение отделов",
       items: {
-        hrLevel: { label: "Отдел кадров", desc: "Позволяет нанимать необходимое количество профессионального персонала." },
-        financeLevel: { label: "Финансы", desc: "Дает скидки на обслуживание построек и объектов базы." },
-        scoutsLevel: { label: "Скауты", desc: "Развед-информация о сопернике и детальный поиск игроков на рынке." },
-        pressOfficeLevel: { label: "Пресс-служба", desc: "Взаимодействие с фан-движением и привлечение новых болельщиков." },
-        adminLevel: { label: "Администрация", desc: "Увеличивает опыт менеджера, получаемый с каждым сыгранным матчем." }
+        hrLevel: { label: "Отдел кадров", desc: "Вместимость персонала равна уровню +1, минимум 2 сотрудника." },
+        financeLevel: { label: "Финансы", desc: "Снижает стоимость строительства на 1% за уровень, максимум на 20%." },
+        scoutsLevel: { label: "Скауты", desc: "Открывает найм аналитика: его бонус усиливает команду в матчах." },
+        pressOfficeLevel: { label: "Пресс-служба", desc: "Увеличивает прирост фан-групп на 1% за уровень (до 25%) и доход от ТВ." },
+        adminLevel: { label: "Администрация", desc: "Даёт +1% опыта менеджера за матч за уровень, максимум 20%." }
       }
     }
   };
@@ -131,10 +140,8 @@ export default function HQPage() {
   }, [hq.constructionStarts, hq.constructionFinishes]);
 
   const handleFacilityUpgrade = async () => {
-    if (!selectedFacility) return;
-    const currentLevel = (hq as any)[selectedFacility];
-    const cost = 25000 * (currentLevel + 1);
-    if (await startHQConstruction(selectedFacility as any, cost)) {
+    if (!selectedFacility || !selectedConstructionQuote) return;
+    if (await startHQConstruction(selectedFacility as any)) {
       toast({ title: t.inProgress });
       setSelectedFacility(null);
     }
@@ -255,15 +262,22 @@ export default function HQPage() {
             <div className="p-6 grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                 <p className="text-sm font-bold text-accent italic">€ {(25000 * (((hq as any)[selectedFacility] || 0) + 1)).toLocaleString()}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[9px] text-muted-foreground line-through">€ {selectedConstructionQuote.grossCost.toLocaleString('de-DE')}</p>
+                 )}
+                 <p className="text-sm font-bold text-accent italic">€ {selectedConstructionQuote?.cost.toLocaleString('de-DE') ?? '—'}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {selectedConstructionQuote.discountAmount.toLocaleString('de-DE')}</p>
+                 )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
-                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {4 * (((hq as any)[selectedFacility] || 0) + 1)} {t.hours}</p>
+                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {selectedConstructionQuote?.durationHours ?? '—'} {t.hours}</p>
               </div>
             </div>
             <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
-              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}>
+              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}
+                  disabled={!selectedConstructionQuote || credits < selectedConstructionQuote.cost}>
                 {t.confirm}
               </Button>
             </DialogFooter>

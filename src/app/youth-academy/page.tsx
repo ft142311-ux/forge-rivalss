@@ -19,7 +19,7 @@ import { LoadingScreen } from '@/components/game/LoadingScreen';
 export default function YouthAcademyHubPage() {
   const { user, isUserLoading } = useUser();
   const router = useRouter();
-  const { language, isLoaded, scoutingCandidates } = useGameState();
+  const { language, isLoaded, scoutingCandidates, youthAcademyDepartureHistory } = useGameState();
 
   useEffect(() => {
     if (!isUserLoading && !user) {
@@ -36,6 +36,8 @@ export default function YouthAcademyHubPage() {
       title: "YOUTH ACADEMY",
       subtitle: "Talent Development Hub",
       locked: "Locked",
+      departuresTitle: "RECENT CAREER DEPARTURES",
+      departuresDesc: "These youth players chose to leave competitive esports.",
       menu: [
         { label: 'Academy Squad', desc: 'Manage your current students', icon: Users, href: '/youth-academy/squad', active: true },
         { label: 'Scouting Terminal', desc: 'Find and recruit rising talents', icon: Radar, href: '/youth-academy/scouting', active: true, badge: scoutingCandidates?.length > 0 ? scoutingCandidates.length.toString() : null },
@@ -47,6 +49,8 @@ export default function YouthAcademyHubPage() {
       title: "ЮНОШЕСКАЯ АКАДЕМИЯ",
       subtitle: "Центр развития талантов",
       locked: "Закрыто",
+      departuresTitle: "ПОСЛЕДНИЕ УХОДЫ ИЗ КАРЬЕРЫ",
+      departuresDesc: "Эти юниоры решили завершить карьеру в киберспорте.",
       menu: [
         { label: 'Состав академии', desc: 'Ваши текущие ученики', icon: Users, href: '/youth-academy/squad', active: true },
         { label: 'Терминал скаутинга', desc: 'Поиск и набор новых талантов', icon: Radar, href: '/youth-academy/scouting', active: true, badge: scoutingCandidates?.length > 0 ? scoutingCandidates.length.toString() : null },
@@ -75,6 +79,32 @@ export default function YouthAcademyHubPage() {
         </div>
       </header>
 
+      {Array.isArray(youthAcademyDepartureHistory) && youthAcademyDepartureHistory.length > 0 && (
+        <Card className="mb-4 border-orange-500/20 bg-orange-500/5">
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black tracking-widest text-orange-300">{t.departuresTitle}</p>
+                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{t.departuresDesc}</p>
+              </div>
+              <Badge variant="outline" className="border-orange-500/30 text-orange-300">{youthAcademyDepartureHistory.length}</Badge>
+            </div>
+            <div className="space-y-2">
+              {youthAcademyDepartureHistory.slice(-3).reverse().map((departure) => (
+                <div key={departure.id + ':' + departure.date} className="flex items-center justify-between gap-3 border-t border-white/5 pt-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-white">{departure.name}</p>
+                    <p className="text-[9px] text-muted-foreground">{Number(departure.age || 0).toFixed(1)} {language === 'ru' ? 'лет' : 'yrs'}</p>
+                  </div>
+                  <p className="shrink-0 text-[9px] font-mono text-muted-foreground">
+                    {new Date(departure.date + 'T00:00:00.000Z').toLocaleDateString(language === 'ru' ? 'ru-RU' : 'en-GB', { timeZone: 'UTC' })}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
       <div className="space-y-2">
         {t.menu.map((item) => {
           const content = (

@@ -35,6 +35,24 @@ test('association directory is signed-in readable but never client writable', ()
   assert.match(match[1], /allow create, update, delete: if false/);
 });
 
+test('association member navigation exposes roster and Association Cup only after joining', () => {
+  assert.match(page, /id: 'roster', \.\.\.t\.tabs\.roster/);
+  assert.match(page, /id: 'cup', \.\.\.t\.tabs\.cup/);
+  assert.match(page, /case 'roster'/);
+  assert.match(page, /case 'cup'/);
+  assert.match(page, /if \(!myAssoc\) return null/);
+  assert.match(page, /Управление составом будет доступно только лидеру ассоциации/);
+});
+
+test('association roster endpoint authenticates membership and returns only club entitlement fields', () => {
+  assert.match(actions, /export async function getAssociationRosterAction/);
+  assert.match(actions, /if \(!members\.some\(\(member\) => member\.uid === uid\)\) throw new Error\('FORBIDDEN'\)/);
+  assert.match(actions, /licenseTier: entitlements\.licenseTier/);
+  assert.match(actions, /isVip: entitlements\.isVip/);
+  assert.match(page, /getAssociationRosterAction/);
+  assert.match(page, /club\.clubName/);
+});
+
 test('association request processing rejects non-boolean decisions and malformed identifiers', () => {
   const start = actions.indexOf('export async function processAssociationRequestAction');
   const end = actions.indexOf('export async function leaveAssociationAction', start);

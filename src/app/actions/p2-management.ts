@@ -3,8 +3,10 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { calculatePlayerMarketValue, Player, StaffMember, StaffRole, generateScoutedPlayer, generateStaffMember } from '@/app/lib/moba-data';
 import { isFoundationSkill } from '@/game/foundation/skills';
+import { readCurrencyBalance } from '@/app/lib/currency-balance';
 
 const COMMISSION_RATE = 0.05;
 
@@ -19,6 +21,7 @@ export async function syncPlayerMarketValuesAction(idToken: string) {
     const db = getAdminDb();
     const ref = db.collection('players_v14').doc(uid);
     await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {};
@@ -38,6 +41,7 @@ export async function buyMarketPlayerAction(idToken: string, marketId: string) {
     const db = getAdminDb();
     if (!marketId) throw new Error('INVALID_MARKET_LOT');
     return await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const marketRef = db.collection('market_v7').doc(marketId);
       const lotSnap = await t.get(marketRef);
       if (!lotSnap.exists) throw new Error('LOT_NOT_FOUND');
@@ -54,7 +58,7 @@ export async function buyMarketPlayerAction(idToken: string, marketId: string) {
       if (!buyerSnap.exists || !sellerSnap.exists) throw new Error('MANAGER_NOT_FOUND');
       const buyer = buyerSnap.data() || {};
       const seller = sellerSnap.data() || {};
-      const balance = money(buyer.credits);
+      const balance = readCurrencyBalance(buyer.credits);
       if (balance < price) throw new Error('INSUFFICIENT_FUNDS');
 
       const player = clone(lot.heroData || {});
@@ -72,7 +76,7 @@ export async function buyMarketPlayerAction(idToken: string, marketId: string) {
       const sellerIncome = price - commission;
 
       const buyerAfter = balance - price;
-      const sellerBefore = money(seller.credits);
+      const sellerBefore = readCurrencyBalance(seller.credits);
       const sellerAfter = sellerBefore + sellerIncome;
       t.update(buyerRef, { credits: buyerAfter, ownedPlayers: buyerPlayers, updatedAt: FieldValue.serverTimestamp() });
       t.update(sellerRef, { credits: sellerAfter, ownedPlayers: sellerPlayers, updatedAt: FieldValue.serverTimestamp() });
@@ -116,6 +120,7 @@ export async function completeDailyTrainingAction(idToken: string, playerId: str
     const db = getAdminDb();
     const ref = db.collection('players_v14').doc(uid);
     await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref); if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const p = snap.data() || {}; const players: any[] = Array.isArray(p.ownedPlayers) ? p.ownedPlayers : [];
       const i = players.findIndex(x => x.id === playerId); if (i < 0) throw new Error('UNIT_NOT_FOUND');
@@ -145,6 +150,7 @@ export async function promoteYouthPlayerAction(idToken: string, playerId: string
   try {
     const { uid } = await requireServerActor(idToken); const db = getAdminDb(); const ref = db.collection('players_v14').doc(uid);
     await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref); if (!snap.exists) throw new Error('PLAYER_NOT_FOUND'); const p = snap.data() || {};
       const youth: any[] = Array.isArray(p.youthAcademyPlayers) ? p.youthAcademyPlayers : []; const i = youth.findIndex(x => x.id === playerId); if (i < 0) throw new Error('YOUTH_NOT_FOUND');
       const y = youth[i]; if (Number(y.age || 0) < 18) throw new Error('YOUTH_TOO_YOUNG');
@@ -155,19 +161,23 @@ export async function promoteYouthPlayerAction(idToken: string, playerId: string
 }
 
 export async function releaseYouthPlayerAction(idToken: string, playerId: string) {
-  try { const { uid } = await requireServerActor(idToken); const db = getAdminDb(); const ref = db.collection('players_v14').doc(uid); await db.runTransaction(async t => { const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const y=Array.isArray(p.youthAcademyPlayers)?p.youthAcademyPlayers:[]; if(!y.some((x:any)=>x.id===playerId)) throw new Error('YOUTH_NOT_FOUND'); t.update(ref,{youthAcademyPlayers:y.filter((x:any)=>x.id!==playerId),updatedAt:FieldValue.serverTimestamp()}); }); return {success:true}; } catch(e){return {success:false,error:err(e)}}
+  try { const { uid } = await requireServerActor(idToken); const db = getAdminDb(); const ref = db.collection('players_v14').doc(uid); await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db); const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const y=Array.isArray(p.youthAcademyPlayers)?p.youthAcademyPlayers:[]; if(!y.some((x:any)=>x.id===playerId)) throw new Error('YOUTH_NOT_FOUND'); t.update(ref,{youthAcademyPlayers:y.filter((x:any)=>x.id!==playerId),updatedAt:FieldValue.serverTimestamp()}); }); return {success:true}; } catch(e){return {success:false,error:err(e)}}
 }
 
 export async function scoutYouthPlayerAction(idToken: string) {
-  try { const { uid }=await requireServerActor(idToken); const db=getAdminDb(); const ref=db.collection('players_v14').doc(uid); return await db.runTransaction(async t=>{ const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const cost=25000; if(money(p.credits)<cost) throw new Error('INSUFFICIENT_FUNDS'); const candidates=Array.isArray(p.scoutingCandidates)?p.scoutingCandidates:[]; const candidate=generateScoutedPlayer(candidates.length,Number(p.staff?.scout?.skills?.primary||10)); candidate.marketValue=calculatePlayerMarketValue(candidate); candidate.price=candidate.marketValue; const before=money(p.credits); const after=before-cost; t.update(ref,{credits:after,scoutingCandidates:[...candidates,candidate],updatedAt:FieldValue.serverTimestamp()}); const tx=db.collection('economy_transactions').doc(); t.set(tx,{userId:uid,amount:-cost,currency:'credits',type:'YOUTH_SCOUTING',referenceId:candidate.id,description:'Youth scouting',balanceBefore:before,balanceAfter:after,timestamp:FieldValue.serverTimestamp()}); return {success:true,candidate}; }); } catch(e){return {success:false,error:err(e)}}
+  try { const { uid }=await requireServerActor(idToken); const db=getAdminDb(); const ref=db.collection('players_v14').doc(uid); return await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db); const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const cost=25000; if(readCurrencyBalance(p.credits)<cost) throw new Error('INSUFFICIENT_FUNDS'); const candidates=Array.isArray(p.scoutingCandidates)?p.scoutingCandidates:[]; const candidate=generateScoutedPlayer(candidates.length,Number(p.staff?.scout?.skills?.primary||10)); candidate.marketValue=calculatePlayerMarketValue(candidate); candidate.price=candidate.marketValue; const before=readCurrencyBalance(p.credits); const after=before-cost; t.update(ref,{credits:after,scoutingCandidates:[...candidates,candidate],updatedAt:FieldValue.serverTimestamp()}); const tx=db.collection('economy_transactions').doc(); t.set(tx,{userId:uid,amount:-cost,currency:'credits',type:'YOUTH_SCOUTING',referenceId:candidate.id,description:'Youth scouting',balanceBefore:before,balanceAfter:after,timestamp:FieldValue.serverTimestamp()}); return {success:true,candidate}; }); } catch(e){return {success:false,error:err(e)}}
 }
 
 export async function hireStaffAction(idToken: string, role: StaffRole) {
-  try { const {uid}=await requireServerActor(idToken); const db=getAdminDb(); const ref=db.collection('players_v14').doc(uid); const allowed=['coach','analyst','scout','doctor','financier']; if(!allowed.includes(role)) throw new Error('INVALID_STAFF_ROLE'); await db.runTransaction(async t=>{const s=await t.get(ref);if(!s.exists)throw new Error('PLAYER_NOT_FOUND');const p=s.data()||{};if(p.staff?.[role])throw new Error('STAFF_ROLE_OCCUPIED');const member=generateStaffMember(role);const cost=50000; const before=money(p.credits); if(before<cost)throw new Error('INSUFFICIENT_FUNDS');const after=before-cost;const staff={...(p.staff||{}),[role]:member};t.update(ref,{credits:after,staff,updatedAt:FieldValue.serverTimestamp()});const tx=db.collection('economy_transactions').doc();t.set(tx,{userId:uid,amount:-cost,currency:'credits',type:'STAFF_HIRE',referenceId:member.id,description:`Hire ${role}`,balanceBefore:before,balanceAfter:after,timestamp:FieldValue.serverTimestamp()});});return{success:true}; } catch(e){return{success:false,error:err(e)}}
+  try { const {uid}=await requireServerActor(idToken); const db=getAdminDb(); const ref=db.collection('players_v14').doc(uid); const allowed=['coach','analyst','scout','doctor','financier']; if(!allowed.includes(role)) throw new Error('INVALID_STAFF_ROLE'); await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);const s=await t.get(ref);if(!s.exists)throw new Error('PLAYER_NOT_FOUND');const p=s.data()||{};if(p.staff?.[role])throw new Error('STAFF_ROLE_OCCUPIED');const member=generateStaffMember(role);const cost=50000; const before=readCurrencyBalance(p.credits); if(before<cost)throw new Error('INSUFFICIENT_FUNDS');const after=before-cost;const staff={...(p.staff||{}),[role]:member};t.update(ref,{credits:after,staff,updatedAt:FieldValue.serverTimestamp()});const tx=db.collection('economy_transactions').doc();t.set(tx,{userId:uid,amount:-cost,currency:'credits',type:'STAFF_HIRE',referenceId:member.id,description:`Hire ${role}`,balanceBefore:before,balanceAfter:after,timestamp:FieldValue.serverTimestamp()});});return{success:true}; } catch(e){return{success:false,error:err(e)}}
 }
 
 export async function fireStaffAction(idToken: string, role: StaffRole) {
-  try { const {uid}=await requireServerActor(idToken); const db=getAdminDb(); await db.runTransaction(async t=>{const ref=db.collection('players_v14').doc(uid);const s=await t.get(ref);if(!s.exists)throw new Error('PLAYER_NOT_FOUND');const p=s.data()||{};if(!p.staff?.[role])throw new Error('STAFF_NOT_FOUND');t.update(ref,{staff:{...(p.staff||{}),[role]:null},updatedAt:FieldValue.serverTimestamp()});});return{success:true}; } catch(e){return{success:false,error:err(e)}}
+  try { const {uid}=await requireServerActor(idToken); const db=getAdminDb(); await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);const ref=db.collection('players_v14').doc(uid);const s=await t.get(ref);if(!s.exists)throw new Error('PLAYER_NOT_FOUND');const p=s.data()||{};if(!p.staff?.[role])throw new Error('STAFF_NOT_FOUND');t.update(ref,{staff:{...(p.staff||{}),[role]:null},updatedAt:FieldValue.serverTimestamp()});});return{success:true}; } catch(e){return{success:false,error:err(e)}}
 }
 
 
@@ -189,6 +199,7 @@ async function mutateOwnedPlayer(
   const db = getAdminDb();
   const ref = db.collection('players_v14').doc(uid);
   return db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
     const snap = await t.get(ref);
     if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
     const manager = snap.data() || {};
@@ -200,8 +211,8 @@ async function mutateOwnedPlayer(
     const managerUpdates = result.manager || {};
     for (const currency of ['credits', 'crystals'] as const) {
       if (Object.prototype.hasOwnProperty.call(managerUpdates, currency)) {
-        const balanceBefore = money(manager[currency]);
-        const balanceAfter = money(managerUpdates[currency]);
+        const balanceBefore = readCurrencyBalance(manager[currency]);
+        const balanceAfter = readCurrencyBalance(managerUpdates[currency]);
         const amount = balanceAfter - balanceBefore;
         if (amount !== 0) {
           const ledgerRef = db.collection('economy_transactions').doc();
@@ -228,7 +239,7 @@ async function mutateOwnedPlayer(
 export async function recoverPlayerFatigueCreditsAction(idToken: string, playerId: string) {
   try {
     return await mutateOwnedPlayer(idToken, playerId, (player, manager) => {
-      const balance = money(manager.credits);
+      const balance = readCurrencyBalance(manager.credits);
       if (Number(player.fatigue ?? 100) >= 100) throw new Error('FATIGUE_ALREADY_FULL');
       if (balance < PLAYER_ACTION_COSTS.fatigueCredits) throw new Error('INSUFFICIENT_FUNDS');
       const next = { ...player, fatigue: 100 };
@@ -242,7 +253,7 @@ export async function recoverPlayerFatigueCreditsAction(idToken: string, playerI
 export async function recoverPlayerFatigueCrystalsAction(idToken: string, playerId: string) {
   try {
     return await mutateOwnedPlayer(idToken, playerId, (player, manager) => {
-      const balance = money(manager.crystals);
+      const balance = readCurrencyBalance(manager.crystals);
       if (Number(player.fatigue ?? 100) >= 100) throw new Error('FATIGUE_ALREADY_FULL');
       if (balance < PLAYER_ACTION_COSTS.fatigueCrystals) throw new Error('INSUFFICIENT_CRYSTALS');
       const next = { ...player, fatigue: 100 };
@@ -256,7 +267,7 @@ export async function recoverPlayerFatigueCrystalsAction(idToken: string, player
 export async function boostPlayerFormAction(idToken: string, playerId: string) {
   try {
     return await mutateOwnedPlayer(idToken, playerId, (player, manager) => {
-      const balance = money(manager.credits);
+      const balance = readCurrencyBalance(manager.credits);
       if (Number(player.form || 0) >= 100) throw new Error('FORM_ALREADY_MAX');
       if (balance < PLAYER_ACTION_COSTS.formCredits) throw new Error('INSUFFICIENT_FUNDS');
       const next = { ...player, form: Math.min(100, Number(player.form || 0) + 15) };
@@ -271,7 +282,7 @@ export async function healPlayerAction(idToken: string, playerId: string) {
   try {
     return await mutateOwnedPlayer(idToken, playerId, (player, manager) => {
       if (!player.isInjured && !player.injuredUntil) throw new Error('PLAYER_NOT_INJURED');
-      const balance = money(manager.credits);
+      const balance = readCurrencyBalance(manager.credits);
       if (balance < PLAYER_ACTION_COSTS.injuryCredits) throw new Error('INSUFFICIENT_FUNDS');
       const next = { ...player, isInjured: false, injuredUntil: null };
       next.marketValue = calculatePlayerMarketValue(next); next.price = next.marketValue;
@@ -287,6 +298,7 @@ export async function releaseOwnedPlayerAction(idToken: string, playerId: string
     const db = getAdminDb();
     const ref = db.collection('players_v14').doc(uid);
     await db.runTransaction(async t => {
+      await assertStagingSeasonOneResetNotInProgress(t, db);
       const snap = await t.get(ref);
       if (!snap.exists) throw new Error('PLAYER_NOT_FOUND');
       const manager = snap.data() || {};

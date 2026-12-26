@@ -219,6 +219,7 @@ function getUniqueSeasonArchives(
 }
 
 export function getVisibleSeasonArchives(archives: any[]): any[] {
+  // Every verified season archive is permanent history and remains visible.
   return getUniqueSeasonArchives(
     archives,
     archive => isCompletedSeasonArchive(archive) || isRecoveredSeasonArchive(archive),
@@ -231,9 +232,11 @@ export function getCompletedSeasonArchives(archives: any[]): any[] {
 
 
 /**
- * Validate the complete archive-retention set before deleting anything.
- * A PRUNING marker is written only after this function has approved the set;
- * it makes interrupted subcollection deletion safely resumable.
+ * Validate every existing season archive before rolling-window cleanup.
+ * The newest verified completed archive is retained as the sole runtime season
+ * archive; older verified archives and their match snapshots may be pruned only
+ * after the next season has activated. Lifetime club/player history is stored
+ * outside this archive collection and is not part of this deletion plan.
  */
 export function resolveArchivePrunePlan(
   archives: Array<{ id: string; archive: any; matches: any[]; historyStatus?: string | null }>,
@@ -243,80 +246,63 @@ export function resolveArchivePrunePlan(
   if (!Number.isSafeInteger(targetSeason) || targetSeason < 2 ||
       (retainedArchiveSeason !== null && (!Number.isSafeInteger(retainedArchiveSeason) ||
         retainedArchiveSeason < 1 || retainedArchiveSeason >= targetSeason))) {
-    return { ready: false as const, reason: 'ARCHIVE_PRUNE_TARGET_INVALID', pruneIds: [] as string[] };
+    return { ready: false as const, reason: 'ARCHIVE_RETENTION_TARGET_INVALID', pruneIds: [] as string[] };
   }
-  const completedSeasons: number[] = [];
-  const pruneIds: string[] = [];
-  let retainedFound = retainedArchiveSeason === null;
 
+  const seen = new Set<number>();
+  const completedSeasons: number[] = [];
+  let retainedFound = retainedArchiveSeason === null;
   for (const item of archives) {
     const match = /^S([1-9]\d*)$/.exec(String(item.id || ''));
     const season = match ? Number(match[1]) : NaN;
     const archive = item.archive || {};
     if (!Number.isSafeInteger(season) || season >= targetSeason ||
-        Number(archive.sourceSeason) !== season) {
-      return { ready: false as const, reason: 'ARCHIVE_PRUNE_IDENTITY_CONFLICT', archiveId: item.id, pruneIds: [] as string[] };
+        Number(archive.sourceSeason) !== season || seen.has(season)) {
+      return { ready: false as const, reason: 'ARCHIVE_RETENTION_IDENTITY_CONFLICT', archiveId: item.id, pruneIds: [] as string[] };
     }
+    seen.add(season);
 
     if (isCompletedSeasonArchive(archive)) {
+      const validation = validateSeasonArchiveSnapshot(archive, item.matches || []);
+      if (!validation.valid) {
+        return { ready: false as const, reason: 'HISTORICAL_ARCHIVE_INVALID', archiveId: item.id, details: validation.reasons, pruneIds: [] as string[] };
+      }
       completedSeasons.push(season);
-      if (season === retainedArchiveSeason) {
-        retainedFound = true;
-        if (archive.pruneStatus === 'PRUNING') {
-          return { ready: false as const, reason: 'RETAINED_ARCHIVE_MARKED_FOR_PRUNING', archiveId: item.id, pruneIds: [] as string[] };
-        }
-        const validation = validateSeasonArchiveSnapshot(archive, item.matches || []);
-        if (!validation.valid) {
-          return { ready: false as const, reason: 'RETAINED_ARCHIVE_INVALID', archiveId: item.id, details: validation.reasons, pruneIds: [] as string[] };
-        }
-        continue;
-      }
-      if (archive.pruneStatus === 'PRUNING') {
-        if (Number(archive.pruneTargetSeason) !== targetSeason ||
-            Number(archive.pruneRetainedArchiveSeason || 0) !== Number(retainedArchiveSeason || 0) ||
-            Number(archive.prunePolicyVersion) !== 1) {
-          return { ready: false as const, reason: 'ARCHIVE_PRUNE_MARKER_CONFLICT', archiveId: item.id, pruneIds: [] as string[] };
-        }
-      } else {
-        const validation = validateSeasonArchiveSnapshot(archive, item.matches || []);
-        if (!validation.valid) {
-          return { ready: false as const, reason: 'OBSOLETE_COMPLETED_ARCHIVE_INVALID', archiveId: item.id, details: validation.reasons, pruneIds: [] as string[] };
-        }
-      }
-      pruneIds.push(item.id);
+      if (season === retainedArchiveSeason) retainedFound = true;
       continue;
     }
 
     if (isRecoveredSeasonArchive(archive)) {
-      if (archive.pruneStatus === 'PRUNING') {
-        if (Number(archive.pruneTargetSeason) !== targetSeason ||
-            Number(archive.pruneRetainedArchiveSeason || 0) !== Number(retainedArchiveSeason || 0) ||
-            Number(archive.prunePolicyVersion) !== 1) {
-          return { ready: false as const, reason: 'ARCHIVE_PRUNE_MARKER_CONFLICT', archiveId: item.id, pruneIds: [] as string[] };
-        }
-        // Older cleanup workers could persist PRUNING from a pending marker.
-        // Re-check the finalized history state before resuming that deletion.
-        if (String(item.historyStatus || '') !== 'SKIPPED') {
-          return { ready: false as const, reason: 'RECOVERED_ARCHIVE_SKIP_MARKER_MISSING', archiveId: item.id, pruneIds: [] as string[] };
-        }
-      } else if (String(item.historyStatus || '') !== 'SKIPPED') {
+      if (String(item.historyStatus || '') !== 'SKIPPED') {
         return { ready: false as const, reason: 'RECOVERED_ARCHIVE_SKIP_MARKER_MISSING', archiveId: item.id, pruneIds: [] as string[] };
       }
-      pruneIds.push(item.id);
       continue;
     }
 
-    return { ready: false as const, reason: 'UNKNOWN_OR_INCOMPLETE_ARCHIVE_CANNOT_BE_PRUNED', archiveId: item.id, pruneIds: [] as string[] };
+    return { ready: false as const, reason: 'UNKNOWN_OR_INCOMPLETE_ARCHIVE_CANNOT_BE_RETAINED', archiveId: item.id, pruneIds: [] as string[] };
   }
 
-  if (retainedArchiveSeason !== null && !retainedFound) {
-    return { ready: false as const, reason: 'RETAINED_ARCHIVE_MISSING', pruneIds: [] as string[] };
-  }
   const latestCompleted = completedSeasons.length ? Math.max(...completedSeasons) : null;
-  if (latestCompleted !== retainedArchiveSeason) {
-    return { ready: false as const, reason: 'LATEST_COMPLETED_ARCHIVE_RETENTION_CONFLICT', latestCompleted, retainedArchiveSeason, pruneIds: [] as string[] };
+  if (!retainedFound || latestCompleted !== retainedArchiveSeason) {
+    return {
+      ready: false as const,
+      reason: retainedFound ? 'LATEST_COMPLETED_ARCHIVE_RETENTION_CONFLICT' : 'RETAINED_ARCHIVE_MISSING',
+      latestCompleted,
+      retainedArchiveSeason,
+      pruneIds: [] as string[],
+    };
   }
-  return { ready: true as const, reason: null, pruneIds, retainedArchiveSeason };
+
+  // Completed archives and rollover decisions are permanent history. The legacy
+  // cleanup entry point remains as an integrity check and skipped-marker retry,
+  // but it must never schedule historical document deletion.
+  return {
+    ready: true as const,
+    reason: null,
+    pruneIds: [] as string[],
+    retainedArchiveSeason,
+    completedSeasons: completedSeasons.sort((left, right) => left - right),
+  };
 }
 
 

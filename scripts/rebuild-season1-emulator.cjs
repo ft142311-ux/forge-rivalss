@@ -7,7 +7,7 @@ process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'studio-2788872209-f7
 const admin = require('firebase-admin');
 admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT });
 const db = admin.firestore();
-const { buildSuccessfulRebuildConfig } = require('./rebuild-config-helper.cjs');
+const { buildSuccessfulRebuildConfig, resolveRebuildSeasonStart } = require('./rebuild-config-helper.cjs');
 
 const LEAGUE_ID = 'ALPHA';
 const SEASON = 1;
@@ -236,7 +236,11 @@ async function main() {
   const config = configSnap.exists ? configSnap.data() || {} : {};
   const configuredSeason = Number(config.activeSeasonNumber || SEASON);
   if (configuredSeason !== SEASON) throw new Error(`ACTIVE_SEASON_IS_${configuredSeason}_EXPECTED_1`);
-  const seasonStart = config.seasonStart ? new Date(config.seasonStart) : new Date(FIRST_SEASON_START);
+  const seasonStart = resolveRebuildSeasonStart(
+    config,
+    new Date(),
+    process.env.FRESH_LOCAL_WORLD === 'true',
+  );
   if (Number.isNaN(seasonStart.getTime())) throw new Error('SEASON_START_INVALID');
 
   console.log('[REBUILD] Reading and validating real clubs before destructive cleanup...');
@@ -253,10 +257,22 @@ async function main() {
       db.collection('league_tables_v2').where('season', '==', SEASON).get(),
       db.collection('matches_v2').where('season', '==', SEASON).where('leagueId', '==', LEAGUE_ID).get(),
     ]);
+    const [cups, cupMatches] = await Promise.all([
+      db.collection('cup_pyramid_v1').where('season', '==', SEASON).get(),
+      db.collection('cup_matches').where('season', '==', SEASON).get(),
+    ]);
+    const cupSnapshots = [];
+    for (const cup of cups.docs) {
+      const teams = await cup.ref.collection('teams').get();
+      cupSnapshots.push(...teams.docs);
+    }
     const deletions = [
       ...slots.docs.filter(d => d.data()?.leagueId === LEAGUE_ID).map(d => d.ref),
       ...tables.docs.filter(d => d.data()?.leagueId === LEAGUE_ID).map(d => d.ref),
       ...matches.docs.map(d => d.ref),
+      ...cups.docs.map(d => d.ref),
+      ...cupMatches.docs.map(d => d.ref),
+      ...cupSnapshots.map(d => d.ref),
     ];
     // Delete canonical bot player documents only. Real user profiles are not touched.
     const botPlayers = await db.collection('players_v14').get();
@@ -333,13 +349,17 @@ async function main() {
     const [finalSlotsSnap, finalTablesSnap, finalMatchesSnap] = await Promise.all([
       db.collection('league_slots_v1').where('season', '==', SEASON).get(),
       db.collection('league_tables_v2').where('season', '==', SEASON).get(),
-      db.collection('matches_v2').where('season', '==', SEASON).where('leagueId', '==', LEAGUE_ID).where('version', '==', VERSION).get(),
+      db.collection('matches_v2').where('season', '==', SEASON).where('leagueId', '==', LEAGUE_ID).get(),
     ]);
     const finalSlots = finalSlotsSnap.docs.filter(d => d.data()?.leagueId === LEAGUE_ID);
     const finalTables = finalTablesSnap.docs.filter(d => d.data()?.leagueId === LEAGUE_ID);
     if (finalSlots.length !== 120) throw new Error(`VALIDATION_SLOT_COUNT:${finalSlots.length}`);
     if (finalTables.length !== 15) throw new Error(`VALIDATION_TABLE_COUNT:${finalTables.length}`);
-    if (finalMatchesSnap.size !== 840) throw new Error(`VALIDATION_MATCH_COUNT:${finalMatchesSnap.size}`);
+    const finalMatches = finalMatchesSnap.docs.filter(d => Number(d.data()?.version) === VERSION);
+    if (finalMatches.length !== 840) {
+      const sample = finalMatchesSnap.docs[0]?.data() || null;
+      throw new Error(`VALIDATION_MATCH_COUNT:${finalMatches.length}:queried=${finalMatchesSnap.size}:sample=${JSON.stringify(sample)}`);
+    }
 
     const slotKeys = new Set();
     const clubs = new Set();
@@ -369,7 +389,7 @@ async function main() {
     }
 
     const matchesByGroup = new Map();
-    for (const doc of finalMatchesSnap.docs) {
+    for (const doc of finalMatches) {
       const m = doc.data() || {};
       const key = `${m.level}:${m.groupId}`;
       if (!matchesByGroup.has(key)) matchesByGroup.set(key, []);
@@ -413,7 +433,39 @@ async function main() {
       }
     }
 
-    await configRef.set(buildSuccessfulRebuildConfig(admin, seasonStart), { merge: true });
+    await configRef.set({
+      ...buildSuccessfulRebuildConfig(admin, seasonStart),
+      pyramidCupRequired: true,
+      pyramidCupReady: false,
+      pyramidCupReadySeasonNumber: SEASON,
+    }, { merge: true });
+
+    console.log('[REBUILD] Preparing Pyramid Cup with the canonical cup engine...');
+    const cupPreparation = require('child_process').spawnSync(
+      process.execPath,
+      ['--import', 'tsx', require('path').resolve(__dirname, 'prepare-local-pyramid-cup.ts')],
+      { stdio: 'inherit', env: { ...process.env, FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST, GCLOUD_PROJECT: process.env.GCLOUD_PROJECT } },
+    );
+    if (cupPreparation.status !== 0) throw new Error('PYRAMID_CUP_PREPARATION_FAILED');
+
+    const cupRoot = await db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA').get();
+    const cupData = cupRoot.exists ? cupRoot.data() || {} : {};
+    const cupParticipantCount = Array.isArray(cupData.participants) ? cupData.participants.length : 0;
+    const cupOpeningRound = Array.isArray(cupData.rounds?.r1) ? cupData.rounds.r1 : [];
+    const cupFixtureCount = (await db.collection('cup_matches').where('season', '==', SEASON).get()).size;
+    const cupSnapshotCount = (await db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA').collection('teams').get()).size;
+    if (!cupRoot.exists || cupData.status !== 'active' || cupParticipantCount !== 120 || cupOpeningRound.length !== 56 || cupFixtureCount !== 56 || cupSnapshotCount !== 120) {
+      throw new Error(`PYRAMID_CUP_VALIDATION_FAILED:participants=${cupParticipantCount}:round1=${cupOpeningRound.length}:fixtures=${cupFixtureCount}:snapshots=${cupSnapshotCount}`);
+    }
+
+    await configRef.set({
+      pyramidCupRequired: true,
+      pyramidCupReady: true,
+      pyramidCupReadySeasonNumber: SEASON,
+      pyramidCupReadyAt: admin.firestore.FieldValue.serverTimestamp(),
+      worldReady: true,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
 
     console.log('');
     console.log('====================================');

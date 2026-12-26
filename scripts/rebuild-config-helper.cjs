@@ -18,4 +18,18 @@ function buildSuccessfulRebuildConfig(adminSdk, seasonStart) {
   };
 }
 
-module.exports = { buildSuccessfulRebuildConfig };
+function resolveRebuildSeasonStart(config, now = new Date(), freshLocalWorld = false) {
+  if (freshLocalWorld) {
+    const firstKickoff = new Date(now.getTime());
+    firstKickoff.setUTCHours(15, 0, 0, 0);
+    if (firstKickoff.getTime() <= now.getTime()) {
+      firstKickoff.setUTCDate(firstKickoff.getUTCDate() + 1);
+    }
+    return firstKickoff;
+  }
+  const configured = config && config.seasonStart ? new Date(config.seasonStart) : null;
+  if (configured && !Number.isNaN(configured.getTime())) return configured;
+  return new Date('2026-09-21T15:00:00.000Z');
+}
+
+module.exports = { buildSuccessfulRebuildConfig, resolveRebuildSeasonStart };

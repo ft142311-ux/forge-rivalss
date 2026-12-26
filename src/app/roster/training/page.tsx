@@ -50,7 +50,7 @@ export default function TrainingPage() {
         <div><h1 className="text-2xl font-headline font-bold uppercase tracking-tighter flex items-center gap-2"><Dumbbell className="w-6 h-6 text-primary" />{t.title}</h1><p className="text-muted-foreground text-[10px] uppercase tracking-widest">{t.subtitle}</p></div>
       </header>
 
-      <Card className="bg-primary/5 border-primary/20 mb-6"><CardContent className="p-4 flex gap-4"><Info className="w-5 h-5 text-primary shrink-0" /><p className="text-[10px] text-muted-foreground leading-relaxed italic">"{t.desc}"</p></CardContent></Card>
+       <Card className="bg-primary/5 border-primary/20 mb-6"><CardContent className="p-4 flex gap-4"><Info className="w-5 h-5 text-primary shrink-0" /><p className="text-[10px] text-muted-foreground leading-relaxed italic">&ldquo;{t.desc}&rdquo;</p></CardContent></Card>
 
       <div className="space-y-3">
         {ownedPlayers.map((player: any) => {

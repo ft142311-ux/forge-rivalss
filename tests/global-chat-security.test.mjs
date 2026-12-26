@@ -14,7 +14,10 @@ test('global chat identity and club branding are derived from the authenticated 
   assert.match(action, /clubName,/);
   assert.match(action, /clubLogo,/);
   assert.match(action, /isPremium,/);
-  assert.match(action, /createdAt\s*=\s*new Date\(\)\.toISOString\(\)/);
+  assert.match(action, /const requestNow = Date\.now\(\)/);
+  assert.match(action, /createdAt:\s*new Date\(requestNow\)\.toISOString\(\)/);
+  assert.match(action, /tx\.create\(messageRef/);
+  assert.match(action, /tx\.set\(rateRef/);
 });
 
 test('global chat client sends only message text through the server action', () => {

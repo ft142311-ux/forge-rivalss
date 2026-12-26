@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { getInfrastructureConstructionQuote } from '@/app/lib/infrastructure-construction';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -27,11 +28,19 @@ const ACCEL_CREWS = [
 
 export default function BootcampPage() {
   const { 
-    bootcamp, credits, crystals, startBootcampConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
+    bootcamp, hq, staff, credits, crystals, startBootcampConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
   } = useGameState();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
+  const selectedConstructionQuote = useMemo(() => {
+    if (!selectedFacility) return null;
+    try {
+      return getInfrastructureConstructionQuote('bootcamp', selectedFacility, (bootcamp as any)[selectedFacility], { hq, staff });
+    } catch {
+      return null;
+    }
+  }, [selectedFacility, bootcamp, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -64,10 +73,10 @@ export default function BootcampPage() {
       finishAt: "Ready at",
       facilities: "Facilities Upgrades",
       items: {
-        bootcampLevel: { label: "Main Bootcamp", desc: "Speeds up player training and makes it possible for players to reach maximum skill levels." },
-        tacticsHallLevel: { label: "Tactics Hall", desc: "Makes various tactical instructions more effective and eliminates their negative consequences." },
-        poolLevel: { label: "Pool & Wellness", desc: "Slows down skill decay in older players (30+) and form decay in resting players." },
-        researchLevel: { label: "Research Lab", desc: "Increases training in unofficial matches and speeds up training at high skill levels." }
+        bootcampLevel: { label: "Main Bootcamp", desc: "Increases senior-player training by 2% per level, capped at 25%." },
+        tacticsHallLevel: { label: "Tactics Hall", desc: "Increases team match strength by 0.5% per level, capped at 10%." },
+        poolLevel: { label: "Pool & Wellness", desc: "Adds 0.5 post-match fatigue recovery per level, capped at 10." },
+        researchLevel: { label: "Research Lab", desc: "Increases unofficial-match training by 2.5% per level, capped at 25%." }
       }
     },
     ru: {
@@ -88,10 +97,10 @@ export default function BootcampPage() {
       finishAt: "Готовность в",
       facilities: "Улучшение объектов",
       items: {
-        bootcampLevel: { label: "Основной Буткемп", desc: "Ускоряет тренировку игроков и делает возможным достижение игроками максимальных уровней навыков." },
-        tacticsHallLevel: { label: "Зал тактики", desc: "Делает различные тактические указания более эффективными и устраняет их негативные последствия во время матча." },
-        poolLevel: { label: "Бассейн и отдых", desc: "Замедляет падение навыков у возрастных игроков (30+) и падение формы у отдыхавших игроков." },
-        researchLevel: { label: "Исследования", desc: "Увеличивает рост характеристик в неофициальных матчах и ускоряет тренировку на высоких уровнях навыков." }
+        bootcampLevel: { label: "Основной Буткемп", desc: "Увеличивает тренировку основного состава на 2% за уровень, максимум на 25%." },
+        tacticsHallLevel: { label: "Зал тактики", desc: "Увеличивает силу команды в матче на 0,5% за уровень, максимум на 10%." },
+        poolLevel: { label: "Бассейн и отдых", desc: "Добавляет 0,5 к восстановлению усталости после матча за уровень, максимум 10." },
+        researchLevel: { label: "Исследования", desc: "Увеличивает тренировку в неофициальных матчах на 2,5% за уровень, максимум на 25%." }
       }
     }
   };
@@ -110,10 +119,8 @@ export default function BootcampPage() {
   }, [bootcamp.constructionStarts, bootcamp.constructionFinishes]);
 
   const handleFacilityUpgrade = async () => {
-    if (!selectedFacility) return;
-    const currentLevel = (bootcamp as any)[selectedFacility];
-    const cost = 40000 * (currentLevel + 1);
-    if (await startBootcampConstruction(selectedFacility as any, cost)) {
+    if (!selectedFacility || !selectedConstructionQuote) return;
+    if (await startBootcampConstruction(selectedFacility as any)) {
       toast({ title: t.inProgress });
       setSelectedFacility(null);
     }
@@ -219,15 +226,22 @@ export default function BootcampPage() {
             <div className="p-6 grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                 <p className="text-sm font-bold text-accent italic">€ {(40000 * (((bootcamp as any)[selectedFacility] || 0) + 1)).toLocaleString()}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[9px] text-muted-foreground line-through">€ {selectedConstructionQuote.grossCost.toLocaleString('de-DE')}</p>
+                 )}
+                 <p className="text-sm font-bold text-accent italic">€ {selectedConstructionQuote?.cost.toLocaleString('de-DE') ?? '—'}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {selectedConstructionQuote.discountAmount.toLocaleString('de-DE')}</p>
+                 )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
-                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {4 * (((bootcamp as any)[selectedFacility] || 0) + 1)} {t.hours}</p>
+                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {selectedConstructionQuote?.durationHours ?? '—'} {t.hours}</p>
               </div>
             </div>
             <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
-              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}>
+              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}
+                  disabled={!selectedConstructionQuote || credits < selectedConstructionQuote.cost}>
                 {t.confirm}
               </Button>
             </DialogFooter>

@@ -43,6 +43,32 @@ is unavailable, returns non-2xx, returns invalid JSON, or reports
 
 See `functions/.env.example` for the non-secret URL setting.
 
+## Daily settlement scheduler
+
+The daily settlement route is invoked by a dedicated Firebase scheduled Cloud Function.
+It runs overdue daily match settlement together with the Foundation daily cycle
+(player and staff payroll plus the daily event).
+
+- Function: runDailySettlement
+- Region: us-central1
+- Schedule: 0 21 * * * UTC (00:00 Europe/Moscow)
+- Function timeout: 540 seconds
+- HTTP request timeout: 270 seconds
+- Maximum concurrent function instances: 1
+- Target: /api/cron/daily-settlement
+- Authentication: the same runtime-only CRON_SECRET
+- URL setting: derives the route from SEASON_ORCHESTRATOR_URL; no extra URL or secret.
+
+The Foundation cycle uses a Moscow-date key and create-only cycle/payroll receipts,
+so retries for the same game day do not charge a manager twice. The route reports
+failure when match settlement or any manager's Foundation cycle fails, allowing
+Cloud Scheduler to retry and making partial failures visible in logs.
+
+After a Beta-only deployment, verify the generated Cloud Scheduler job:
+firebase-schedule-runDailySettlement-us-central1. Before deploying, inspect the
+Beta project's Cloud Scheduler jobs and ensure an equivalent daily trigger is not
+already active. Do not deploy this function to Production as part of code review.
+
 ## Staging deployment and verification
 
 Do not deploy this function to Production as part of code review. The repository's

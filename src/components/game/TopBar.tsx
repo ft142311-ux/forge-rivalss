@@ -1,14 +1,56 @@
 'use client';
 
 import { useGameState } from '@/app/lib/store';
+import { useUser, useFirestore, useCollection, useMemoFirebase } from '@/firebase';
+import { collection, limit, query, where } from 'firebase/firestore';
 import { Gem, Mail, Home, Bell, Rocket } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { cn, formatCurrency } from '@/lib/utils';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import {
+  getNotificationStorageKey,
+  NOTIFICATIONS_UPDATED_EVENT,
+  readSavedNotificationState,
+} from '@/app/lib/notification-state';
 
 export function TopBar() {
   const pathname = usePathname();
+  const { user } = useUser();
+  const db = useFirestore();
   const { credits, crystals, language, isPremium, clubName, displayName, clubLogo } = useGameState();
+  const notificationQuery = useMemoFirebase(() => {
+    if (!db || !user?.uid) return null;
+    return query(collection(db, 'notifications_v7'), where('userId', '==', user.uid), limit(100));
+  }, [db, user?.uid]);
+  const { data: serverNotifications } = useCollection(notificationQuery);
+  const notificationStorageKey = getNotificationStorageKey(user?.uid || '');
+  const [localNotificationState, setLocalNotificationState] = useState({ read: [] as string[], dismissed: [] as string[] });
+
+  useEffect(() => {
+    const syncLocalNotificationState = () => {
+      setLocalNotificationState(readSavedNotificationState(notificationStorageKey));
+    };
+    syncLocalNotificationState();
+    const handleNotificationUpdate = () => syncLocalNotificationState();
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === notificationStorageKey) syncLocalNotificationState();
+    };
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, handleNotificationUpdate);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, handleNotificationUpdate);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [notificationStorageKey]);
+
+  const locallyHandledNotificationIds = new Set([
+    ...localNotificationState.read,
+    ...localNotificationState.dismissed,
+  ]);
+  const unreadServerNotifications = (serverNotifications || []).filter((item: any) => (
+    item?.read !== true && !locallyHandledNotificationIds.has(`server:${item?.id}`)
+  )).length;
 
   const navBtnClass = "w-9 h-9 rounded-full flex items-center justify-center bg-secondary/40 border border-white/5 hover:bg-white/10 transition-all shadow-lg";
 
@@ -44,10 +86,15 @@ export function TopBar() {
               <Mail className="w-4 h-4 text-muted-foreground" />
             </div>
           </Link>
-          <Link href="/notifications">
+          <Link href="/notifications" className="relative">
             <div className={navBtnClass}>
               <Bell className="w-4 h-4 text-muted-foreground" />
             </div>
+            {unreadServerNotifications > 0 && (
+              <span className="absolute -right-1 -top-1 min-w-4 h-4 rounded-full bg-red-500 px-1 text-center text-[8px] font-black leading-4 text-white shadow-lg">
+                {unreadServerNotifications > 99 ? '99+' : unreadServerNotifications}
+              </span>
+            )}
           </Link>
         </div>
 

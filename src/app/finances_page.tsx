@@ -141,7 +141,7 @@ export default function FinancesPage() {
                 </div>
                 <h3 className="text-xl font-headline font-bold uppercase text-white">{t.bankruptcyInfo.title}</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed italic px-4">
-                  "{t.bankruptcyInfo.desc}"
+                   &ldquo;{t.bankruptcyInfo.desc}&rdquo;
                 </p>
               </CardContent>
             </Card>
@@ -321,7 +321,7 @@ export default function FinancesPage() {
             <div className="p-4 bg-accent/5 rounded-xl border border-accent/20 flex gap-4">
               <Info className="w-5 h-5 text-accent shrink-0" />
               <p className="text-[10px] text-muted-foreground leading-relaxed italic">
-                "League sponsors cover 45% of your professional roster costs to maintain competitive parity across divisions."
+                 &ldquo;League sponsors cover 45% of your professional roster costs to maintain competitive parity across divisions.&rdquo;
               </p>
             </div>
           </div>

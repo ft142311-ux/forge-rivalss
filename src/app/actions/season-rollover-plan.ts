@@ -12,7 +12,9 @@ export function expectedRolloverGroups() {
 }
 
 export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeason: number) {
-  if (!plan || plan.ready !== true || Number(plan.sourceSeason) !== sourceSeason || Number(plan.targetSeason) !== targetSeason) {
+  if (!plan || plan.ready !== true ||
+      !Number.isSafeInteger(plan.sourceSeason) || !Number.isSafeInteger(plan.targetSeason) ||
+      plan.sourceSeason !== sourceSeason || plan.targetSeason !== targetSeason) {
     return { valid: false, reason: 'ROLLOVER_PLAN_METADATA_INVALID' };
   }
   const groups = plan.groups && typeof plan.groups === 'object' ? plan.groups : null;
@@ -25,14 +27,18 @@ export function validateRolloverPlan(plan: any, sourceSeason: number, targetSeas
     const rows = groups[key];
     if (rows.length !== TEAMS_PER_GROUP) return { valid: false, reason: 'ROLLOVER_PLAN_GROUP_SIZE_INVALID', group: key };
     const ranks = new Set<number>();
+    let expectedRank = 1;
     for (const row of rows) {
-      const id = String(row?.id || '');
-      const rank = Number(row?.rank);
-      if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
+      const id = row?.id;
+      const rank = row?.rank;
+      if (typeof id !== 'string' || !id || id.trim() !== id ||
+          !Number.isSafeInteger(rank) || rank !== expectedRank ||
+          rank < 1 || rank > TEAMS_PER_GROUP || ranks.has(rank) || seen.has(id)) {
         return { valid: false, reason: 'ROLLOVER_PLAN_SLOT_CONFLICT', group: key, id, rank };
       }
       ranks.add(rank);
       seen.add(id);
+      expectedRank++;
     }
     if (ranks.size !== TEAMS_PER_GROUP) return { valid: false, reason: 'ROLLOVER_PLAN_RANKS_INVALID', group: key };
   }
@@ -73,6 +79,24 @@ export function buildPromotionRelegationGroups(
   groups: Record<string, any[]>;
 } {
   const placements: Record<string, any[]> = {};
+  const expected = expectedRolloverGroups();
+  if (!standings || typeof standings !== 'object' || Array.isArray(standings) ||
+      Object.keys(standings).length !== expected.length ||
+      expected.some(key => !Array.isArray(standings[key]) || standings[key].length !== TEAMS_PER_GROUP)) {
+    return { ready: false, reason: 'ROLLOVER_SOURCE_INVALID', group: '', count: 0, groups: placements };
+  }
+  const seenIds = new Set<string>();
+  for (const key of expected) {
+    const rows = standings[key];
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (!row || typeof row.id !== 'string' || !row.id || row.id.trim() !== row.id ||
+          !Number.isSafeInteger(row.rank) || row.rank !== index + 1 || seenIds.has(row.id)) {
+        return { ready: false, reason: 'ROLLOVER_SOURCE_INVALID', group: key, count: rows.length, groups: placements };
+      }
+      seenIds.add(row.id);
+    }
+  }
   const get = (level: number, group: number) => standings[`D${level}-G${group}`] || [];
 
   for (let level = 1; level <= MAX_LEVELS; level++) {
@@ -144,9 +168,10 @@ export function buildCarryForwardGroups(
     }
     const byRank = new Map<number, any>();
     for (const row of rows) {
-      const id = String(row?.id || '');
-      const rank = Number(row?.rank);
-      if (!id || !Number.isInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
+      const id = row?.id;
+      const rank = row?.rank;
+      if (typeof id !== 'string' || !id || id.trim() !== id ||
+          !Number.isSafeInteger(rank) || rank < 1 || rank > TEAMS_PER_GROUP ||
           byRank.has(rank) || seen.has(id)) {
         return { ready: false, reason: 'CARRY_FORWARD_TEAM_OR_RANK_CONFLICT', group: key, id };
       }
@@ -160,7 +185,7 @@ export function buildCarryForwardGroups(
       const row = byRank.get(index + 1)!;
       return {
         ...row,
-        id: String(row.id),
+        id: row.id,
         rank: index + 1,
         matchesPlayed: 0,
         wins: 0,
@@ -179,30 +204,30 @@ export function buildCarryForwardGroups(
 }
 
 
-/** Validate plan document identities before pruning obsolete rollover plans. */
+/** Validate every persisted rollover decision before pruning obsolete plans; keep the active target plan. */
 export function resolveRolloverPlanPruneIds(
   plans: Array<{ id: string; plan: any }>,
   targetSeason: number,
 ) {
   if (!Number.isSafeInteger(targetSeason) || targetSeason < 2) {
-    return { ready: false as const, reason: 'ROLLOVER_PLAN_PRUNE_TARGET_INVALID', pruneIds: [] as string[] };
+    return { ready: false as const, reason: 'ROLLOVER_PLAN_RETENTION_TARGET_INVALID', pruneIds: [] as string[] };
   }
   let targetFound = false;
-  const pruneIds: string[] = [];
+  const seen = new Set<number>();
   for (const item of plans) {
     const match = /^S([1-9]\d*)$/.exec(String(item.id || ''));
     const season = match ? Number(match[1]) : NaN;
-    if (!Number.isSafeInteger(season) || season > targetSeason ||
+    if (!Number.isSafeInteger(season) || season > targetSeason || seen.has(season) ||
         !validateRolloverPlan(item.plan, season - 1, season).valid) {
-      return { ready: false as const, reason: 'ROLLOVER_PLAN_PRUNE_IDENTITY_CONFLICT', planId: item.id, pruneIds: [] as string[] };
+      return { ready: false as const, reason: 'ROLLOVER_PLAN_RETENTION_IDENTITY_CONFLICT', planId: item.id, pruneIds: [] as string[] };
     }
+    seen.add(season);
     if (season === targetSeason) targetFound = true;
-    else pruneIds.push(item.id);
   }
   if (!targetFound) {
-    return { ready: false as const, reason: 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_PRUNE_SET', pruneIds: [] as string[] };
+    return { ready: false as const, reason: 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_HISTORY', pruneIds: [] as string[] };
   }
-  return { ready: true as const, reason: null, pruneIds };
+  return { ready: true as const, reason: null, pruneIds: [] as string[] };
 }
 
 

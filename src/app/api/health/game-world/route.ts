@@ -59,7 +59,7 @@ export async function GET() {
       groupsReady === EXPECTED_GROUPS;
 
     return NextResponse.json({
-      status: 'OPERATIONAL',
+      status: worldReady ? 'OPERATIONAL' : 'NOT_READY',
       activeSeason,
       phase: config.phase || 'UNKNOWN',
       worldStatus: {
@@ -75,9 +75,14 @@ export async function GET() {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error: any) {
+    console.error('[WORLD HEALTH CHECK FAILED]:', error);
     return NextResponse.json({
       status: 'DEGRADED',
-      error: error.message,
-    }, { status: 500 });
+      error: 'WORLD_HEALTH_UNAVAILABLE',
+      timestamp: new Date().toISOString(),
+    }, {
+      status: 500,
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   }
 }

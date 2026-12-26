@@ -7,10 +7,22 @@ import {
   applyPlayerCareToOwnedPlayers,
   isSamePlayerCareOperation,
   recoverAssignedSquadPlayers,
+  refreshPlayerCareReceiptBalance,
 } from '@/app/lib/player-care-utils';
+import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
+import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
+import { readCurrencyBalance } from '@/app/lib/currency-balance';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
+
+type CarePurchaseResult = {
+  success: boolean;
+  duplicate?: boolean;
+  error?: string;
+  [key: string]: any;
+};
 
 function safeNumber(value: unknown, fallback = 0): number {
   const parsed = Number(value);
@@ -30,12 +42,13 @@ async function commitCarePurchase(
   operationType: string,
   targetId: string,
   mutate: (profile: Record<string, any>) => { profilePatch: Record<string, unknown>; result: Record<string, unknown> }
-) {
+): Promise<CarePurchaseResult> {
   const db = getAdminDb();
   const profileRef = db.collection('players_v14').doc(uid);
   const ledgerRef = db.collection('economy_transactions').doc(`player_care_${uid}_${operationId}`);
 
   return db.runTransaction(async (tx) => {
+    await assertStagingSeasonOneResetNotInProgress(tx, db);
     const [profileSnap, ledgerSnap] = await Promise.all([tx.get(profileRef), tx.get(ledgerRef)]);
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
     if (ledgerSnap.exists) {
@@ -48,11 +61,16 @@ async function commitCarePurchase(
       })) {
         throw new Error('IDEMPOTENCY_KEY_REUSED');
       }
-      return { success: true, duplicate: true, ...(receipt.result || {}) };
+      const profile = profileSnap.data() || {};
+      return {
+        ...refreshPlayerCareReceiptBalance(receipt.result, currency, profile[currency]),
+        success: true,
+        duplicate: true,
+      };
     }
 
     const profile = profileSnap.data() || {};
-    const balance = safeNumber(profile[currency]);
+    const balance = readCurrencyBalance(profile[currency]);
     if (balance < cost) throw new Error('INSUFFICIENT_FUNDS');
 
     const mutation = mutate(profile);
@@ -87,7 +105,7 @@ export async function purchasePlayerCareAction(
   playerId: string,
   mode: CareMode,
   operationId: string,
-) {
+): Promise<CarePurchaseResult> {
   try {
     const { uid } = await requireServerActor(idToken);
     if (typeof playerId !== 'string' || playerId.length < 1 || playerId.length > 128) throw new Error('INVALID_PLAYER_ID');
@@ -122,12 +140,60 @@ export async function purchasePlayerCareAction(
   }
 }
 
+
+/** Reduce one active injury through a paid, idempotent medical procedure. */
+export async function treatPlayerInjuryAction(
+  idToken: string,
+  playerId: string,
+  operationId: string,
+): Promise<CarePurchaseResult> {
+  try {
+    const { uid } = await requireServerActor(idToken);
+    if (typeof playerId !== 'string' || !playerId.trim() || playerId.length > 128) throw new Error('INVALID_PLAYER_ID');
+    if (!validOperationId(operationId)) throw new Error('INVALID_OPERATION_ID');
+
+    const cost = 25_000;
+    return await commitCarePurchase(
+      uid,
+      operationId,
+      'credits',
+      cost,
+      'Medical injury treatment',
+      'PLAYER_INJURY_TREATMENT',
+      playerId,
+      (profile) => {
+        const mutation = applyPlayerInjuryTreatmentToRosters(
+          Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [],
+          Array.isArray(profile.youthAcademyPlayers) ? profile.youthAcademyPlayers : [],
+          playerId,
+          Date.now(),
+          safeNumber(getInfrastructureEffects(profile).healingSpeedMultiplier, 1),
+        );
+        return {
+          profilePatch: {
+            ownedPlayers: mutation.ownedPlayers,
+            youthAcademyPlayers: mutation.youthAcademyPlayers,
+          },
+          result: {
+            playerId,
+            healed: mutation.healed,
+            injuredUntil: mutation.injuredUntil,
+            minutesSaved: mutation.minutesSaved,
+          },
+        };
+      },
+    );
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'PLAYER_INJURY_TREATMENT_FAILED' };
+  }
+}
+
 /** Restore all currently assigned squad players to 100 energy for a fixed fee. */
 export async function recoverSquadEnergyAction(
   idToken: string,
   currency: Currency,
   operationId: string,
-) {
+): Promise<CarePurchaseResult> {
   try {
     const { uid } = await requireServerActor(idToken);
     if (currency !== 'credits' && currency !== 'crystals') throw new Error('INVALID_CURRENCY');

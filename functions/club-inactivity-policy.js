@@ -56,4 +56,39 @@ function resolveClubInactivity(lastSignInAt, nowMs = Date.now(), inactivityWindo
   };
 }
 
-module.exports = { INACTIVITY_WINDOW_MS, resolveClubInactivity, toTimestampMs };
+function resolveCupRetirementFence(cupOrCups, uid) {
+  const participantId = String(uid || '').trim();
+  if (!participantId) return { defer: false };
+  const cups = Array.isArray(cupOrCups) ? cupOrCups : [cupOrCups];
+
+  for (const cup of cups) {
+    if (cup === null || cup === undefined) continue;
+    if (typeof cup !== 'object' || Array.isArray(cup)) {
+      return { defer: true, reason: 'CUP_STATE_UNKNOWN' };
+    }
+    const status = String(cup.status || '').trim().toLowerCase();
+    if (status === 'completed' || status === 'cancelled') continue;
+    if (status !== 'active') return { defer: true, reason: 'CUP_STATE_UNKNOWN' };
+    if (!Array.isArray(cup.participants) || cup.participants.length === 0) {
+      return { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN' };
+    }
+
+    const participantIds = new Set();
+    let matchingParticipant = null;
+    for (const entry of cup.participants) {
+      const id = String(entry && entry.id || '').trim();
+      if (!id || !entry || typeof entry !== 'object' || typeof entry.isBot !== 'boolean' || participantIds.has(id)) {
+        return { defer: true, reason: 'CUP_PARTICIPANTS_UNKNOWN' };
+      }
+      participantIds.add(id);
+      if (id === participantId) matchingParticipant = entry;
+    }
+
+    if (!matchingParticipant || matchingParticipant.isBot === true) continue;
+    return { defer: true, reason: 'ACTIVE_CUP_PARTICIPANT', cupId: String(cup.id || '') };
+  }
+
+  return { defer: false };
+}
+
+module.exports = { INACTIVITY_WINDOW_MS, resolveClubInactivity, resolveCupRetirementFence, toTimestampMs };

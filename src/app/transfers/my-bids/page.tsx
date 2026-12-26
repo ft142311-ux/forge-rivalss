@@ -132,7 +132,7 @@ export default function MyBidsPage() {
         ) : (
           <div className="py-20 text-center opacity-30 text-[10px] uppercase font-black border border-dashed border-white/10 rounded-2xl flex flex-col items-center gap-4 p-10 leading-relaxed">
             <Package className="w-10 h-10" />
-            <p>You haven't placed any bids on active units</p>
+             <p>You haven&apos;t placed any bids on active units</p>
             <Link href="/transfers/quick-search">
               <Button variant="outline" className="h-10 text-[9px] uppercase font-black tracking-widest mt-4">
                 <Search className="w-3 h-3 mr-2" /> Search Units

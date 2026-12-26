@@ -162,7 +162,7 @@ export default function Home() {
     { id: 'transfers', label: language === 'ru' ? 'ТРАНСФЕРЫ' : 'TRANSFERS', href: '/transfers', icon: ArrowRightLeft, color: 'text-yellow-500' },
     { id: 'training', label: language === 'ru' ? 'РАЗВИТИЕ' : 'INFRA', href: '/training', icon: Construction, color: 'text-orange-400' },
     { id: 'staff', label: language === 'ru' ? 'ПЕРСОНАЛ' : 'STAFF', href: '/staff', icon: Briefcase, color: 'text-amber-500' },
-    { id: 'scouting', label: language === 'ru' ? 'ПОИСК ТАЛАНТОВ' : 'SCOUTING', href: '/youth-academy/scouting', icon: Radar, color: 'text-purple-400' },
+    { id: 'scouting', label: language === 'ru' ? 'ПОИСК ТАЛАНТОВ' : 'SCOUTING', href: '/youth-academy', icon: Radar, color: 'text-purple-400' },
     { id: 'rankings', label: language === 'ru' ? 'ТАБЛИЦЫ' : 'RANKINGS', href: '/rankings', icon: LayoutList, color: 'text-green-400' },
     { id: 'matches', label: language === 'ru' ? 'РАСПИСАНИЕ' : 'SCHEDULE', href: '/matches', icon: CalendarDays, color: 'text-red-400' },
     { id: 'finances', label: language === 'ru' ? 'ФИНАНСЫ' : 'FINANCES', href: '/finances', icon: LineChart, color: 'text-emerald-400' },
@@ -192,13 +192,9 @@ export default function Home() {
   const nowMs = now.getTime();
   const isWithinCurrentSeasonWindow = nowMs >= seasonStartMs && nowMs < nextSeasonStartMs;
   const effectiveSeasonWindowIsActive = isWithinCurrentSeasonWindow || (!Number.isFinite(configSeasonStartMs) && !Number.isFinite(configNextSeasonStartMs));
-  // Match the server lifecycle policy: finalization starts 2 hours before
-  // the Day-15 boundary (seasonStart + 14 days), using the same UTC instant.
-  const offseasonTargetMs = seasonStartMs + 14 * 24 * 60 * 60 * 1000 - 2 * 60 * 60 * 1000;
-  // The 17-day S1 calendar window includes the offseason and preparation gap.
-  // Do not treat that entire interval as active league play in the home card.
-  const offseasonDisplayWindowActive = Number.isFinite(nextSeasonStartMs) &&
-    nowMs >= offseasonTargetMs && nowMs < nextSeasonStartMs;
+  // Canonical game rule: offseason begins after round 14 and the new season
+  // starts on Day 15 at 16:00 MSK. MSK is UTC+3, therefore +14d+13h UTC.
+  const offseasonTargetMs = seasonStartMs + 14 * 24 * 60 * 60 * 1000 + 13 * 60 * 60 * 1000;
   const myCurrentSeasonMatches = (allSeasonMatches || []).filter((m: any) => {
     const mine = Number(m.homeRank) === Number(rank) || Number(m.awayRank) === Number(rank);
     const tour = Number(m.tour);
@@ -210,11 +206,11 @@ export default function Home() {
   const seasonTransitionPending = Boolean(seasonConfig) && (
     (seasonConfig as any).worldReady === false || offseasonPhases.includes(configPhase)
   );
-  const shouldTreatAsOffseason = offseasonDisplayWindowActive || (!effectiveSeasonWindowIsActive && (
+  const shouldTreatAsOffseason = !effectiveSeasonWindowIsActive && (
     seasonTransitionPending || seasonInfo.dayOfCycle >= 14 || seasonInfo.isOffseason ||
     (regularSeasonFinished && !currentNextMatch) ||
     (nowMs < offseasonTargetMs && offseasonPhases.includes(configPhase))
-  ));
+  );
   const showOffseason = shouldTreatAsOffseason;
   const cardCountdown = showOffseason
     ? (seasonTransitionPending || nowMs >= offseasonTargetMs

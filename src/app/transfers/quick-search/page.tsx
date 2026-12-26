@@ -26,7 +26,7 @@ import { getMoscowTime } from '@/app/lib/time-utils';
 import { TransferPlayerCard } from '@/components/game/TransferPlayerCard';
 
 export default function QuickSearchPage() {
-  const { language, isLoaded: isStoreLoaded } = useGameState();
+  const { language, isLoaded: isStoreLoaded, activeLicenseTier, isPremium, premiumUntil } = useGameState();
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
   const { toast } = useToast();
@@ -47,7 +47,7 @@ export default function QuickSearchPage() {
   const handleGlobalBid = useCallback(async (agent: any, amount: number) => {
     if (!user) return;
     try {
-      let idToken = await user.getIdToken(true);
+      const idToken = await user.getIdToken(true);
       const result: any = await placePlayerBidAction(idToken, String(agent.id), amount);
 
       if (!result.success) {
@@ -101,7 +101,7 @@ export default function QuickSearchPage() {
       ) : activeAgents.length > 0 ? (
         <div className="space-y-3">
           {activeAgents.map((agent: any) => (
-            <TransferPlayerCard key={agent.id} agent={agent} user={user} onBid={handleGlobalBid} now={now} language={language} />
+            <TransferPlayerCard key={agent.id} agent={agent} user={user} profile={{ activeLicenseTier, isPremium, premiumUntil }} onBid={handleGlobalBid} now={now} language={language} />
           ))}
         </div>
       ) : (

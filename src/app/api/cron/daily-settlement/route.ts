@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   try {
     const matches = await resolveDailyMatches();
     const foundation = await runFoundationDailyCycle(process.env.CRON_SECRET || '');
-    const success = matches?.success !== false && foundation?.success !== false;
+    const success = matches?.success === true && foundation?.success === true;
     return NextResponse.json({ success, timestamp: new Date().toISOString(), matches, foundation }, { status: success ? 200 : 207 });
   }
   catch (error: any) { console.error('[CRON DAILY SETTLEMENT ERROR]', error); return NextResponse.json({ success: false, error: 'DAILY_SETTLEMENT_FAILED' }, { status: 500 }); }

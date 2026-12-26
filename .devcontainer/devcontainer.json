@@ -1,0 +1,48 @@
+{
+  "name": "Forge-Rivals Beta (Codespaces)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21",
+      "jdkDistro": "tem"
+    }
+  },
+  "forwardPorts": [9002, 4000, 5001, 8080, 9099],
+  "portsAttributes": {
+    "9002": {
+      "label": "Forge-Rivals Beta",
+      "onAutoForward": "openBrowser",
+      "visibility": "private"
+    },
+    "4000": {
+      "label": "Firebase Emulator UI",
+      "onAutoForward": "notify",
+      "visibility": "private"
+    },
+    "5001": {
+      "label": "Firebase Functions Emulator",
+      "onAutoForward": "silent",
+      "visibility": "private"
+    },
+    "8080": {
+      "label": "Firestore Emulator",
+      "onAutoForward": "silent",
+      "visibility": "private"
+    },
+    "9099": {
+      "label": "Firebase Auth Emulator",
+      "onAutoForward": "silent",
+      "visibility": "private"
+    }
+  },
+  "postCreateCommand": "npm ci && npm --prefix functions ci",
+  "postStartCommand": "bash scripts/start-codespace.sh",
+  "remoteUser": "node",
+  "containerEnv": {
+    "NEXT_PUBLIC_USE_FIREBASE_EMULATORS": "true",
+    "GCLOUD_PROJECT": "demo-forge-rivals",
+    "GCP_PROJECT": "demo-forge-rivals",
+    "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080",
+    "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"
+  }
+}

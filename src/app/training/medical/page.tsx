@@ -5,7 +5,7 @@
  * Удален раздел пациентов, оставлено только управление объектами инфраструктуры.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useGameState } from '../../lib/store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,6 +23,11 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
+import { useUser } from '@/firebase';
+import { treatPlayerInjuryAction } from '@/app/actions/player-care';
+import { isPlayerInjuredAt, resolveInjuryTimestampMs } from '@/app/lib/player-injury-rules';
+import { hash32 } from '@/app/lib/hash-utils';
+import { getInfrastructureConstructionQuote } from '@/app/lib/infrastructure-construction';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -32,14 +37,24 @@ const ACCEL_CREWS = [
 
 export default function MedicalPage() {
   const { 
-    medical, startMedicalConstruction, accelerateConstruction, 
+    medical, hq, staff, credits, ownedPlayers, youthAcademyPlayers, startMedicalConstruction, accelerateConstruction, 
     checkConstructions, language, isLoaded 
   } = useGameState();
+  const { user } = useUser();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
+  const selectedConstructionQuote = useMemo(() => {
+    if (!selectedFacility) return null;
+    try {
+      return getInfrastructureConstructionQuote('medical', selectedFacility, (medical as any)[selectedFacility], { hq, staff });
+    } catch {
+      return null;
+    }
+  }, [selectedFacility, medical, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [treatingPlayerId, setTreatingPlayerId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isLoaded) {
@@ -56,6 +71,16 @@ export default function MedicalPage() {
       title: "MEDICAL CENTER",
       subtitle: "Rehabilitation and Health Monitoring",
       facilitiesTitle: "Medical Infrastructure",
+      patientsTitle: "Injured Players",
+      noPatients: "No injured players. Your squad is ready.",
+      treat: "Treat injury · 25,000 credits",
+      treated: "Treatment applied",
+      remaining: "Recovery remaining",
+      manualReview: "Medical review required",
+      firstTeam: "First team",
+      academy: "Academy",
+      healed: "Player recovered",
+      treatmentApplied: "Treatment applied; recovery time reduced",
       confirm: "Initiate Project",
       cost: "Investment",
       duration: "Timeframe",
@@ -65,11 +90,11 @@ export default function MedicalPage() {
       accelerate: "Accelerate",
       improving: "Improving...",
       items: {
-        physiotherapyLevel: { label: "Physiotherapy", desc: "Improves the physical condition of your players, preventing injuries." },
-        massageLevel: { label: "Massage Room", desc: "Speeds up player fatigue recovery between matches." },
-        psychiatristLevel: { label: "Psychiatrist", desc: "Reduces player fatigue after matches." },
-        labLevel: { label: "Medical Lab", desc: "Speeds up the healing process for all injuries." },
-        psychologistLevel: { label: "Psychologist", desc: "Slightly speeds up training in unofficial matches." }
+        physiotherapyLevel: { label: "Physiotherapy", desc: "Reduces injury risk by 4% per level, capped at 50%." },
+        massageLevel: { label: "Massage Room", desc: "Adds 1 post-match fatigue recovery per level, capped at 15." },
+        psychiatristLevel: { label: "Psychiatrist", desc: "Adds 0.5 post-match fatigue recovery per level, capped at 10." },
+        labLevel: { label: "Medical Lab", desc: "Increases injury healing speed by 5% per level, capped at 50%." },
+        psychologistLevel: { label: "Psychologist", desc: "Increases unofficial-match training by 2% per level, capped at 20%." }
       },
       accelTitle: "Rush Medical Project",
       accelDesc: "Bring in specialized medical equipment contractors to speed up work."
@@ -78,6 +103,16 @@ export default function MedicalPage() {
       title: "МЕДИЦИНСКИЙ ЦЕНТР",
       subtitle: "Реабилитация и мониторинг здоровья",
       facilitiesTitle: "Медицинские объекты",
+      patientsTitle: "Травмированные игроки",
+      noPatients: "Травмированных игроков нет. Состав готов.",
+      treat: "Лечение травмы · 25 000 кредитов",
+      treated: "Лечение уже проведено",
+      remaining: "До восстановления",
+      manualReview: "Требуется медицинский осмотр",
+      firstTeam: "Основной состав",
+      academy: "Академия",
+      healed: "Игрок восстановлен",
+      treatmentApplied: "Лечение проведено, срок восстановления сокращён",
       confirm: "Начать проект",
       cost: "Инвестиции",
       duration: "Срок",
@@ -87,11 +122,11 @@ export default function MedicalPage() {
       accelerate: "Ускорить",
       improving: "Улучшается...",
       items: {
-        physiotherapyLevel: { label: "Физиотерапия", desc: "Улучшает физическое состояние игроков, предупреждая травмы." },
-        massageLevel: { label: "Массажная", desc: "Ускоряет восстановление усталости между матчами." },
-        psychiatristLevel: { label: "Психиатр", desc: "Уменьшает усталость игроков после матчей." },
-        labLevel: { label: "Лаборатория", desc: "Значительно ускоряет пассивное лечение всех травм." },
-        psychologistLevel: { label: "Психолог", desc: "Ускоряет тренировку в неофициальных матчах." }
+        physiotherapyLevel: { label: "Физиотерапия", desc: "Снижает риск травмы на 4% за уровень, максимум на 50%." },
+        massageLevel: { label: "Массажная", desc: "Добавляет 1 к восстановлению усталости после матча за уровень, максимум 15." },
+        psychiatristLevel: { label: "Психиатр", desc: "Добавляет 0,5 к восстановлению усталости после матча за уровень, максимум 10." },
+        labLevel: { label: "Лаборатория", desc: "Увеличивает скорость лечения травм на 5% за уровень, максимум на 50%." },
+        psychologistLevel: { label: "Психолог", desc: "Увеличивает тренировку в неофициальных матчах на 2% за уровень, максимум на 20%." }
       },
       accelTitle: "Ускорение медцентра",
       accelDesc: "Привлеките профильных специалистов для ускорения работ по отделению."
@@ -113,9 +148,8 @@ export default function MedicalPage() {
   }, [medical.constructionStarts, medical.constructionFinishes]);
 
   const handleFacilityUpgrade = async () => {
-    if (!selectedFacility) return;
-    const cost = 30000 * (((medical as any)[selectedFacility] || 0) + 1);
-    if (await startMedicalConstruction(selectedFacility as any, cost)) {
+    if (!selectedFacility || !selectedConstructionQuote) return;
+    if (await startMedicalConstruction(selectedFacility as any)) {
       toast({ title: language === 'ru' ? "Модернизация начата" : "Upgrade Initiated" });
       setSelectedFacility(null);
     }
@@ -130,6 +164,29 @@ export default function MedicalPage() {
       toast({ title: language === 'ru' ? "Лимит: 1 за постройку" : "Limit reached", variant: "destructive" });
     }
   };
+
+  const handleTreatInjury = async (playerId: string, injuryKey: string) => {
+    if (!user?.uid) {
+      toast({ title: 'AUTH_REQUIRED', variant: 'destructive' });
+      return;
+    }
+    setTreatingPlayerId(playerId);
+    try {
+      const operationId = `injury_treat_${hash32(`${playerId}:${injuryKey}`).toString(36).padStart(7, '0')}`;
+      const result = await treatPlayerInjuryAction(await user.getIdToken(), playerId, operationId);
+      if (!result.success) throw new Error('error' in result ? String(result.error) : 'PLAYER_INJURY_TREATMENT_FAILED');
+      toast({ title: result.healed ? t.healed : t.treatmentApplied });
+    } catch (error: any) {
+      toast({ title: String(error?.message || 'PLAYER_INJURY_TREATMENT_FAILED'), variant: 'destructive' });
+    } finally {
+      setTreatingPlayerId(null);
+    }
+  };
+
+  const injuredPlayers = [
+    ...(ownedPlayers || []).map(player => ({ player, rosterLabel: t.firstTeam })),
+    ...(youthAcademyPlayers || []).map(player => ({ player, rosterLabel: t.academy })),
+  ].filter(entry => isPlayerInjuredAt(entry.player, now));
 
   const facilityList = [
     { id: 'physiotherapyLevel', icon: Activity, color: 'text-green-400' },
@@ -211,6 +268,43 @@ export default function MedicalPage() {
         })}
       </div>
 
+      <section className="mt-8 space-y-3">
+        <h2 className="text-xs font-headline font-bold text-accent uppercase tracking-[0.2em] px-1">{t.patientsTitle}</h2>
+        {injuredPlayers.length === 0 ? (
+          <Card className="glass-card border-white/5">
+            <CardContent className="p-4 text-xs text-muted-foreground">{t.noPatients}</CardContent>
+          </Card>
+        ) : injuredPlayers.map(({ player, rosterLabel }) => {
+          const untilMs = resolveInjuryTimestampMs(player.injuredUntil);
+          const remainingHours = untilMs === null ? null : Math.max(0, Math.ceil((untilMs - now) / 3_600_000));
+          const injuryKey = String(player.injuryId || player.injuredUntil || player.id);
+          const alreadyTreated = Boolean(player.injuryTreatedAt);
+          return (
+            <Card key={`${rosterLabel}:${player.id}`} className="glass-card border-red-500/20 bg-red-500/5">
+              <CardContent className="p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">{player.name || player.id}</p>
+                  <p className="text-[9px] uppercase tracking-widest text-muted-foreground mt-1">{rosterLabel}</p>
+                  <p className="text-[10px] text-red-300 mt-1">{String(player.injuryType || 'injury')} · {String(player.injurySeverity || 'unknown')}</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    {remainingHours === null ? t.manualReview : `${t.remaining}: ${remainingHours} h`}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant={alreadyTreated ? "secondary" : "outline"}
+                  disabled={alreadyTreated || treatingPlayerId === player.id}
+                  onClick={() => handleTreatInjury(player.id, injuryKey)}
+                  className="shrink-0 text-[9px] font-bold"
+                >
+                  {alreadyTreated ? t.treated : treatingPlayerId === player.id ? t.improving : t.treat}
+                </Button>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </section>
+
       {/* FACILITY MODAL */}
       <Dialog open={!!selectedFacility} onOpenChange={() => setSelectedFacility(null)}>
         {selectedFacility && (
@@ -226,15 +320,22 @@ export default function MedicalPage() {
             <div className="p-6 grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                 <p className="text-sm font-bold text-accent italic">€ {(30000 * (((medical as any)[selectedFacility] || 0) + 1)).toLocaleString()}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[9px] text-muted-foreground line-through">€ {selectedConstructionQuote.grossCost.toLocaleString('de-DE')}</p>
+                 )}
+                 <p className="text-sm font-bold text-accent italic">€ {selectedConstructionQuote?.cost.toLocaleString('de-DE') ?? '—'}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {selectedConstructionQuote.discountAmount.toLocaleString('de-DE')}</p>
+                 )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
-                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {4 * (((medical as any)[selectedFacility] || 0) + 1)} {t.hours}</p>
+                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {selectedConstructionQuote?.durationHours ?? '—'} {t.hours}</p>
               </div>
             </div>
             <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
-              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}>
+              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}
+                  disabled={!selectedConstructionQuote || credits < selectedConstructionQuote.cost}>
                 {t.confirm}
               </Button>
             </DialogFooter>

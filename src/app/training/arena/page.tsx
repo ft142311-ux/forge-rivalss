@@ -19,7 +19,9 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { PlaceHolderImages } from '@/app/lib/placeholder-images';
-import { getArenaExpansionQuote } from '@/app/lib/arena-expansion';
+import { ARENA_BASE_CAPACITY, getArenaExpansionQuote } from '@/app/lib/arena-expansion';
+import { getInfrastructureConstructionQuote } from '@/app/lib/infrastructure-construction';
+import { applyInfrastructureCostDiscount } from '@/app/lib/infrastructure-effects';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -29,18 +31,32 @@ const ACCEL_CREWS = [
 
 export default function ArenaPage() {
   const { 
-    arena, credits, crystals, startCapacityExpansion, startArenaConstruction, 
+    arena, hq, staff, credits, crystals, startCapacityExpansion, startArenaConstruction, 
     accelerateConstruction, checkConstructions, language, isLoaded, activeLicenseTier, isPremium
   } = useGameState();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
+  const selectedConstructionQuote = useMemo(() => {
+    if (!selectedFacility) return null;
+    try {
+      return getInfrastructureConstructionQuote('arena', selectedFacility, (arena as any)[selectedFacility], { hq, staff });
+    } catch {
+      return null;
+    }
+  }, [selectedFacility, arena, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [showCapacityDialog, setShowCapacityDialog] = useState(false);
   const [isExpanding, setIsExpanding] = useState(false);
   const [expansionSeats, setExpansionSeats] = useState([500]);
   const selectedExpansionSeats = expansionSeats[0] || 500;
-  const expansionQuote = useMemo(() => getArenaExpansionQuote(selectedExpansionSeats, Number(arena?.capacity || 3000)), [selectedExpansionSeats, arena?.capacity]);
+  const currentArenaCapacity = Number(arena?.capacity ?? ARENA_BASE_CAPACITY);
+  const expansionQuote = useMemo(() => getArenaExpansionQuote(selectedExpansionSeats, currentArenaCapacity), [selectedExpansionSeats, currentArenaCapacity]);
+  const expansionCost = useMemo(
+    () => applyInfrastructureCostDiscount(expansionQuote.cost, { hq, staff }),
+    [expansionQuote.cost, hq, staff],
+  );
+  const expansionSavings = expansionQuote.cost - expansionCost;
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -99,12 +115,12 @@ export default function ArenaPage() {
       locked: "B-Tier License Required",
       items: {
         capacity: { label: "Stadium Capacity", desc: "Current stadium seating capacity." },
-        pressCenterLevel: { label: "Press Center", desc: "The club receives income from TV broadcasts." },
-        cafeLevel: { label: "Food Court", desc: "Allows each visitor to spend extra money." },
-        shopLevel: { label: "Fan Shop", desc: "Regular income from the fan club." },
-        screensLevel: { label: "Digital Screens", desc: "Slightly increases attendance and income from TV broadcasts." },
-        parkingLevel: { label: "Parking", desc: "Increases stadium attendance." },
-        lightingLevel: { label: "Lighting System", desc: "Eliminates the negative impact of bad weather on attendance." }
+        pressCenterLevel: { label: "Press Center", desc: "Increases TV broadcast revenue by 0.05% per level." },
+        cafeLevel: { label: "Food Court", desc: "Adds 0.05 credits per attendee per level." },
+        shopLevel: { label: "Fan Shop", desc: "Adds 0.08 credits per attendee per level." },
+        screensLevel: { label: "Digital Screens", desc: "Increases attendance and TV revenue by 0.05% per level." },
+        parkingLevel: { label: "Parking", desc: "Increases attendance by 0.05% and parking spend by 0.03 credits per visitor per level." },
+        lightingLevel: { label: "Lighting System", desc: "Removes the flat 2% attendance reduction from level 1; adds 0.05% revenue scaling per level." }
       }
     },
     ru: {
@@ -135,12 +151,12 @@ export default function ArenaPage() {
       locked: "Нужна Лицензия B-Tier",
       items: {
         capacity: { label: "Вместимость стадиона", desc: "Текущая вместимость зрительских мест." },
-        pressCenterLevel: { label: "Пресс-центр", desc: "Клуб получает доход от телетрансляций." },
-        cafeLevel: { label: "Кафе и фуд-корт", desc: "Позволяет каждому посетителю потратить дополнительные деньги." },
-        shopLevel: { label: "Магазин атрибутики", desc: "Регулярный доход от фанклуба." },
-        screensLevel: { label: "Экраны и табло", desc: "Немного увеличивает посещаемость и доход от телетрансляций." },
-        parkingLevel: { label: "Парковка", desc: "Увеличивает посещаемость стадиона." },
-        lightingLevel: { label: "Система освещения", desc: "Устраняет негативные влияние плохой погоды на посещаемость." }
+        pressCenterLevel: { label: "Пресс-центр", desc: "Увеличивает доход от телетрансляций на 0,05% за уровень." },
+        cafeLevel: { label: "Кафе и фуд-корт", desc: "Добавляет 0,05 кредита за каждого посетителя за уровень." },
+        shopLevel: { label: "Магазин атрибутики", desc: "Добавляет 0,08 кредита за каждого посетителя за уровень." },
+        screensLevel: { label: "Экраны и табло", desc: "Увеличивает посещаемость и доход от ТВ на 0,05% за уровень." },
+        parkingLevel: { label: "Парковка", desc: "Увеличивает посещаемость на 0,05% и расходы на парковку на 0,03 кредита за посетителя за уровень." },
+        lightingLevel: { label: "Система освещения", desc: "Убирает фиксированное снижение посещаемости на 2% с первого уровня; каждый уровень добавляет 0,05% к доходу." }
       }
     }
   };
@@ -160,10 +176,8 @@ export default function ArenaPage() {
   }, [arena]);
 
   const handleFacilityUpgrade = async () => {
-    if (!selectedFacility) return;
-    const currentLevel = (arena as any)[selectedFacility];
-    const cost = 15000 * (currentLevel + 1);
-    if (await startArenaConstruction(selectedFacility as any, cost)) {
+    if (!selectedFacility || !selectedConstructionQuote) return;
+    if (await startArenaConstruction(selectedFacility as any)) {
       toast({ title: t.inProgress });
       setSelectedFacility(null);
     }
@@ -240,7 +254,7 @@ export default function ArenaPage() {
               <div>
                 <p className="text-[7px] uppercase font-black text-muted-foreground tracking-[0.05em] mb-0.5 leading-none">{t.items.capacity.label}</p>
                 <div className="flex items-baseline gap-1.5">
-                  <p className="text-2xl font-headline font-bold text-white tracking-tighter leading-none">{arena.capacity.toLocaleString()}</p>
+                  <p className="text-2xl font-headline font-bold text-white tracking-tighter leading-none">{currentArenaCapacity.toLocaleString()}</p>
                   <span className="text-[8px] font-black text-primary/40 uppercase">{t.seats.toUpperCase()}</span>
                 </div>
               </div>
@@ -354,7 +368,13 @@ export default function ArenaPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                 <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                <p className="text-sm font-bold text-accent">€ {expansionQuote.cost.toLocaleString('de-DE')}</p>
+                {expansionSavings > 0 && (
+                  <p className="text-[9px] text-muted-foreground line-through">€ {expansionQuote.cost.toLocaleString('de-DE')}</p>
+                )}
+                <p className="text-sm font-bold text-accent">€ {expansionCost.toLocaleString('de-DE')}</p>
+                {expansionSavings > 0 && (
+                  <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {expansionSavings.toLocaleString('de-DE')}</p>
+                )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                 <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
@@ -367,14 +387,14 @@ export default function ArenaPage() {
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-muted-foreground">{language === 'ru' ? 'Ваш баланс' : 'Your balance'}</span>
-              <strong className={credits < expansionQuote.cost ? 'text-red-400' : 'text-white'}>€ {credits.toLocaleString('de-DE')}</strong>
+              <strong className={credits < expansionCost ? 'text-red-400' : 'text-white'}>€ {credits.toLocaleString('de-DE')}</strong>
             </div>
           </div>
           <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
             <Button
               className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]"
               onClick={handleCapacityExpansion}
-              disabled={isExpanding || credits < expansionQuote.cost}
+              disabled={isExpanding || credits < expansionCost}
             >
               {isExpanding ? (language === 'ru' ? 'Начинаем строительство...' : 'Starting construction...') : t.confirm}
             </Button>
@@ -396,15 +416,22 @@ export default function ArenaPage() {
             <div className="p-6 grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5 shadow-inner">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                 <p className="text-sm font-bold text-accent italic">€ {(15000 * (((arena as any)[selectedFacility] || 0) + 1)).toLocaleString()}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[9px] text-muted-foreground line-through">€ {selectedConstructionQuote.grossCost.toLocaleString('de-DE')}</p>
+                 )}
+                 <p className="text-sm font-bold text-accent italic">€ {selectedConstructionQuote?.cost.toLocaleString('de-DE') ?? '—'}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {selectedConstructionQuote.discountAmount.toLocaleString('de-DE')}</p>
+                 )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5 shadow-inner">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
-                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {4 * (((arena as any)[selectedFacility] || 0) + 1)} {t.hours}</p>
+                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {selectedConstructionQuote?.durationHours ?? '—'} {t.hours}</p>
               </div>
             </div>
             <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
-              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}>
+              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}
+                  disabled={!selectedConstructionQuote || credits < selectedConstructionQuote.cost}>
                 {t.confirm}
               </Button>
             </DialogFooter>

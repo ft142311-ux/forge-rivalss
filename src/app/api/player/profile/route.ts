@@ -55,6 +55,7 @@ export async function GET(request: NextRequest) {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'PLAYER_PROFILE_READ_FAILED';
     const status =
+      message === 'SERVER_DATABASE_UNAVAILABLE' ? 503 :
       message === 'AUTHENTICATION_REQUIRED' ? 401 :
       message === 'ACCOUNT_DISABLED' || message === 'ACCOUNT_RETIRING' || message === 'ACCOUNT_RETIRED' ? 403 :
       message === 'AUTH_TOKEN_REVOKED' || message === 'AUTH_TOKEN_INVALID' ? 401 : 500;

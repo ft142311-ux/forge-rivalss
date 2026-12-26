@@ -118,7 +118,7 @@ export default function BonusesKnowledgePage() {
         <CardContent className="p-4 flex gap-4">
           <Info className="w-5 h-5 text-primary shrink-0" />
           <p className="text-[10px] text-muted-foreground leading-relaxed italic">
-            "{t.desc}"
+             &ldquo;{t.desc}&rdquo;
           </p>
         </CardContent>
       </Card>
@@ -145,7 +145,7 @@ export default function BonusesKnowledgePage() {
                     </Badge>
                   </div>
                   <p className="text-[10px] text-muted-foreground leading-relaxed italic mb-3">
-                    "{gift.desc}"
+                     &ldquo;{gift.desc}&rdquo;
                   </p>
                   <div className="flex items-center gap-2">
                     <span className="text-[8px] font-black text-primary uppercase tracking-widest">{t.impact}:</span>

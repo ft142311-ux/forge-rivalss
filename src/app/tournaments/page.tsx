@@ -15,14 +15,14 @@ import {
   Trophy, Medal, Swords, UserPlus, 
   Search, History, ChevronLeft, 
   ChevronRight, Loader2, XCircle, ShoppingBasket,
-  Globe, Briefcase, Zap, Lock
+  Globe, Briefcase, Zap
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { doc } from 'firebase/firestore';
-import { createFriendlyLobbyAction, cancelFriendlyLobbyAction } from '@/app/actions/friendly-matchmaking';
+import { createFriendlyLobbyAction, cancelFriendlyLobbyAction, cancelScheduledFriendlyMatchAction } from '@/app/actions/friendly-matchmaking';
 import { useToast } from '@/hooks/use-toast';
 
 export default function TournamentsPage() {
@@ -57,7 +57,7 @@ export default function TournamentsPage() {
       subtitle: "Operational Terminals",
       offline: "OFFLINE: Tournament frequency jammed.",
       menu: [
-        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Friendly Match Assigned' : myLobby ? 'Cancel Match' : 'Schedule Friendly', desc: myLobby?.status === 'accepted' ? 'Match assigned — cancellation unavailable' : myLobby ? 'Abort active request' : 'Wait for an opponent', icon: myLobby?.status === 'accepted' ? Lock : myLobby ? XCircle : UserPlus, color: myLobby?.status === 'accepted' ? 'text-primary' : myLobby ? 'text-red-400' : 'text-accent' },
+        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Cancel Assigned Match' : myLobby ? 'Cancel Match' : 'Schedule Friendly', desc: myLobby?.status === 'accepted' ? 'Cancel before kickoff' : myLobby ? 'Abort active request' : 'Wait for an opponent', icon: XCircle, color: myLobby ? 'text-red-400' : 'text-accent' },
         { id: 'open', label: 'Open Friendlies', desc: 'Browse available challenges', icon: Search, href: '/tournaments/open-friendlies', color: 'text-primary' },
         { id: 'cw', label: 'CW Basket', desc: 'Instant random pairing', icon: ShoppingBasket, href: '/tournaments/cw-basket', color: 'text-green-400' },
         { id: 'pyramid', label: 'Pyramid Cup', desc: 'All 120 league teams · Knockout', icon: Trophy, href: '/tournaments/cup', color: 'text-yellow-500' },
@@ -71,7 +71,7 @@ export default function TournamentsPage() {
       subtitle: "Операционные терминалы",
       offline: "ОФЛАЙН: Частоты турниров заглушены.",
       menu: [
-        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Тов. матч назначен' : myLobby ? 'Отменить тов. матч' : 'Назначить тов. матч', desc: myLobby?.status === 'accepted' ? 'Тов. матч уже назначен' : myLobby ? 'Прервать активный поиск' : 'Ожидать вызова соперника', icon: myLobby?.status === 'accepted' ? Lock : myLobby ? XCircle : UserPlus, color: myLobby?.status === 'accepted' ? 'text-primary' : myLobby ? 'text-red-400' : 'text-accent' },
+        { id: 'schedule', label: myLobby?.status === 'accepted' ? 'Отменить назначенный тов. матч' : myLobby ? 'Отменить тов. матч' : 'Назначить тов. матч', desc: myLobby?.status === 'accepted' ? 'Отмена до начала матча' : myLobby ? 'Прервать активный поиск' : 'Ожидать вызова соперника', icon: XCircle, color: myLobby ? 'text-red-400' : 'text-accent' },
         { id: 'open', label: 'Открытые тов. матчи', desc: 'Список доступных вызовов', icon: Search, href: '/tournaments/open-friendlies', color: 'text-primary' },
         { id: 'cw', label: 'КВ (Корзина)', desc: 'Мгновенный случайный подбор', icon: ShoppingBasket, href: '/tournaments/cw-basket', color: 'text-green-400' },
         { id: 'pyramid', label: 'Кубок Пирамиды', desc: 'Все 120 команд лиги · на выбывание', icon: Trophy, href: '/tournaments/cup', color: 'text-yellow-500' },
@@ -87,10 +87,18 @@ export default function TournamentsPage() {
     setIsActionLoading(true);
     try {
       if (myLobby?.status === 'accepted') {
-        toast({
-          title: language === 'ru' ? 'Тов. матч назначен' : 'Friendly match assigned',
-          description: language === 'ru' ? 'Матч уже создан. Отмена недоступна.' : 'The match is already created. Cancellation is unavailable.'
-        });
+        const matchId = myLobby?.matchId;
+        if (!matchId) throw new Error('FRIENDLY_MATCH_ID_MISSING');
+        const result = await cancelScheduledFriendlyMatchAction(
+          await user.getIdToken(true),
+          String(matchId),
+        );
+        if (!result?.success) throw new Error('FRIENDLY_MATCH_CANCEL_FAILED');
+        if (result.alreadyFinished) {
+          toast({ title: language === 'ru' ? 'Матч уже завершён' : 'Match already finished' });
+          return;
+        }
+        toast({ title: language === 'ru' ? 'Тов. матч отменён' : 'Friendly match cancelled' });
         return;
       }
 
@@ -101,6 +109,13 @@ export default function TournamentsPage() {
         await createFriendlyLobbyAction(await user.getIdToken(true));
         toast({ title: language === 'ru' ? "Поиск начат" : "Search initiated" });
       }
+    } catch (error: any) {
+      console.error('[TOURNAMENTS] friendly match action failed', error);
+      toast({
+        variant: 'destructive',
+        title: language === 'ru' ? 'Ошибка отмены матча' : 'Match action failed',
+        description: String(error?.message || 'FRIENDLY_MATCH_CANCEL_FAILED'),
+      });
     } finally { setIsActionLoading(false); }
   };
 

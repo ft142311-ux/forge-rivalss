@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { getInfrastructureConstructionQuote } from '@/app/lib/infrastructure-construction';
 
 const ACCEL_CREWS = [
   { id: 1, multiplier: 2, price: 100, labelRu: 'Малая бригада (2x)', labelEn: 'Small Crew (2x)' },
@@ -27,11 +28,19 @@ const ACCEL_CREWS = [
 
 export default function AcademyPage() {
   const { 
-    academy, credits, crystals, startAcademyConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
+    academy, hq, staff, credits, crystals, startAcademyConstruction, accelerateConstruction, checkConstructions, language, isLoaded 
   } = useGameState();
   const { toast } = useToast();
   
   const [selectedFacility, setSelectedFacility] = useState<string | null>(null);
+  const selectedConstructionQuote = useMemo(() => {
+    if (!selectedFacility) return null;
+    try {
+      return getInfrastructureConstructionQuote('academy', selectedFacility, (academy as any)[selectedFacility], { hq, staff });
+    } catch {
+      return null;
+    }
+  }, [selectedFacility, academy, hq, staff]);
   const [acceleratingFacility, setAcceleratingFacility] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -64,10 +73,10 @@ export default function AcademyPage() {
       finishAt: "Finalizing at",
       facilities: "Academy Objects",
       items: {
-        youthBootcampLevel: { label: "Youth Bootcamp", desc: "Significantly speeds up the training process for all youth students." },
-        streamingLevel: { label: "Streaming Center", desc: "Slightly increases fan base and total number of students in the academy." },
-        scoutsLevel: { label: "Academy Scouts", desc: "Enables discovery of more gifted and talented players during recruitment." },
-        discoLevel: { label: "Youth Club", desc: "Reduces the number of youth players who decide to leave their cyber-sports career." }
+        youthBootcampLevel: { label: "Youth Bootcamp", desc: "Adds one academy slot and 3% youth training per level (training bonus capped at 25%)." },
+        streamingLevel: { label: "Streaming Center", desc: "Boosts fan-group growth by 0.5% per level, capped at 15%." },
+        scoutsLevel: { label: "Academy Scouts", desc: "Adds 1.25 talent bonus per level (rounded to whole points), up to +20." },
+        discoLevel: { label: "Youth Club", desc: "Base daily departure chance is 0.5% per eligible youth. Each level reduces it by 7.5%, up to 75%." }
       }
     },
     ru: {
@@ -88,10 +97,10 @@ export default function AcademyPage() {
       finishAt: "Завершение в",
       facilities: "Объекты Академии",
       items: {
-        youthBootcampLevel: { label: "Молодежный Буткемп", desc: "Значительно ускоряет процесс тренировки всех юниоров академии." },
-        streamingLevel: { label: "Стриминг", desc: "Немного увеличивает фанбазу и общее количество занимающихся в школе игроков." },
-        scoutsLevel: { label: "Скауты", desc: "Позволяет находить более одаренных и талантливых игроков при наборе." },
-        discoLevel: { label: "Дискотека", desc: "Уменьшает количество молодежи, отказавшейся от дальнейшей карьеры киберспортсмена." }
+        youthBootcampLevel: { label: "Молодежный Буткемп", desc: "Добавляет 1 место в академии и 3% к тренировке юниоров за уровень (бонус тренировки максимум 25%)." },
+        streamingLevel: { label: "Стриминг", desc: "Увеличивает прирост фан-групп на 0,5% за уровень, максимум на 15%." },
+        scoutsLevel: { label: "Скауты", desc: "Добавляет 1,25 бонуса к таланту за уровень (округляется до целых), максимум +20." },
+        discoLevel: { label: "Дискотека", desc: "Базовый ежедневный шанс ухода — 0,5% для каждого подходящего юниора. Каждый уровень снижает его на 7,5%, максимум на 75%." }
       }
     }
   };
@@ -110,10 +119,8 @@ export default function AcademyPage() {
   }, [academy.constructionStarts, academy.constructionFinishes]);
 
   const handleFacilityUpgrade = async () => {
-    if (!selectedFacility) return;
-    const currentLevel = (academy as any)[selectedFacility];
-    const cost = 35000 * (currentLevel + 1);
-    if (await startAcademyConstruction(selectedFacility as any, cost)) {
+    if (!selectedFacility || !selectedConstructionQuote) return;
+    if (await startAcademyConstruction(selectedFacility as any)) {
       toast({ title: t.inProgress });
       setSelectedFacility(null);
     }
@@ -219,15 +226,22 @@ export default function AcademyPage() {
             <div className="p-6 grid grid-cols-2 gap-3">
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.cost}</p>
-                 <p className="text-sm font-bold text-accent italic">€ {(35000 * (((academy as any)[selectedFacility] || 0) + 1)).toLocaleString()}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[9px] text-muted-foreground line-through">€ {selectedConstructionQuote.grossCost.toLocaleString('de-DE')}</p>
+                 )}
+                 <p className="text-sm font-bold text-accent italic">€ {selectedConstructionQuote?.cost.toLocaleString('de-DE') ?? '—'}</p>
+                 {selectedConstructionQuote && selectedConstructionQuote.discountAmount > 0 && (
+                   <p className="text-[8px] text-emerald-400">{language === 'ru' ? 'Экономия' : 'Savings'}: € {selectedConstructionQuote.discountAmount.toLocaleString('de-DE')}</p>
+                 )}
               </div>
               <div className="bg-secondary/30 p-4 rounded-2xl text-center border border-white/5">
                  <p className="text-[8px] uppercase font-black text-muted-foreground mb-1 tracking-widest">{t.duration}</p>
-                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {4 * (((academy as any)[selectedFacility] || 0) + 1)} {t.hours}</p>
+                 <p className="text-sm font-bold text-primary flex items-center justify-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {selectedConstructionQuote?.durationHours ?? '—'} {t.hours}</p>
               </div>
             </div>
             <DialogFooter className="p-4 bg-secondary/20 border-t border-white/5">
-              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}>
+              <Button className="w-full h-14 hero-gradient font-black text-[10px] uppercase tracking-[0.2em]" onClick={handleFacilityUpgrade}
+                  disabled={!selectedConstructionQuote || credits < selectedConstructionQuote.cost}>
                 {t.confirm}
               </Button>
             </DialogFooter>

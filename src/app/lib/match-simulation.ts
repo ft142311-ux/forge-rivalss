@@ -2,6 +2,8 @@ import { resolveMatchDraft, type MatchDraftSummary } from './hero-draft-system';
 import { clampNumber } from './numeric-utils';
 import { hash32 } from './hash-utils';
 import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
+import { getInfrastructureEffects } from './infrastructure-effects';
+import { filterPlayersAvailableForMatch } from './player-injury-rules';
 /**
  * Forge-Rivals — MATCH CORE v6
  *
@@ -39,6 +41,7 @@ export interface MatchTeamSnapshot {
   tactics?: TacticalSettings;
   staffBonus?: number;
   infraBonus?: number;
+  tacticsBonus?: number;
   analystBonus?: number;
   synergy?: number;
   /** Optional manager-configured draft preferences; absent values use deterministic safe defaults. */
@@ -185,17 +188,30 @@ function calculateTeamModel(team:MatchTeamSnapshot):TeamModel{
   }
   const t=tacticsOf(team);const roles:any[]=[];let total=0,totalOvr=0;const cat={farm:0,map:0,teamwork:0,reflexes:0,objective:0,fighting:0};
   players.forEach((p,index)=>{const role=currentRole(p)||ROLES[index];const stats=playerStats(p),strength=playerRoleStrength(p,role)*lineModeFactor(t.lines,role);roles.push({role,optimalRole:optimalRole(p),playerId:String(p?.id??p?.name??index),name:p?.name||role,overall:overallOf(p),effectiveStrength:Number(strength.toFixed(2)),roleFit:Number((roleMismatch(p,role)*100).toFixed(1)),form:num(p?.form,100),fatigue:num(p?.fatigue??p?.energy,100),tilt:num(p?.tilt??p?.tiltLevel,0),chemistryMatches:num(p?.chemistryMatches??p?.lineupMatches??p?.totalMatchesPlayed,20),heroId:p?.selectedHero?.id||null,heroName:p?.selectedHero?.name||null,heroMastery:num(p?.selectedHero?.mastery,0),heroDraftMultiplier:Number(num(p?.heroDraftMultiplier,1).toFixed(3)),roleTalentMultiplier:Number(num(p?.roleTalentMultiplier,1).toFixed(3))});total+=strength;totalOvr+=overallOf(p);cat.farm+=(stats.lasthitting??0)+(stats.manamanagement??0)*.65;cat.map+=(stats.mapawareness??0)+(stats.positioning??0)*.75;cat.teamwork+=(stats.communication??0)+(stats.versatility??0)+(stats.tiltresistance??0)*.65;cat.reflexes+=(stats.reflexes??0)+(stats.ganking??0)+(stats.positioning??0)*.65;cat.objective+=(stats.objectivecontrol??0)+(stats.mapawareness??0)*.65;cat.fighting+=(stats.reflexes??0)+(stats.positioning??0)+(stats.tiltresistance??0)*.6;});
-  const n=Math.max(1,players.length);const chemistry=players.length?players.reduce((s,p)=>s+chemistryFactor(p),0)/players.length:0.84;const roleSynergy=Object.fromEntries(players.map(p=>[String(p?.currentRole||p?.role||''),chemistryFactor(p)]));const easyZone=clampNumber(((roleSynergy.Carry||chemistry)+(roleSynergy.Support||chemistry))/2,.84,1);const midZone=clampNumber(roleSynergy.Midlaner||chemistry,.84,1);const hardZone=clampNumber(((roleSynergy.Tank||chemistry)+(roleSynergy.Jungler||chemistry))/2,.84,1);const supportAura=roleSynergy.Support||chemistry;const neighborAura=clampNumber(.5+supportAura*.5,.92,1);const roleFit=players.length?players.reduce((s,p)=>s+roleMismatch(p,currentRole(p)||ROLES[0]),0)/players.length:1;const condition=players.length?players.reduce((s,p)=>s+conditionFactor(p),0)/players.length:1;const staff=clampNumber(num(team.staffBonus),0,100),analyst=clampNumber(num(team.analystBonus),0,100),infra=clampNumber(num(team.infraBonus),0,100);const directionBonus=t.direction==='balanced'?1:1.015;const style=t.profile;const pressing=t.pressing==='high'?1.035:t.pressing==='low'?.975:1;const aggression=t.aggression==='high'?1.035:t.aggression==='low'?.975:1;const range=t.range==='long'?1.012:t.range==='close'?.995:1;const tempoSkill=players.length?players.reduce((sum,p)=>{const st=playerStats(p);const fit=(num(st.reflexes)+num(st.positioning)+num(st.mapawareness)+num(st.versatility))/4;return sum+fit;},0)/players.length:50;const tempoFit=clampNumber(.82+tempoSkill/275, .82, 1.18);const tempo=t.tempo==='fast'?tempoFit:t.tempo==='careful'?clampNumber(1.08-(tempoFit-1)*.55,.94,1.08):1;
-  const farm=clampNumber(cat.farm/n,1,100)*style.farm*tempo*easyZone*neighborAura;const directionSkill=t.direction==='balanced'?50:players.length?players.reduce((sum,p)=>{const st=playerStats(p);const role=currentRole(p)||ROLES[0];const directional=t.direction==='easy'?num(st.lastHitting):t.direction==='hard'?num(st.objectivecontrol)+num(st.positioning):role==='Midlaner'?num(st.reflexes):num(st.mapawareness);return sum+directional;},0)/players.length:50;const directionFit=t.direction==='balanced'?1:clampNumber(.93+directionSkill/1000,.93,1.03);const mapControl=clampNumber(cat.map/n,1,100)*style.map*pressing*directionBonus*directionFit*midZone*neighborAura;const teamwork=clampNumber(cat.teamwork/n,1,100)*(1+staff*.002)*chemistry*supportAura;const reflexes=clampNumber(cat.reflexes/n,1,100)*aggression;const objective=clampNumber(cat.objective/n,1,100)*style.objective*hardZone;const fighting=clampNumber(cat.fighting/n,1,100)*style.fight*aggression;const tactics=clampNumber((mapControl+objective+teamwork)/3,1,100);const tower=clampNumber(farm*.34+objective*.38+mapControl*.28,1,100)*style.tower*range;const teamSynergy=clampNumber(num(team.synergy,50),0,100);const synergyFactor=.96+teamSynergy/1250;const strength=Math.max(1,(total/n)*(.86+.14*roleFit)*(.82+.18*condition)*(1+analyst*.0015+infra*.0015)*pressing*synergyFactor);
+  const n=Math.max(1,players.length);const chemistry=players.length?players.reduce((s,p)=>s+chemistryFactor(p),0)/players.length:0.84;const roleSynergy=Object.fromEntries(players.map(p=>[String(p?.currentRole||p?.role||''),chemistryFactor(p)]));const easyZone=clampNumber(((roleSynergy.Carry||chemistry)+(roleSynergy.Support||chemistry))/2,.84,1);const midZone=clampNumber(roleSynergy.Midlaner||chemistry,.84,1);const hardZone=clampNumber(((roleSynergy.Tank||chemistry)+(roleSynergy.Jungler||chemistry))/2,.84,1);const supportAura=roleSynergy.Support||chemistry;const neighborAura=clampNumber(.5+supportAura*.5,.92,1);const roleFit=players.length?players.reduce((s,p)=>s+roleMismatch(p,currentRole(p)||ROLES[0]),0)/players.length:1;const condition=players.length?players.reduce((s,p)=>s+conditionFactor(p),0)/players.length:1;const staff=clampNumber(num(team.staffBonus),0,100),analyst=clampNumber(num(team.analystBonus),0,100),infra=clampNumber(num(team.infraBonus),0,100),tacticsBonus=clampNumber(num(team.tacticsBonus),0,0.15);const directionBonus=t.direction==='balanced'?1:1.015;const style=t.profile;const pressing=t.pressing==='high'?1.035:t.pressing==='low'?.975:1;const aggression=t.aggression==='high'?1.035:t.aggression==='low'?.975:1;const range=t.range==='long'?1.012:t.range==='close'?.995:1;const tempoSkill=players.length?players.reduce((sum,p)=>{const st=playerStats(p);const fit=(num(st.reflexes)+num(st.positioning)+num(st.mapawareness)+num(st.versatility))/4;return sum+fit;},0)/players.length:50;const tempoFit=clampNumber(.82+tempoSkill/275, .82, 1.18);const tempo=t.tempo==='fast'?tempoFit:t.tempo==='careful'?clampNumber(1.08-(tempoFit-1)*.55,.94,1.08):1;
+  const farm=clampNumber(cat.farm/n,1,100)*style.farm*tempo*easyZone*neighborAura;const directionSkill=t.direction==='balanced'?50:players.length?players.reduce((sum,p)=>{const st=playerStats(p);const role=currentRole(p)||ROLES[0];const directional=t.direction==='easy'?num(st.lastHitting):t.direction==='hard'?num(st.objectivecontrol)+num(st.positioning):role==='Midlaner'?num(st.reflexes):num(st.mapawareness);return sum+directional;},0)/players.length:50;const directionFit=t.direction==='balanced'?1:clampNumber(.93+directionSkill/1000,.93,1.03);const mapControl=clampNumber(cat.map/n,1,100)*style.map*pressing*directionBonus*directionFit*midZone*neighborAura;const teamwork=clampNumber(cat.teamwork/n,1,100)*(1+staff*.002)*chemistry*supportAura;const reflexes=clampNumber(cat.reflexes/n,1,100)*aggression;const objective=clampNumber(cat.objective/n,1,100)*style.objective*hardZone;const fighting=clampNumber(cat.fighting/n,1,100)*style.fight*aggression;const tactics=clampNumber((mapControl+objective+teamwork)/3,1,100);const tower=clampNumber(farm*.34+objective*.38+mapControl*.28,1,100)*style.tower*range;const teamSynergy=clampNumber(num(team.synergy,50),0,100);const synergyFactor=.96+teamSynergy/1250;const strength=Math.max(1,(total/n)*(.86+.14*roleFit)*(.82+.18*condition)*(1+analyst*.0015+infra*.0015)*(1+tacticsBonus)*pressing*synergyFactor);
   return{snapshot:team,players,roles,overall:players.length?totalOvr/players.length:0,strength,farm,tactics,teamwork,reflexes,objective,fighting,tower,mapControl,chemistry,fatigueLoad:players.reduce((s,p)=>s+(100-clampNumber(num(p?.fatigue??p?.energy,100),0,100)),0)/n,strategy:t};
 }
 
 export function calculateTeamStrength(team:MatchTeamSnapshot){const m=calculateTeamModel(team);return{strength:m.strength,overall:m.overall,playersUsed:m.players.length,roles:m.roles,players:m.players,chemistry:m.chemistry};}
 
 export function buildMatchTeamSnapshot(club:any,fallbackName:string,id?:string,matchType:string='league'):MatchTeamSnapshot{
-  const data=club||{},lineup=data.lineup||{},allowSuspended=['friendly','tournament','trial'].includes(String(matchType).toLowerCase()),ownedRaw=Array.isArray(data.ownedPlayers)?data.ownedPlayers:[];const owned=ownedRaw.filter((p:any)=>allowSuspended||!p?.suspensionUntil||new Date(p.suspensionUntil).getTime()<=Date.now());const roleBySlot:Record<string,MatchRole>={carry:'Carry',mid:'Midlaner',offlane:'Tank',support:'Jungler',full_support:'Support'};const activeIds=new Set<string>();const players:any[]=[];
-  Object.entries(roleBySlot).forEach(([slot,role])=>{const pid=lineup[slot];if(!pid)return;const p=owned.find((x:any)=>String(x?.id)===String(pid));if(!p)return;activeIds.add(String(pid));players.push({...p,currentRole:role});});
-  if(players.length<5)owned.filter((p:any)=>!activeIds.has(String(p?.id))).slice(0,5-players.length).forEach((p:any)=>players.push({...p,currentRole:optimalRole(p)||ROLES[players.length]}));
+  const data=club||{},lineup=data.lineup||{},allowSuspended=['friendly','tournament','trial'].includes(String(matchType).toLowerCase()),ownedRaw=Array.isArray(data.ownedPlayers)?data.ownedPlayers:[];const owned=filterPlayersAvailableForMatch(ownedRaw).filter((p:any)=>allowSuspended||!p?.suspensionUntil||new Date(p.suspensionUntil).getTime()<=Date.now());const roleBySlot:Record<string,MatchRole>={carry:'Carry',mid:'Midlaner',offlane:'Tank',support:'Jungler',full_support:'Support'};const activeIds=new Set<string>();const players:any[]=[];
+  Object.entries(roleBySlot).forEach(([slot,role])=>{
+    const playerId=String(lineup[slot]??'').trim();
+    if(!playerId||activeIds.has(playerId))return;
+    const player=owned.find((candidate:any)=>String(candidate?.id??'').trim()===playerId);
+    if(!player)return;
+    activeIds.add(playerId);
+    players.push({...player,currentRole:role});
+  });
+  for(const player of owned){
+    if(players.length>=5)break;
+    const playerId=String(player?.id??'').trim();
+    if(!playerId||activeIds.has(playerId))continue;
+    activeIds.add(playerId);
+    players.push({...player,currentRole:optimalRole(player)||ROLES[players.length]});
+  }
   const tactics = data.tactics && typeof data.tactics === 'object'
     ? data.tactics
     : data.tacticalSettings && typeof data.tacticalSettings === 'object'
@@ -216,6 +232,7 @@ export function buildMatchTeamSnapshot(club:any,fallbackName:string,id?:string,m
     staffBonus: num(data.staff?.coach?.skills?.primary),
     analystBonus: num(data.staff?.analyst?.skills?.primary),
     infraBonus: num(data.bootcamp?.bootcampLevel),
+    tacticsBonus: getInfrastructureEffects(data).tacticalStrengthMultiplier - 1,
     synergy: num(data.teamSynergy ?? data.synergy, 50),
   };
 }

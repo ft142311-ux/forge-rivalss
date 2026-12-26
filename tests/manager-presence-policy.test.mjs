@@ -42,7 +42,7 @@ test('accepts Date, ISO string, and Firestore Timestamp-like values', () => {
 test('public presence refresh returns derived booleans only and bounds requested IDs', async () => {
   const action = readFileSync(new URL('../src/app/actions/manager-presence.ts', import.meta.url), 'utf8');
   assert.match(action, /getPublicManagerPresenceAction/);
-  assert.match(action, /requireServerActor\(idToken\)/);
+  assert.match(action, /getAuth\(\)\.verifyIdToken\(idToken, true\)/);
   assert.match(action, /managerIds\.length > 100/);
   assert.match(action, /isOnline:\s*isManagerOnline\(/);
   assert.doesNotMatch(action, /lastSeen:\s*snapshot\.data/);
@@ -54,4 +54,22 @@ test('manager directory refreshes online state periodically and only while visib
   assert.match(page, /setInterval\([\s\S]*?60_000\)/);
   assert.match(page, /document\.visibilityState !== 'visible'/);
   assert.match(page, /visibilitychange/);
+});
+
+test('authenticated managers publish a server-timestamped heartbeat globally', () => {
+  const heartbeat = readFileSync(new URL('../src/components/game/ManagerPresenceHeartbeat.tsx', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../src/app/layout.tsx', import.meta.url), 'utf8');
+  assert.match(heartbeat, /recordManagerPresenceAction/);
+  assert.match(heartbeat, /document\.visibilityState !== 'visible'/);
+  assert.match(heartbeat, /HEARTBEAT_INTERVAL_MS\s*=\s*60_000/);
+  assert.match(layout, /ManagerPresenceHeartbeat/);
+});
+
+test('public manager directory exposes a safe profile projection and excludes bot-only profiles', () => {
+  const action = readFileSync(new URL('../src/app/actions/public-managers.ts', import.meta.url), 'utf8');
+  const implementation = action.slice(action.indexOf('export async function listPublicManagersAction'));
+  assert.match(implementation, /collection\('players_v14'\)/);
+  assert.match(implementation, /displayName/);
+  assert.match(implementation, /data\.isBot === true/);
+  assert.doesNotMatch(implementation, /ownedPlayers|credits|crystals|email/);
 });

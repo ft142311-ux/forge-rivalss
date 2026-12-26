@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Player } from '../../lib/moba-data';
+import { isPlayerInjuredAt, resolveInjuryTimestampMs } from '@/app/lib/player-injury-rules';
 import Link from 'next/link';
 import { calculateLiveAge, getMoscowDateString, getMoscowTime } from '@/app/lib/time-utils';
 import { useToast } from '@/hooks/use-toast';
@@ -178,6 +179,19 @@ export default function SquadPage() {
 
     const sourcePlayerId = lineup[selectedSlotForSwap];
     const targetPlayerId = clickedPlayerId;
+    const activeSlots = ['carry', 'mid', 'offlane', 'support', 'full_support'];
+    const incomingToTarget = sourcePlayerId ? getPlayerById(sourcePlayerId) : undefined;
+    const incomingToSource = targetPlayerId ? getPlayerById(targetPlayerId) : undefined;
+    if (activeSlots.includes(slotKey) && incomingToTarget && isPlayerInjuredAt(incomingToTarget, now)) {
+      toast({ variant: 'destructive', title: language === 'ru' ? 'Игрок травмирован' : 'Player is injured' });
+      setSelectedSlotForSwap(null);
+      return;
+    }
+    if (activeSlots.includes(selectedSlotForSwap) && incomingToSource && isPlayerInjuredAt(incomingToSource, now)) {
+      toast({ variant: 'destructive', title: language === 'ru' ? 'Игрок травмирован' : 'Player is injured' });
+      setSelectedSlotForSwap(null);
+      return;
+    }
 
     // Move/swap directly between any roster blocks: a starter can be
     // replaced by a substitute and a substitute can become a starter.
@@ -197,6 +211,10 @@ export default function SquadPage() {
 
   const handlePlayerAssign = (player: Player) => {
     if (!managedSlot) return;
+    if (['carry', 'mid', 'offlane', 'support', 'full_support'].includes(managedSlot) && isPlayerInjuredAt(player, now)) {
+      toast({ variant: 'destructive', title: language === 'ru' ? 'Игрок травмирован' : 'Player is injured' });
+      return;
+    }
     if (player.onTransferUntil && new Date(player.onTransferUntil) > new Date()) {
       toast({ variant: "destructive", title: t.onAuction }); return;
     }
@@ -240,14 +258,20 @@ export default function SquadPage() {
     const activePlayers = activeSlots.map(slot => ({
       slot,
       player: getPlayerById(lineup[slot])
-    })).filter(item => item.player) as { slot: LineupSlot; player: Player }[];
+    })).filter(item => item.player && !isPlayerInjuredAt(item.player, now)) as { slot: LineupSlot; player: Player }[];
     if (activePlayers.length === 0) return 0;
     return Math.round(activePlayers.reduce((acc, item) => acc + effectiveOverall(item.player, item.slot), 0) / activePlayers.length);
-  }, [lineup, allAvailablePlayers]);
+  }, [lineup, allAvailablePlayers, now]);
 
   const statusLabel = (player: Player) => {
-    const nowMs = Date.now();
-    const suspended = !!player.suspensionUntil && new Date(player.suspensionUntil).getTime() > nowMs;
+    if (isPlayerInjuredAt(player, now)) {
+      const untilMs = resolveInjuryTimestampMs(player.injuredUntil);
+      const remainingHours = untilMs === null ? null : Math.max(1, Math.ceil((untilMs - now) / 3_600_000));
+      return remainingHours === null
+        ? (language === 'ru' ? 'ТРАВМА · ОСМОТР' : 'INJURY · REVIEW')
+        : (language === 'ru' ? `ТРАВМА · ${remainingHours} ч` : `INJURED · ${remainingHours}h`);
+    }
+    const suspended = !!player.suspensionUntil && new Date(player.suspensionUntil).getTime() > now;
     const tilted = Number(player.tilt || 0) > 0;
     return suspended ? (language === 'ru' ? 'ДИСКВАЛИФИКАЦИЯ' : 'SUSPENDED') : tilted ? (language === 'ru' ? `ТИЛЬТ ${Math.round(Number(player.tilt))}%` : `TILT ${Math.round(Number(player.tilt))}%`) : null;
   };
@@ -316,11 +340,14 @@ export default function SquadPage() {
   if (!isLoaded) return <LoadingScreen />;
 
   const managedSlotInfo = managedSlot ? (t.roles as any)[managedSlot] : null;
-  const compatiblePlayers = managedSlot ? allAvailablePlayers.filter(p => 
+  const managedSlotIsActive = ['carry', 'mid', 'offlane', 'support', 'full_support'].includes(managedSlot || '');
+  const compatiblePlayers = managedSlot ? allAvailablePlayers.filter(p =>
     !Object.values(lineup).includes(p.id) &&
     !p.isYouth &&
-    (!p.onTransferUntil || new Date(p.onTransferUntil) <= new Date())
+    (!p.onTransferUntil || new Date(p.onTransferUntil) <= new Date()) &&
+    (!managedSlotIsActive || !isPlayerInjuredAt(p, now))
   ) : [];
+  const injuredRosterCount = allAvailablePlayers.filter(player => isPlayerInjuredAt(player, now)).length;
 
   const rolesRu: Record<string, string> = {
     'Carry': 'Керри', 'Midlaner': 'Мидер', 'Tank': 'Танк', 'Jungler': 'Лес', 'Support': 'Саппорт'
@@ -350,6 +377,22 @@ export default function SquadPage() {
           </div>
         </div>
       </header>
+
+      {injuredRosterCount > 0 && (
+        <Link href="/training/medical" className="block mb-6">
+          <Card className="glass-card border-red-500/30 bg-red-500/5 hover:bg-red-500/10 transition-colors">
+            <CardContent className="p-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-red-200">
+                  {language === 'ru' ? 'Травмированные игроки · открыть медцентр' : 'Injured players · open medical center'}
+                </span>
+              </div>
+              <Badge className="bg-red-500/15 text-red-200 border border-red-500/30">{injuredRosterCount}</Badge>
+            </CardContent>
+          </Card>
+        </Link>
+      )}
 
       <div className="space-y-8">
         <section className="space-y-2">
@@ -436,7 +479,10 @@ export default function SquadPage() {
               <div className="space-y-1">
                 <DialogTitle className="text-2xl font-headline font-bold uppercase text-white tracking-tight leading-none">{profilePlayer.name}</DialogTitle>
                 <DialogDescription className="text-[10px] uppercase font-bold text-muted-foreground tracking-widest mt-1">{language === 'ru' ? 'ЛИЧНОЕ ДОСЬЕ ИГРОКА' : 'PLAYER OPERATIONAL DOSSIER'}</DialogDescription>
-                <div className="flex items-center justify-center gap-2 mt-2"><Badge className="bg-primary text-primary-foreground text-[10px] font-black uppercase px-2 h-5">{rolesRu[profilePlayer.role] || profilePlayer.role}</Badge></div>
+                <div className="flex items-center justify-center gap-2 mt-2 flex-wrap">
+                  <Badge className="bg-primary text-primary-foreground text-[10px] font-black uppercase px-2 h-5">{rolesRu[profilePlayer.role] || profilePlayer.role}</Badge>
+                  {isPlayerInjuredAt(profilePlayer, now) && <Badge className="bg-red-500/15 text-red-200 border border-red-500/30">{statusLabel(profilePlayer)}</Badge>}
+                </div>
               </div>
             </DialogHeader>
             <div className="p-4 space-y-8 flex-1 scrollbar-hide">

@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useGameState } from '../lib/store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from '@/components/ui/badge';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { useUser } from '@/firebase';
 import {
   purchaseLicenseAction,
@@ -90,6 +91,23 @@ function clearPendingPlayerCreationOperationId(userId: string, fingerprint: stri
   window.localStorage.removeItem(`${PLAYER_CREATION_OPERATION_PREFIX}:${userId}:${fingerprint}`);
 }
 
+const ENTITLEMENT_OPERATION_PREFIX = 'forge-rivals:shop-operation:entitlement';
+
+function getPendingEntitlementOperationId(userId: string, operation: 'premium' | 'license', tier?: number): string {
+  const key = `${ENTITLEMENT_OPERATION_PREFIX}:${userId}:${operation}${tier === undefined ? '' : `:${tier}`}`;
+  const existing = window.localStorage.getItem(key);
+  if (existing) return existing;
+  const operationId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID().replace(/-/g, '')
+    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+  window.localStorage.setItem(key, operationId);
+  return operationId;
+}
+
+function clearPendingEntitlementOperationId(userId: string, operation: 'premium' | 'license', tier?: number): void {
+  window.localStorage.removeItem(`${ENTITLEMENT_OPERATION_PREFIX}:${userId}:${operation}${tier === undefined ? '' : `:${tier}`}`);
+}
+
 type ShopTab = 
   | 'menu'
   | 'diamonds' 
@@ -108,9 +126,18 @@ export default function ShopPage() {
   const [activeTab, setActiveTab] = useState<ShopTab>('menu');
   const [newName, setNewName] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [entitlementNow, setEntitlementNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = window.setInterval(() => setEntitlementNow(Date.now()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
   const { toast } = useToast();
   const { user } = useUser();
-  const isPremiumActive = isPremium && Boolean(premiumUntil) && new Date(premiumUntil!).getTime() > Date.now();
+  const vipEntitlements = resolveClubEntitlements({ activeLicenseTier, isPremium, premiumUntil }, entitlementNow);
+  const isPremiumActive = vipEntitlements.isVip;
+  const vipExpiryLabel = vipEntitlements.vipUntil
+    ? new Date(vipEntitlements.vipUntil).toLocaleString(language === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
 
   const [heroNickname, setHeroNickname] = useState('');
   const [heroRole, setHeroRole] = useState<Role>('Carry');
@@ -141,7 +168,7 @@ export default function ShopPage() {
       insufficient: "Insufficient resources",
       tabs: {
         diamonds: { label: "Buy Diamonds", desc: "Purchase premium operational currency", icon: Gem, color: "text-blue-400" },
-        premium: { label: "Elite Status", desc: "Monthly elite club privileges", icon: Crown, color: "text-yellow-500" },
+        premium: { label: "VIP Status", desc: "30-day VIP privileges", icon: Crown, color: "text-yellow-500" },
         licenses: { label: "Licenses", desc: "Command tier progressions and rights", icon: ScrollText, color: "text-red-400" },
         create_player: { label: "Create Player", desc: "Generate a custom high-tier elite hero", icon: UserPlus, color: "text-primary" },
         exchange: { label: "Exchange 💎 to €", desc: "Convert crystals to operational funds", icon: ArrowRightLeft, color: "text-yellow-400" },
@@ -149,20 +176,21 @@ export default function ShopPage() {
         change_country: { label: "Change Country", desc: "Relocate your club's operational sector", icon: Flag, color: "text-orange-400" }
       },
       premiumInfo: {
-        title: "ELITE OPERATIONS ACCESS",
+        title: "VIP MEMBERSHIP",
         cost: "5,000 Diamonds",
         duration: "30 Days",
         benefits: [
-          { icon: Crown, label: "Exclusive callsign badge", desc: "Recognition in global comms" },
-          { icon: Gem, label: "Daily 50 💎 payout", desc: "Resource stability boost" },
-          { icon: Zap, label: "5x XP gain multiplier", desc: "Rapid level progression" },
-          { icon: ArrowRightLeft, label: "Unlimited bidding logic", desc: "Tactical market freedom" },
-          { icon: Users, label: "15-hero squad limit", desc: "Extended personnel roster" },
-          { icon: TrendingUp, label: "200% Sponsor Bonus", desc: "Tripled operational funding" }
+          { icon: Crown, label: "VIP profile status", desc: "Exclusive VIP badge on your manager profile" },
+          { icon: Gem, label: "Daily +50 💎", desc: "Extra crystals on every daily reward claim" },
+          { icon: Zap, label: "5x manager XP", desc: "Five times the manager experience from matches" },
+          { icon: ArrowRightLeft, label: "Market bid ceiling: 500%", desc: "Raise bids up to five times the base market price" },
+          { icon: Users, label: "15-player senior roster", desc: "Expanded limit for owned senior players" },
+          { icon: Award, label: "Association privileges", desc: "Join and create manager associations" }
         ],
         active: "ELITE STATUS ACTIVE",
         expires: "Expires on",
-        buy: "ACTIVATE ELITE PROTOCOL"
+        buy: "ACTIVATE VIP FOR 30 DAYS",
+        renew: "EXTEND VIP BY 30 DAYS"
       },
       licenseInfo: {
         current: "Current Clearance",
@@ -172,44 +200,44 @@ export default function ShopPage() {
           { 
             tier: 4, label: "Standard License", cost: 0, 
             benefits: [
-              { icon: ShieldAlert, label: "Restriction", desc: "Max 1 tournament / day" },
-              { icon: Swords, label: "Restriction", desc: "Max 5 friendlies / day" },
-              { icon: Target, label: "Restriction", desc: "Max Building Level: 10" },
-              { icon: TrendingUp, label: "Restriction", desc: "Max bid: +10% market value" },
-              { icon: Users, label: "Restriction", desc: "Squad limit: 7 heroes" },
-              { icon: Coins, label: "Restriction", desc: "Sponsor payout: 50% only" }
+              { icon: ShieldAlert, label: "Standard access", desc: "Base manager progression and standard access" },
+              { icon: Users, label: "Roster", desc: "Up to 7 senior players" },
+              { icon: TrendingUp, label: "Market", desc: "Bid ceiling: 110% of base market price" },
+              { icon: Zap, label: "Progression", desc: "1x manager XP multiplier" },
+              { icon: ShieldCheck, label: "Access", desc: "Standard club permissions" },
+              { icon: Info, label: "Upgrade path", desc: "Upgrade to B, A or S license at any time" }
             ] 
           },
           { 
             tier: 3, label: "B-Tier License", cost: 500, 
             benefits: [
-              { icon: ShieldCheck, label: "Permission", desc: "Unlimited building & matches" },
-              { icon: Users, label: "Alliance", desc: "Ability to join associations" },
-              { icon: Zap, label: "2x XP Multiplier", desc: "Increased experience gain" },
-              { icon: TrendingUp, label: "Market", desc: "Max bid: +30% market value" },
-              { icon: Users, label: "Squad", desc: "Squad limit: 8 heroes" },
-              { icon: Coins, label: "Finance", desc: "Full 100% sponsor payouts" }
+              { icon: Users, label: "Roster", desc: "Up to 8 senior players" },
+              { icon: Users, label: "Associations", desc: "Permission to join an association" },
+              { icon: Zap, label: "2x manager XP", desc: "Double manager experience from matches" },
+              { icon: TrendingUp, label: "Market", desc: "Bid ceiling: 130% of base market price" },
+              { icon: ShieldCheck, label: "Access", desc: "Standard club permissions" },
+              { icon: Award, label: "Progression", desc: "Permanent B-Tier license privileges" }
             ] 
           },
           { 
             tier: 2, label: "A-Tier License", cost: 1500, 
             benefits: [
-              { icon: Zap, label: "3x XP Multiplier", desc: "Rapid experience gain" },
-              { icon: TrendingUp, label: "Market", desc: "Max bid: +100% market value" },
-              { icon: Users, label: "Squad", desc: "Squad limit: 10 heroes" },
-              { icon: Coins, label: "Bonus", desc: "+50% Sponsor Bonus (Total 150%)" }
+              { icon: Zap, label: "3x manager XP", desc: "Triple manager experience from matches" },
+              { icon: TrendingUp, label: "Market", desc: "Bid ceiling: 200% of base market price" },
+              { icon: Users, label: "Roster", desc: "Up to 10 senior players" },
+              { icon: Award, label: "Progression", desc: "Permanent A-Tier license privileges" }
             ] 
           },
           { 
             tier: 1, label: "S-Tier License", cost: 3000, 
             benefits: [
-              { icon: Star, label: "Social", desc: "Send daily gifts to friends" },
-              { icon: Award, label: "Alliance", desc: "Create your own associations" },
-              { icon: Gem, label: "Stability", desc: "Daily 10 💎 stipend" },
-              { icon: Zap, label: "4x XP Multiplier", desc: "Elite experience gain" },
-              { icon: TrendingUp, label: "Market", desc: "Max bid: +300% market value" },
-              { icon: Users, label: "Squad", desc: "Squad limit: 12 heroes" },
-              { icon: Coins, label: "Finance", desc: "+100% Sponsor Bonus (Total 200%)" }
+              { icon: Award, label: "Associations", desc: "Permission to create your own association" },
+              { icon: Users, label: "Roster", desc: "Up to 12 senior players" },
+              { icon: Gem, label: "Daily stipend", desc: "+10 💎 with your daily reward claim" },
+              { icon: Zap, label: "4x manager XP", desc: "Four times the manager experience from matches" },
+              { icon: TrendingUp, label: "Market", desc: "Bid ceiling: 300% of base market price" },
+              { icon: ShieldCheck, label: "Access", desc: "All B-Tier and A-Tier permissions" },
+              { icon: Crown, label: "S-Tier", desc: "Highest permanent license tier" }
             ] 
           }
         ]
@@ -225,7 +253,7 @@ export default function ShopPage() {
       insufficient: "Недостаточно ресурсов",
       tabs: {
         diamonds: { label: "Купить алмазы", desc: "Приобрести премиальную валюту", icon: Gem, color: "text-blue-400" },
-        premium: { label: "Элитный Статус", desc: "Ежемесячные привилегии элитного клуба", icon: Crown, color: "text-yellow-500" },
+        premium: { label: "VIP-статус", desc: "Привилегии VIP на 30 дней", icon: Crown, color: "text-yellow-500" },
         licenses: { label: "Лицензии", desc: "Уровни допуска и полномочий", icon: ScrollText, color: "text-red-400" },
         create_player: { label: "Создать игрока", desc: "Генерация элитного героя высокого уровня", icon: UserPlus, color: "text-primary" },
         exchange: { label: "Обмен Алмазы на €", desc: "Конвертация кристаллов в бюджет клуба", icon: ArrowRightLeft, color: "text-yellow-400" },
@@ -233,20 +261,21 @@ export default function ShopPage() {
         change_country: { label: "Сменить страну", desc: "Изменить регион базирования клуба", icon: Flag, color: "text-orange-400" }
       },
       premiumInfo: {
-        title: "ЭЛИТНЫЙ ДОСТУП",
+        title: "VIP-СТАТУС",
         cost: "5,000 Алмазов",
         duration: "30 Дней",
         benefits: [
-          { icon: Crown, label: "Особая отметка к названию", desc: "Признание в чатах и рейтингах" },
-          { icon: Gem, label: "50 кристаллов в день", desc: "Ежедневная поддержка ресурсами" },
-          { icon: Zap, label: "В 5 раз больше опыта", desc: "Ускоренная прокачка менеджера" },
-          { icon: ArrowRightLeft, label: "Безлимитные торги", desc: "Снятие ограничений на ставку" },
-          { icon: Users, label: "Состав до 15 игроков", desc: "Расширенный ростер персонала" },
-          { icon: TrendingUp, label: "200% Бонус Спонсоров", desc: "Выплаты в 3 раза выше" }
+          { icon: Crown, label: "VIP-статус профиля", desc: "Эксклюзивная VIP-отметка в профиле менеджера" },
+          { icon: Gem, label: "+50 💎 к ежедневной награде", desc: "Дополнительные кристаллы при получении награды" },
+          { icon: Zap, label: "В 5 раз больше опыта менеджера", desc: "Пятикратный опыт за матчи" },
+          { icon: ArrowRightLeft, label: "Лимит ставки: до 500%", desc: "Ставка до пятикратной базовой стоимости игрока" },
+          { icon: Users, label: "До 15 игроков в основном составе клуба", desc: "Увеличенный лимит взрослых игроков" },
+          { icon: Award, label: "Привилегии ассоциаций", desc: "Вступление и создание ассоциаций" }
         ],
         active: "ЭЛИТНЫЙ СТАТУС АКТИВИРОВАН",
         expires: "Истекает",
-        buy: "АКТИВИРОВАТЬ ЭЛИТНЫЙ СТАТУС"
+        buy: "АКТИВИРОВАТЬ VIP НА 30 ДНЕЙ",
+        renew: "ПРОДЛИТЬ VIP ЕЩЁ НА 30 ДНЕЙ"
       },
       licenseInfo: {
         current: "Ваш уровень допуска",
@@ -256,44 +285,44 @@ export default function ShopPage() {
           { 
             tier: 4, label: "Стандартная Лицензия", cost: 0, 
             benefits: [
-              { icon: ShieldAlert, label: "Ограничение", desc: "Участие только в 1 турнире в день" },
-              { icon: Swords, label: "Ограничение", desc: "Только 5 тов. матчей в день" },
-              { icon: Target, label: "Ограничение", desc: "Макс. уровень построек: 10" },
-              { icon: TrendingUp, label: "Ограничение", desc: "Ставка: не более +10% от цены" },
-              { icon: Users, label: "Ограничение", desc: "Лимит состава: 7 героев" },
-              { icon: Coins, label: "Ограничение", desc: "Спонсорские выплаты: только 50%" }
+              { icon: ShieldAlert, label: "Стандартный доступ", desc: "Базовая скорость развития менеджера" },
+              { icon: Users, label: "Состав", desc: "До 7 взрослых игроков" },
+              { icon: TrendingUp, label: "Рынок", desc: "Лимит ставки: 110% базовой стоимости" },
+              { icon: Zap, label: "Развитие", desc: "Множитель опыта менеджера: 1x" },
+              { icon: ShieldCheck, label: "Доступ", desc: "Стандартные права клуба" },
+              { icon: Info, label: "Повышение", desc: "Можно перейти на лицензию B, A или S" }
             ] 
           },
           { 
             tier: 3, label: "Лицензия B-Tier", cost: 500, 
             benefits: [
-              { icon: ShieldCheck, label: "Разрешение", desc: "Снятие лимитов постройки и матчей" },
-              { icon: Users, label: "Ассоциации", desc: "Возможность вступать в ассоциации" },
-              { icon: Zap, label: "2x Опыт", desc: "Ускоренное получение опыта" },
-              { icon: TrendingUp, label: "Рынок", desc: "Ставка: до +30% от цены" },
-              { icon: Users, label: "Состав", desc: "Лимит состава: 8 героев" },
-              { icon: Coins, label: "Финансы", desc: "Полные выплаты спонсоров (100%)" }
+              { icon: Users, label: "Состав", desc: "До 8 взрослых игроков" },
+              { icon: Users, label: "Ассоциации", desc: "Разрешено вступление в ассоциацию" },
+              { icon: Zap, label: "2x опыт менеджера", desc: "Удвоенный опыт за матчи" },
+              { icon: TrendingUp, label: "Рынок", desc: "Лимит ставки: 130% базовой стоимости" },
+              { icon: ShieldCheck, label: "Доступ", desc: "Стандартные права клуба" },
+              { icon: Award, label: "Развитие", desc: "Постоянные преимущества лицензии B-Tier" }
             ] 
           },
           { 
             tier: 2, label: "Лицензия A-Tier", cost: 1500, 
             benefits: [
-              { icon: Zap, label: "3x Опыт", desc: "Быстрая прокачка уровня" },
-              { icon: TrendingUp, label: "Рынок", desc: "Ставка: до +100% от цены" },
-              { icon: Users, label: "Состав", desc: "Лимит состава: 10 героев" },
-              { icon: Coins, label: "Бонус", desc: "Спонсорский бонус 50% (Итого 150%)" }
+              { icon: Zap, label: "3x опыт менеджера", desc: "Утроенный опыт за матчи" },
+              { icon: TrendingUp, label: "Рынок", desc: "Лимит ставки: 200% базовой стоимости" },
+              { icon: Users, label: "Состав", desc: "До 10 взрослых игроков" },
+              { icon: Award, label: "Развитие", desc: "Постоянные преимущества лицензии A-Tier" }
             ] 
           },
           { 
             tier: 1, label: "Лицензия S-Tier", cost: 3000, 
             benefits: [
-              { icon: Star, label: "Подарки", desc: "Дарить подарки друзьям ежедневно" },
-              { icon: Award, label: "Alliance", desc: "Создание собственных ассоциаций" },
-              { icon: Gem, label: "Алмазы", desc: "10 алмазов ежедневно" },
-              { icon: Zap, label: "4x Опыт", desc: "Элитная прокачка уровня" },
-              { icon: TrendingUp, label: "Рынок", desc: "Ставка: до +300% от цены" },
-              { icon: Users, label: "Состав", desc: "Лимит состава: 12 героев" },
-              { icon: Coins, label: "Бонус", desc: "Спонсорский бонус 100% (Итого 200%)" }
+              { icon: Award, label: "Ассоциации", desc: "Разрешено создание собственной ассоциации" },
+              { icon: Users, label: "Состав", desc: "До 12 взрослых игроков" },
+              { icon: Gem, label: "Ежедневный бонус", desc: "+10 💎 вместе с ежедневной наградой" },
+              { icon: Zap, label: "4x опыт менеджера", desc: "В четыре раза больше опыта за матчи" },
+              { icon: TrendingUp, label: "Рынок", desc: "Лимит ставки: 300% базовой стоимости" },
+              { icon: ShieldCheck, label: "Доступ", desc: "Все преимущества лицензий B-Tier и A-Tier" },
+              { icon: Crown, label: "Высшая лицензия", desc: "Максимальный постоянный уровень допуска" }
             ] 
           }
         ]
@@ -314,8 +343,10 @@ export default function ShopPage() {
   const handleBuyPremium = async () => {
     try {
       setIsProcessing(true);
-      const res = await purchasePremiumShopAction(await getToken());
+      const operationId = getPendingEntitlementOperationId(user?.uid || 'unknown', 'premium');
+      const res = await purchasePremiumShopAction(await getToken(), operationId);
       if ('error' in res) throw new Error(res.error || 'PREMIUM_PURCHASE_FAILED');
+      clearPendingEntitlementOperationId(user?.uid || 'unknown', 'premium');
       toast({ title: language === 'ru' ? 'Элитный статус активирован на 30 дней!' : 'Elite status activated for 30 days!' });
       setActiveTab('menu');
     } catch (e: any) {
@@ -349,7 +380,11 @@ export default function ShopPage() {
       setHeroNickname('');
       setActiveTab('menu');
     } catch (e: any) {
-      toast({ title: e?.message || t.insufficient, variant: 'destructive' });
+      const code = String(e?.message || 'PLAYER_CREATION_FAILED');
+      const description = code === 'SQUAD_LIMIT_REACHED'
+        ? (language === 'ru' ? 'Достигнут лимит игроков вашей лицензии. Повысите лицензию или активируйте VIP.' : 'Your license roster limit is reached. Upgrade your license or activate VIP.')
+        : code;
+      toast({ title: description || t.insufficient, variant: 'destructive' });
     } finally {
       setIsProcessing(false);
     }
@@ -380,8 +415,10 @@ export default function ShopPage() {
   const handleBuyLicense = async (tier: number) => {
     try {
       setIsProcessing(true);
-      const res = await purchaseLicenseAction(await getToken(), tier);
+      const operationId = getPendingEntitlementOperationId(user?.uid || 'unknown', 'license', tier);
+      const res = await purchaseLicenseAction(await getToken(), tier, operationId);
       if ('error' in res) throw new Error(res.error || 'LICENSE_PURCHASE_FAILED');
+      clearPendingEntitlementOperationId(user?.uid || 'unknown', 'license', tier);
       toast({ title: language === 'ru' ? 'Уровень допуска повышен!' : 'License tier upgraded!' });
       setActiveTab('menu');
     } catch (e: any) {
@@ -559,21 +596,20 @@ export default function ShopPage() {
               ))}
             </div>
 
-            <div className="pt-4">
-              {isPremiumActive ? (
+            <div className="pt-4 space-y-3">
+              {isPremiumActive && (
                 <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-xl text-center space-y-2">
                   <p className="text-xs font-black text-green-400 uppercase tracking-widest">{t.premiumInfo.active}</p>
-                  <p className="text-[10px] text-muted-foreground uppercase">{t.premiumInfo.expires}: {new Date(premiumUntil!).toLocaleDateString()}</p>
+                  {vipExpiryLabel && <p className="text-[10px] text-muted-foreground uppercase">{t.premiumInfo.expires}: {vipExpiryLabel}</p>}
                 </div>
-              ) : (
-                <Button 
-                  className="w-full h-16 hero-gradient font-black text-lg tracking-widest uppercase shadow-2xl shadow-yellow-500/20 active:scale-95 transition-all" 
-                  onClick={handleBuyPremium}
-                  disabled={isProcessing || crystals < 5000}
-                >
-                  {t.premiumInfo.buy}
-                </Button>
               )}
+              <Button
+                className="w-full h-16 hero-gradient font-black text-lg tracking-widest uppercase shadow-2xl shadow-yellow-500/20 active:scale-95 transition-all"
+                onClick={handleBuyPremium}
+                disabled={isProcessing || crystals < 5000}
+              >
+                {isPremiumActive ? t.premiumInfo.renew : t.premiumInfo.buy}
+              </Button>
             </div>
           </div>
         );

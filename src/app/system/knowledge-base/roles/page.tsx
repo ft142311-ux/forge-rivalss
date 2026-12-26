@@ -134,7 +134,7 @@ export default function RolesKnowledgePage() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed italic mb-6">
-                "{role.desc}"
+                 &ldquo;{role.desc}&rdquo;
               </p>
               <div className="space-y-2">
                 <p className="text-[8px] font-black uppercase text-accent tracking-[0.2em]">{language === 'ru' ? 'КЛЮЧЕВЫЕ НАВЫКИ' : 'CORE COMPETENCIES'}</p>
