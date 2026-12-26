@@ -428,7 +428,7 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     if (registrationContract === 'unsupported') throw new Error('TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED');
     const registeredClubGenerations = normalizeTournamentClubGenerations(tournament.registeredClubGenerations);
     if (registrationContract === 'generation_v1' &&
-        registeredIds.some((id: string) => !Number.isSafeInteger(registeredClubGenerations[id]))) {
+        registeredIds.some(id => !Number.isSafeInteger(registeredClubGenerations[id]))) {
       throw new Error('TOURNAMENT_CLUB_GENERATION_MISSING');
     }
     if (registeredIds.length > maxParticipants) {
@@ -437,7 +437,7 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     const managerResults = await Promise.all(registeredIds.map(id => readManager(db, id)));
     for (let index = 0; index < registeredIds.length; index++) {
       const team = managerResults[index];
-      if (!team) continue;
+      if (!team) throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
       if (registrationContract === 'generation_v1' &&
           !isTournamentClubGenerationCurrent(registeredClubGenerations[registeredIds[index]], team.clubCreatedAtMs)) {
         throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
