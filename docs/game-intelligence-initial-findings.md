@@ -184,3 +184,27 @@ A source patch is not a verified fix until the relevant test suite and build pas
 - Status: Review result, not a defect
 - The reviewed code contains meaningful safeguards for escrow integrity, bid concurrency, reset fencing, scheduler overlap and stale-worker fencing. Do not mark the market or season scheduler as defect-free until the existing unit and Emulator suites are run on the audited branch and failure/retry scenarios are observed.
 - Next validation: run the isolated auction expiry Emulator suite with concurrent bidders, competing expiry sweep workers, a reset marker asserted during settlement, and a bidder/seller document missing or malformed. For season lifecycle, test worker timeout beyond lease, expired-token writes, and retry after partial rollover chunks using disposable project IDs only.
+
+
+## Correction and verification refresh — 2026-12-28
+
+The dependency-audit job logs for run 52175128409 were read directly. The previous FR-GI-011 summary had the root and Control vulnerability totals reversed. Correct mapping by the actual workflow job names:
+
+- Main application (`Audit main application dependencies`, job 161339199614): **77 vulnerabilities: 68 moderate and 9 high**. This includes the root dependency graph, notably `firebase-tools`/`tar`/`glob` chains and Genkit CLI / Zod chains. Some fixes require a major `firebase-tools` change; the Zod advisory in the log reports no fix available in the resolved graph.
+- Control (`Audit Control application dependencies`, job 161339199951): **15 vulnerabilities: 8 moderate, 6 high, 1 critical**. The critical finding is in the declared older Next.js line; high findings include PostCSS, sharp/libvips and Firebase/Google Cloud transitive dependencies.
+- Both jobs installed dependencies and failed at `npm audit --audit-level=high`; these are dependency findings, not CI setup failures.
+- On commit `c0dfa382939ca1bdd19a7f5ec04573249c85f6a0`, Match ID allocator validation succeeded (run `52175128377`), CodeQL succeeded (run `52175128387`), and dependency audit failed (run `52175128409`). CodeQL success is not a declaration that no vulnerabilities exist.
+
+### FR-GI-013 — Legacy premium purchase action is not idempotent
+
+- Severity: Medium; status: confirmed code-path risk, user-facing reachability not established.
+- `src/app/actions/economy.ts` exports `purchasePremiumAction(idToken)` and deducts 5,000 crystals while writing a random-ID ledger entry. It has no operation ID, receipt, or stable transaction key. Repeated invocations can deduct repeatedly and extend premium repeatedly.
+- `src/app/lib/store.tsx` still imports this action and exposes a `purchasePremium` provider method that invokes it. Repository search found no UI consumer of that provider method; the dedicated Shop page uses `purchasePremiumShopAction` with a persistent operation ID and a `shop_operation_receipts` transaction. Therefore this is a legacy callable path, not a confirmed active Shop UI double-charge bug.
+- Recommendation: remove the unused legacy provider API/action after a complete reference check, or make it delegate to the receipt-backed action using a stable operation ID. Add a regression test that retries the same operation and verifies one debit and one ledger receipt.
+
+### FR-GI-014 — Match Engine silently fills incomplete real rosters with synthetic bots
+
+- Severity: Medium; gameplay-policy decision required.
+- `calculateTeamModel()` in `src/app/lib/match-simulation.ts` pads any team with fewer than five selected players using a deterministic synthetic bot squad (overall around 25), without returning a warning or marking the match as bot-filled.
+- This is deterministic and prevents crashes, but for authoritative league/tournament matches it can silently allow a club with an incomplete roster to compete instead of rejecting the fixture, recording a forfeit, or applying an explicit emergency-substitution rule. The current source does not distinguish an intentional bot team from an incomplete human club at this fallback point.
+- Do not change behavior until the product rule is selected. Recommended rule: only bot-owned/system-controlled teams may be auto-filled; a registered human club with fewer than five eligible players should fail preflight or use a clearly recorded emergency-substitute policy. Add tests across league, cup, friendly, trial and training modes before changing simulation behavior.
