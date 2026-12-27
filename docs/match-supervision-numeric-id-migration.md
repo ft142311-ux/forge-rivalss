@@ -129,3 +129,33 @@ The global uniqueness inventory and migration must therefore cover **all match c
 Any test/sandbox match that is intentionally ephemeral still receives a globally unique ID. Deleting or expiring that match does not release its ID for reuse. If a test fixture is generated repeatedly, its stable fixture key must reuse the same ID only when it represents the same logical match; a genuinely new test match receives a new ID.
 
 The allocator rollout is blocked until every match creation entry point has been inventoried and routed through the shared allocator. A missed match type is a contract violation.
+
+## Follow-up audit: non-league match creation paths
+
+The additional collection and writer audit found concrete violations that must be migrated before the numeric-ID contract can be enabled:
+
+| Match domain | Verified creation path | Current identity behavior | Required change |
+|---|---|---|---|
+| Friendly matchmaking | `src/app/actions/friendly-matchmaking.ts` | Creates `friendly_matches_v1` with `.doc()`, allowing Firestore to generate a non-numeric random ID; lobby documents store that ID | Allocate a numeric ID before creating the match; persist the same ID in both participant lobby references |
+| CW Basket / association | `src/app/actions/cw-basket.ts` | Creates `association_matches_v1` with `.doc()`; queue records store the generated ID | Use the global allocator and preserve the ID in both queue records |
+| Trial matches | `src/app/actions/trial-match-resolver.ts::createTrialMatchAction` | Uses `buildTrialMatchId(uid, requestId)` as the Firestore document ID; retry stability is based on user/request identity | Keep the request identity as an internal fixture key, allocate the public numeric ID once, and persist the mapping so retries return the same ID |
+| Tournament fixtures/reports | `src/app/actions/tournament-system.ts` | Tournament match state is stored under a tournament subcollection; a separate `tournament_matches_v1` report document currently uses `tournament_${tournamentId}_${matchId}` | Establish one canonical numeric ID per logical match and reuse it in the nested state, report projection, and tournament bracket |
+| Pyramid Cup | `src/app/actions/cup-engine.ts` | Uses generated textual IDs such as `cup_S...`; pairing and cup document share that textual identity | Allocate numeric IDs from the global registry and write the same ID to pairing and match document |
+| League season calendar | `src/app/actions/season-calendar.ts` | Generates `match_v140_...` document IDs | Allocate from the global registry at persistence time |
+| League calendar repair | `src/app/actions/repair-league-calendar.ts` | Reconstructs `match_v140_...` IDs independently | Resolve the existing stable fixture key through the registry; never synthesize a replacement ID |
+
+### Important identity distinctions
+
+- A Firestore `.doc()` without an explicit ID is not acceptable for a persisted match because the generated ID is not guaranteed to contain digits only.
+- Tournament report documents and nested tournament state may be projections of the same logical fixture. They must share one canonical Match ID; they must not independently allocate IDs.
+- The internal request/fixture key may contain letters and separators. It is not a public Match ID and must never be shown as one.
+- Simulation-engine-only identifiers used for deterministic randomization are not persisted Match IDs unless they are also exposed or stored as a match record. Any persisted or independently addressable match record must use the canonical numeric ID.
+- Match type must be part of the stable internal fixture identity (or be encoded unambiguously in it), while the public ID remains digits only.
+
+### Verification status and next blockers
+
+- The allocator and focused unit tests exist on this feature branch, but no GitHub Actions run was returned for the allocator commit. Test/build status is therefore **not verified**.
+- The allocator is not yet integrated into any writer. Existing league, cup, friendly, association, tournament, and trial creation paths still need coordinated changes.
+- The allocator registry and sequence are intentionally uninitialized. No live Beta or Production data has been read or changed by this implementation.
+- Before integration, add explicit coverage for concurrent allocation, retry after registry commit but before match publication, duplicate fixture keys across different match types, and projection copies sharing one canonical ID.
+- Do not turn on digits-only validation for all existing resolver/report paths until the legacy inventory, compatibility lookup, and backfill migration are complete.
