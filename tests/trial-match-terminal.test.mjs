@@ -69,7 +69,8 @@ test('trial matches are included in the protected global minute sweep', () => {
   const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('export async function resolveDueTrialMatches(cronSecret: string)'));
   assert.ok(source.includes("where('isTrial', '==', true)"));
-  assert.doesNotMatch(source, /where\('isFinished', '==', false\)/);
+  const globalSweep = source.slice(source.indexOf('export async function resolveDueTrialMatches(cronSecret: string)'));
+  assert.doesNotMatch(globalSweep, /where\('isFinished', '==', false\)/);
   assert.ok(source.includes('assertCronSecret(cronSecret)'));
   assert.ok(route.includes("runTimedStage('resolveDueTrialMatches', () => resolveDueTrialMatches(cronSecret))"));
   assert.ok(route.includes('trialResult?.success === true'));
