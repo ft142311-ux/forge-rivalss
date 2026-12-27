@@ -309,34 +309,35 @@ test('registration match plan leaves completed fixtures unchanged and rewrites o
   assert.equal(result.updates.find(update => update.matchId === future.id).patch.homeLogo, null);
 });
 
-test('registration is deferred while a future fixture for this slot is already processing', () => {
+test('registration replaces a bot while retaining its profile for a processing fixture', () => {
   const matches = createRoundRobin();
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   target.isProcessing = true;
   const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'SLOT_MATCH_IN_PROGRESS');
+  assert.equal(result.ok, true);
+  assert.equal(result.retainBotProfile, true);
+  assert.equal(result.retainedMatchIds.includes(target.id), true);
 });
 
-test('registration is deferred when a fixture has started even if processing flag is stale', () => {
+test('registration replaces a bot while preserving a fixture that has already started', () => {
   const matches = createRoundRobin();
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   target.startedAt = new Date(Date.now() - 60 * 1000).toISOString();
   const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'SLOT_MATCH_IN_PROGRESS');
+  assert.equal(result.ok, true);
+  assert.equal(result.retainBotProfile, true);
 });
 
-test('registration is deferred when an unfinished fixture for this slot is already due', () => {
+test('registration replaces a bot while retaining its profile for an overdue fixture', () => {
   const matches = createRoundRobin();
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   target.startTime = '2020-01-01T00:00:00.000Z';
   const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'SLOT_MATCH_DUE');
+  assert.equal(result.ok, true);
+  assert.equal(result.retainBotProfile, true);
 });
 
 test('a due fixture for unrelated teams does not block this slot registration', () => {
@@ -347,14 +348,14 @@ test('a due fixture for unrelated teams does not block this slot registration', 
   assert.equal(result.ok, true);
 });
 
-test('registration fails closed when a target fixture has no trustworthy start time', () => {
+test('registration replaces a bot while retaining its profile for an undated fixture', () => {
   const matches = createRoundRobin();
   for (const match of matches) match.startTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const target = matches.find(match => match.homeId === 'bot-3' || match.awayId === 'bot-3');
   delete target.startTime;
   const result = buildRegistrationMatchPlan(matches, 'bot-3', 'user-b', 'New Club', Date.now());
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'SLOT_MATCH_TIME_UNKNOWN');
+  assert.equal(result.ok, true);
+  assert.equal(result.retainBotProfile, true);
 });
 
 test('starting squad contains ten players with the expected role distribution', () => {
