@@ -677,6 +677,7 @@ export async function resolveDueFriendlyMatches(cronSecret: string) {
       try {
         const result = await resolveFriendlyMatchDocument(docSnap.id);
         if (result?.finished) resolved++;
+        else errors.push({ matchId: docSnap.id, error: `DUE_MATCH_NOT_FINISHED:${String(result?.status || 'UNKNOWN')}` });
       } catch (error: any) {
         const message = String(error?.message || 'FRIENDLY_MATCH_RESOLUTION_FAILED');
         errors.push({ matchId: docSnap.id, error: message.slice(0, 240) });
@@ -721,6 +722,7 @@ export async function resolveDueAssociationMatches(cronSecret: string) {
       try {
         const result = await resolveFriendlyMatchDocument(docSnap.id, MATCH_COLLECTIONS.association);
         if (result?.finished) resolved++;
+        else errors.push({ matchId: docSnap.id, error: `DUE_MATCH_NOT_FINISHED:${String(result?.status || 'UNKNOWN')}` });
       } catch (error: any) {
         errors.push({ matchId: docSnap.id, error: String(error?.message || 'ASSOCIATION_MATCH_RESOLUTION_FAILED').slice(0, 240) });
       }
