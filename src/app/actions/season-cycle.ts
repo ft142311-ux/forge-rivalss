@@ -28,6 +28,16 @@ async function runSeasonOrchestratorUnlocked() {
     const db = getAdminDb();
     const resetConfigSnap = await db.collection('system_v1').doc('season_config').get();
     const resetConfig = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
+    if (resetConfig.adminControl?.schedulerPaused === true) {
+      return {
+        success: true,
+        action: 'ADMIN_PAUSED' as const,
+        schedulerPaused: true,
+        worldReady: resetConfig.worldReady === true,
+        season: Number(resetConfig.activeSeasonNumber || 0),
+        writesStarted: false,
+      };
+    }
     if (resetConfig.stagingSeasonOneResetInProgress === true || resetConfig.stagingFreshSeasonOneReset === true) {
       return {
         action: 'WORLD_BUILDING' as const,
