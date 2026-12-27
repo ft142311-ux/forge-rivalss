@@ -10,18 +10,20 @@ import { isCronAuthorized } from '../cron-auth';
 
 export const maxDuration = 300;
 
-async function runTimedStage<T>(stage: string, task: () => Promise<T>): Promise<T | { success: false; error: string }> {
+type StageFailure = { success: false; error: string };
+
+async function runTimedStage<T>(stage: string, task: () => Promise<T>): Promise<T | StageFailure> {
   const startedAt = Date.now();
   console.info(`[CRON TIMING] ${stage} started`);
   try {
     const result = await task();
     console.info(`[CRON TIMING] ${stage} completed in ${Date.now() - startedAt}ms`);
     return result;
-  } catch (error) {
+  } catch (error: any) {
     console.error(`[CRON TIMING] ${stage} failed after ${Date.now() - startedAt}ms`, error);
     return {
       success: false,
-      error: String((error as any)?.message || `${stage.toUpperCase()}_FAILED`).slice(0, 240),
+      error: String(error?.message || `${stage.toUpperCase()}_FAILED`).slice(0, 240),
     };
   }
 }
@@ -34,51 +36,38 @@ export async function GET(request: Request) {
   }
 
   console.info('[CRON TIMING] resolve-matches request started');
-  const calendarResult = await runTimedStage('ensureSeasonCalendar', () => ensureSeasonCalendar());
-  const calendar = calendarResult && typeof calendarResult === 'object' && 'error' in calendarResult
-    ? null
-    : calendarResult;
-    const calendarReady = calendar !== null && isCalendarReady(calendar);
-    // The league resolver has its own transaction-level season, reset and
-    // rollover fences. A calendar diagnostic must not prevent it from
-    // settling due fixtures when the persisted local Season 1 timeline is
-    // valid but differs from the canonical production timeline.
-    const leagueStage = () => resolveDailyMatches();
+  const [calendarResult, result, friendlyResult, associationResult, tournamentResult, pyramidCupResult, trialResult]: any[] = await Promise.all([
+    runTimedStage('ensureSeasonCalendar', () => ensureSeasonCalendar()),
+    runTimedStage('resolveDailyMatches', () => resolveDailyMatches()),
+    runTimedStage('resolveDueFriendlyMatches', () => resolveDueFriendlyMatches(cronSecret)),
+    runTimedStage('resolveDueAssociationMatches', () => resolveDueAssociationMatches(cronSecret)),
+    runTimedStage('runTournamentCycle', () => runTournamentCycle(cronSecret)),
+    runTimedStage('runPyramidCupCycle', () => runPyramidCupCycle()),
+    runTimedStage('resolveDueTrialMatches', () => resolveDueTrialMatches(cronSecret)),
+  ]);
 
-    // Keep the existing concurrency model; measure each workload independently.
-    // League settlement is gated by the canonical season calendar, but social
-    // and tournament matches have isolated collections and must keep resolving
-    // when calendar maintenance is temporarily blocked.
-    const [result, friendlyResult, associationResult, tournamentResult, pyramidCupResult, trialResult] = await Promise.all([
-      runTimedStage('resolveDailyMatches', leagueStage),
-      runTimedStage('resolveDueFriendlyMatches', () => resolveDueFriendlyMatches(cronSecret)),
-      runTimedStage('resolveDueAssociationMatches', () => resolveDueAssociationMatches(cronSecret)),
-      runTimedStage('runTournamentCycle', () => runTournamentCycle(cronSecret)),
-      runTimedStage('runPyramidCupCycle', () => runPyramidCupCycle()),
-      runTimedStage('resolveDueTrialMatches', () => resolveDueTrialMatches(cronSecret)),
-    ]);
-
-    const totalMs = Date.now() - requestStartedAt;
-    console.info(`[CRON TIMING] resolve-matches completed in ${totalMs}ms`);
-    const success = result?.success === true && friendlyResult?.success === true &&
-      associationResult?.success === true && tournamentResult?.success === true &&
-      (pyramidCupResult as any)?.success === true && pyramidCupResult?.integrityFailed !== true &&
-      trialResult?.success === true &&
-      pyramidCupResult?.incompatibleFormat !== true;
-    return NextResponse.json({
-      ...result,
-      success,
-      timestamp: new Date().toISOString(),
-      friendly: friendlyResult,
-      association: associationResult,
-      tournaments: tournamentResult,
-      pyramidCup: pyramidCupResult,
-      trial: trialResult,
-      calendar: calendarReady ? calendar : calendarBlockedResult(calendar),
-      calendarError: calendarResult && typeof calendarResult === 'object' && 'error' in calendarResult ? calendarResult.error : null,
-      calendarReady,
-      diagnostics: { totalMs },
-    }, { status: success ? 200 : 207 });
+  const calendarFailed = Boolean(calendarResult && typeof calendarResult === 'object' && 'error' in calendarResult);
+  const calendar = calendarFailed ? null : calendarResult;
+  const calendarReady = calendar !== null && isCalendarReady(calendar);
   const totalMs = Date.now() - requestStartedAt;
-  return NextResponse.json({ success: false, error: 'MATCH_RESOLUTION_FAILED', diagnostics: { totalMs } }, { status: 500 });
+  const success = result?.success === true && friendlyResult?.success === true &&
+    associationResult?.success === true && tournamentResult?.success === true &&
+    pyramidCupResult?.success === true && pyramidCupResult?.integrityFailed !== true &&
+    trialResult?.success === true && pyramidCupResult?.incompatibleFormat !== true;
+
+  console.info(`[CRON TIMING] resolve-matches completed in ${totalMs}ms`);
+  return NextResponse.json({
+    ...result,
+    success,
+    timestamp: new Date().toISOString(),
+    friendly: friendlyResult,
+    association: associationResult,
+    tournaments: tournamentResult,
+    pyramidCup: pyramidCupResult,
+    trial: trialResult,
+    calendar: calendarReady ? calendar : calendarBlockedResult(calendar),
+    calendarError: calendarFailed ? calendarResult.error : null,
+    calendarReady,
+    diagnostics: { totalMs },
+  }, { status: success ? 200 : 207 });
 }
