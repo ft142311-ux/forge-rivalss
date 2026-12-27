@@ -68,3 +68,42 @@ Pyramid Cup currently calls `finishTechnically` when a round deadline passes, an
 7. Only then prepare a separate migration plan and request approval before any Beta data write.
 
 No Production deployment, Production data, live Beta data, or season reset is part of this work.
+
+
+## Verified writer and identity call sites
+
+The following locations were verified against the current `feature/beta-fresh-season-one` source during the follow-up audit:
+
+| Area | File / function | Current behavior | Required change |
+|---|---|---|---|
+| League season publication | `src/app/actions/season-calendar.ts`, around calendar materialization | Builds `match_v140_...` IDs and writes to `matches_v2` in batches | Allocate stable numeric IDs and persist fixture-key mapping before publication |
+| Season recovery | `src/app/actions/season-recovery-core.ts::buildSeasonRecoveryDocuments` | Pure builder synthesizes textual document IDs | Separate pure fixture description from persistence-time ID allocation; preserve recovery idempotency |
+| Calendar repair | `src/app/actions/repair-league-calendar.ts::repairGroup` | Reconstructs textual IDs and writes missing fixtures through a lease | Must use the same allocator and never create a second ID for an existing fixture |
+| Cup round publication | `src/app/actions/cup-engine.ts`, round fixture transaction paths | `matchId(season, round, index)` produces `cup_S..._R..._M...`; ID is also stored in bracket pairing | Allocate through the global sequence and update pairing + match document atomically |
+| Match resolution | `src/app/actions/universal-match-resolver.ts` | Uses caller-provided string as the match document key | Validate digits-only canonical ID and resolve legacy aliases only through a controlled compatibility layer during migration |
+| Match report and storage | `src/app/lib/match-storage.ts` and report query/action callers | Match ID is passed as a string and used to find the corresponding report | Keep numeric string identity end-to-end; audit all report collection paths and deep links |
+| Cup progression | `src/app/actions/cup-engine.ts::runPyramidCupCycle` | Reads pairing.matchId and can advance bracket after technical fallback | Require validated simulated result and report before advancing |
+
+### League generation transaction boundary
+
+League publication currently uses Firestore batch writes under the season-calendar orchestration lease. A standalone counter transaction followed by a batch write is not fully atomic: a crash can leave allocated gaps, which are acceptable, but retry must not allocate a second ID for the same fixture. Therefore the allocator needs a durable fixture-key registry, not merely a global counter. The registry write and counter reservation must be transactionally committed before the fixture batch is published; publication must be resumable from the registry without changing assigned IDs.
+
+### Recovery builder boundary
+
+`buildSeasonRecoveryDocuments` is currently a pure function used for canonical validation and emulator tests. It should not reach into Firestore or allocate IDs itself. Its output should describe fixture identity independently of public match ID. The persistence layer should attach IDs from the same registry used by normal season publication and calendar repair.
+
+### Cup publication boundary
+
+Cup pairing IDs are persisted in the bracket before/alongside dedicated match documents. The global allocation must update the pairing's `matchId`, the canonical cup document ID, and any mirrored `matches_v2` compatibility record in one idempotent transaction. The round generator must not recompute a public ID from season/round/index.
+
+### Migration blocker
+
+Existing textual IDs are embedded in bracket pairings and may be referenced by reports, player effects, settlement/economy records, notifications, and archived season snapshots. A code-only switch would orphan these references. Before enabling digits-only validation in the resolver, inventory every collection and reference path and provide a compatibility lookup for unmigrated historical records. No live migration is authorized by this branch.
+
+## Supervision implementation guardrails
+
+- Do not use a timeout as a sporting result. A timeout may mark an attempt failed/stale and schedule recovery, but it cannot write score, winner, `isFinished`, `playedAt`, or settlement effects.
+- A real draw is a valid simulation outcome only if the competition format allows it. If the cup format requires a winner, resolve it through a real additional simulation/approved tiebreak procedure and record that simulation. Never infer the winner from seed.
+- The match attempt log must distinguish resolver failure, validation failure, lease expiry, missing report, and persistence conflict.
+- A bracket transition must consume a validated immutable result receipt, not just `pairing.status === 'finished'` or a non-empty `winnerId`.
+- League standings settlement must be idempotent and keyed by canonical numeric match ID. Replays must detect an existing settlement receipt before changing standings or player/economy effects.
