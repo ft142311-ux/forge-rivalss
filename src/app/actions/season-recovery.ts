@@ -108,7 +108,7 @@ export async function recoverIncompleteSeasonTwo() {
     participantsByGroupRank.set(homeKey, String(match.homeId));
     participantsByGroupRank.set(awayKey, String(match.awayId));
     ids.add(doc.id);
-    archivedMatches.push({ matchId: doc.id, sourceSeason: 2, version: Number(match.version || 140), level, group, tour: Number(match.tour || match.day || 0), homeRank, awayRank, homeId: String(match.homeId), homeName: String(match.homeName || match.homeId), awayId: String(match.awayId), awayName: String(match.awayName || match.awayId), score, status: 'finished', isFinished: true, resolvedAt: match.resolvedAt || null });
+    archivedMatches.push({ matchId: doc.id, ...(typeof match.fixtureKey === 'string' && match.fixtureKey ? { fixtureKey: match.fixtureKey } : {}), sourceSeason: 2, version: Number(match.version || 140), level, group, tour: Number(match.tour || match.day || 0), homeRank, awayRank, homeId: String(match.homeId), homeName: String(match.homeName || match.homeId), awayId: String(match.awayId), awayName: String(match.awayName || match.awayId), score, status: 'finished', isFinished: true, resolvedAt: match.resolvedAt || null });
   }
   const startingParticipants = Object.fromEntries(GROUPS.map(group => [group, s2Plan.groups[group].map((row: any) => ({ id: String(row.id), name: String(row.name || row.id), rank: Number(row.rank), isBot: row.isBot === true }))]));
   const lock = await acquireSeasonRolloverLock(db, 1, 2);
