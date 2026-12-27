@@ -35,7 +35,7 @@ export function AutoMatchManager() {
     // Simulation, locking and final Firestore writes are server-authoritative.
     const token = await user.getIdToken(true);
     const result = await resolveDueTrialMatchesForUserAction(token);
-    if (result?.error === 'AUTH_SESSION_EXPIRED' && auth) {
+    if (result && 'error' in result && result.error === 'AUTH_SESSION_EXPIRED' && auth) {
       await signOut(auth);
     }
   };
