@@ -421,6 +421,9 @@ test('deep match inventory can read only the isolated Beta project or the explic
   assert.match(audit, /duplicateRegistryPublicIds/);
   assert.match(audit, /matchRegistryMismatches/);
   assert.match(audit, /sequenceBehindRegistry/);
+  assert.match(audit, /sequenceNextIdValid = sequenceNextId !== null/);
+  assert.match(audit, /numericPublicId: \/\^\[1-9\]\[0-9\]\*\$\//);
+  assert.match(audit, /numericMatchId: \/\^\[1-9\]\[0-9\]\*\$\//);
   assert.match(audit, /documentHashValid/);
   assert.match(audit, /READ ONLY/);
   assert.doesNotMatch(audit, /\.collection\([^)]*\)\.doc\([^)]*\)\.(?:set|create|update|delete)\s*\(/);
