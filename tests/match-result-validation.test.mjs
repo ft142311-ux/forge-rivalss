@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isValidBo2SeriesResult } from '../src/app/lib/match-result-validation.ts';
-import { getRemainingSeriesGames } from '../src/app/lib/match-series-progress.ts';
+import { getRemainingSeriesGames, resolveBestOfFormat } from '../src/app/lib/match-series-progress.ts';
 
 test('BO2 accepts a valid 1-1 draw and both decisive series outcomes', () => {
   assert.equal(isValidBo2SeriesResult({ homeScore: 1, awayScore: 1, winnerSide: 'draw' }), true);
@@ -63,4 +63,21 @@ test('Match Engine uses the remaining-game contract instead of replaying the ful
   assert.ok(source.includes('const remainingGames=getRemainingSeriesGames(bestOf,{a:winsA,b:winsB});'));
   assert.ok(source.includes('for(let i=0;i<remainingGames;i++)'));
   assert.ok(source.includes('const gameNumber=winsA+winsB+i+1;'));
+});
+
+test('only an omitted series format defaults to BO2; invalid runtime values fail closed', () => {
+  assert.equal(resolveBestOfFormat(undefined), 2);
+  assert.equal(resolveBestOfFormat(1), 1);
+  assert.equal(resolveBestOfFormat(2), 2);
+  assert.equal(resolveBestOfFormat(3), 3);
+  for (const invalid of [null, 0, 4, -1, '2', 'BO3', true, {}]) {
+    assert.throws(() => resolveBestOfFormat(invalid), /MATCH_SERIES_FORMAT_INVALID/);
+  }
+  assert.throws(() => getRemainingSeriesGames(4, { a: 0, b: 0 }), /MATCH_SERIES_FORMAT_INVALID/);
+});
+
+test('simulation boundary uses strict best-of format resolution', () => {
+  const source = readFileSync(new URL('../src/app/lib/match-simulation.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('resolveBestOfFormat(input.bestOf)'));
+  assert.doesNotMatch(source, /requestedBestOf === 1 \|\| requestedBestOf === 3 \? requestedBestOf : 2/);
 });
