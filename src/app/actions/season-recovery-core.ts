@@ -142,6 +142,13 @@ export async function allocateSeasonRecoveryMatchIds(db: any, documents: SeasonR
     existingByFixture.set(key, doc);
   }
 
+  for (const item of documents) {
+    const existing = existingByFixture.get(String(item.data.fixtureKey || ''));
+    if (existing && !/^[0-9]+$/.test(String(existing.id))) {
+      throw new Error('SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
+    }
+  }
+
   const allocations = new Map<string, string>();
   for (let offset = 0; offset < documents.length; offset += 400) {
     const chunk = documents.slice(offset, offset + 400);
