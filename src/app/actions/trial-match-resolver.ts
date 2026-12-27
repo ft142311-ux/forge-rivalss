@@ -185,18 +185,7 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
  * The client never simulates or writes a result; transaction claims and final
  * writes prevent concurrent browser tabs from resolving the same match twice.
  */
-export async function resolveDueTrialMatchesForUserAction(idToken: string) {
-  let uid: string;
-  try {
-    ({ uid } = await requireServerActor(idToken));
-  } catch (error: any) {
-    // This action is called by the global background poller. A revoked
-    // session must stop the poll without surfacing as an opaque HTTP 500.
-    if (error?.message === 'AUTH_TOKEN_REVOKED' || error?.message === 'AUTH_TOKEN_INVALID') {
-      return { success: false, resolved: 0, skipped: 0, expired: 0, error: 'AUTH_SESSION_EXPIRED' };
-    }
-    throw error;
-  }
+async function resolveDueTrialMatchesForUid(uid: string) {
   const db = getAdminDb();
   const profileRef = db.collection('players_v14').doc(uid);
   const snapshot = await db.collection(MATCH_COLLECTIONS.trial)
@@ -209,6 +198,8 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
   let resolved = 0;
   let skipped = 0;
   let expired = 0;
+  let failed = 0;
+  const errors: Array<{ matchId: string; error: string }> = [];
 
   for (const matchDoc of snapshot.docs) {
     const matchId = matchDoc.id;
@@ -295,7 +286,9 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
       if (finalized === 'expired') expired++;
       else if (finalized) resolved++;
       else skipped++;
-    } catch (error) {
+    } catch (error: any) {
+      failed++;
+      errors.push({ matchId, error: String(error?.message || 'TRIAL_MATCH_RESOLUTION_FAILED').slice(0, 120) });
       console.error('[TRIAL MATCH SERVER] Resolution failed:', matchId, error);
       if (claimed) {
         await db.runTransaction(async transaction => {
@@ -310,5 +303,80 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
     }
   }
 
-  return { success: true, resolved, skipped, expired };
+  return { success: failed === 0, resolved, skipped, expired, failed, errors };
+}
+
+/** Authenticated compatibility wrapper for the player's own trial queue. */
+export async function resolveDueTrialMatchesForUserAction(idToken: string) {
+  const { uid } = await requireServerActor(idToken);
+  return resolveDueTrialMatchesForUid(uid);
+}
+
+/**
+ * Global CRON worker. It scans the shared trial collection without impersonating
+ * users, then delegates each home club to the same transaction-fenced resolver.
+ * The bounded scan prevents a large legacy collection from exhausting a route.
+ */
+export async function resolveDueTrialMatches(cronSecret: string) {
+  const configuredSecret = process.env.CRON_SECRET;
+  if (!configuredSecret || typeof cronSecret !== 'string' || cronSecret !== configuredSecret) {
+    throw new Error('UNAUTHORIZED_TRIAL_MATCH_SWEEP');
+  }
+
+  const db = getAdminDb();
+  const nowMs = Date.now();
+  const scanLimit = 2000;
+  const pageSize = 200;
+  let scanned = 0;
+  let undated = 0;
+  let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  const dueUids = new Set<string>();
+
+  while (scanned < scanLimit) {
+    let query = db.collection(MATCH_COLLECTIONS.trial)
+      .where('isTrial', '==', true)
+      .where('isFinished', '==', false)
+      .orderBy('__name__')
+      .limit(Math.min(pageSize, scanLimit - scanned));
+    if (cursor) query = query.startAfter(cursor) as typeof query;
+    const page = await query.get();
+    if (page.empty) break;
+    for (const doc of page.docs) {
+      const match = doc.data() as any;
+      scanned++;
+      if (isTrialMatchTerminal(match)) continue;
+      const dueAt = startTimeMs(match);
+      if (!Number.isFinite(dueAt)) { undated++; continue; }
+      if (dueAt > nowMs) continue;
+      if (match?.isTrial !== true || typeof match?.homeId !== 'string' || !match.homeId) continue;
+      dueUids.add(match.homeId);
+    }
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < Math.min(pageSize, scanLimit - (scanned - page.size))) break;
+  }
+
+  let resolved = 0, skipped = 0, expired = 0, failed = 0;
+  const errors: Array<{ uid: string; error: string }> = [];
+  for (const uid of dueUids) {
+    try {
+      const result = await resolveDueTrialMatchesForUid(uid);
+      resolved += result.resolved;
+      skipped += result.skipped;
+      expired += result.expired;
+      failed += result.failed;
+      for (const entry of result.errors) errors.push({ uid, error: entry.error });
+    } catch (error: any) {
+      failed++;
+      errors.push({ uid, error: String(error?.message || 'TRIAL_MATCH_SWEEP_FAILED').slice(0, 120) });
+    }
+  }
+
+  return {
+    success: failed === 0 && undated === 0,
+    scanned, clubsVisited: dueUids.size, resolved, skipped, expired,
+    failed: failed + undated,
+    undated,
+    errors: errors.slice(0, 50),
+    scanLimitReached: scanned >= scanLimit,
+  };
 }
