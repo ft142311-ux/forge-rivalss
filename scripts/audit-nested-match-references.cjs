@@ -10,6 +10,7 @@
  */
 const admin = require('firebase-admin');
 const { readFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
 const { classifyMatch } = require('./match-type-classifier.cjs');
 
 const EXPECTED_EMULATOR_HOST = '127.0.0.1:8080';
@@ -188,8 +189,59 @@ async function main() {
 
   const nonNumeric = matches.filter(match => !match.numericPublicId);
   const missingFixtureKeys = matches.filter(match => !match.fixtureKey);
+  const registrySnapshot = await db.collection('match_id_registry_v1').get();
+  const registryEntries = registrySnapshot.docs.map(doc => {
+    const data = doc.data() || {};
+    const fixtureKey = typeof data.fixtureKey === 'string' ? data.fixtureKey : null;
+    const matchId = data.matchId === undefined || data.matchId === null ? '' : String(data.matchId);
+    const expectedDocumentId = fixtureKey
+      ? createHash('sha256').update(fixtureKey, 'utf8').digest('hex')
+      : null;
+    return {
+      documentId: doc.id,
+      fixtureKey,
+      matchId,
+      numericMatchId: /^[0-9]+$/.test(matchId),
+      documentHashValid: expectedDocumentId === doc.id,
+    };
+  });
+
+  const registryByFixture = new Map(registryEntries.filter(entry => entry.fixtureKey)
+    .map(entry => [entry.fixtureKey, entry]));
+  const registryIds = new Map();
+  for (const entry of registryEntries) {
+    const values = registryIds.get(entry.matchId) || [];
+    values.push(entry);
+    registryIds.set(entry.matchId, values);
+  }
+  const duplicateRegistryIds = [...registryIds.entries()]
+    .filter(([id, entries]) => !/^[0-9]+$/.test(id) || entries.length > 1)
+    .map(([matchId, entries]) => ({ matchId, entries }));
+  const matchRegistryMismatches = matches.filter(match => {
+    if (!match.fixtureKey) return false;
+    const registryEntry = registryByFixture.get(match.fixtureKey);
+    return !registryEntry || registryEntry.matchId !== match.publicMatchId;
+  }).map(match => ({
+    path: match.path,
+    publicMatchId: match.publicMatchId,
+    fixtureKey: match.fixtureKey,
+    registryMatchId: registryByFixture.get(match.fixtureKey)?.matchId ?? null,
+  }));
+  const registryEntriesMissingFromMatchDocuments = registryEntries.filter(entry =>
+    !matches.some(match => match.fixtureKey === entry.fixtureKey),
+  );
+
   const sequenceSnap = await db.collection('system_v1').doc('match_id_sequence_v1').get();
   const sequence = sequenceSnap.exists ? sequenceSnap.data() || {} : null;
+  const registryMaxId = registryEntries.reduce((max, entry) => {
+    if (!/^[0-9]+$/.test(entry.matchId)) return max;
+    const value = BigInt(entry.matchId);
+    return value > max ? value : max;
+  }, 0n);
+  const sequenceNextId = typeof sequence?.nextId === 'string' && /^[0-9]+$/.test(sequence.nextId)
+    ? BigInt(sequence.nextId)
+    : null;
+  const sequenceBehindRegistry = sequenceNextId !== null && sequenceNextId <= registryMaxId;
   const unmatchedReferences = references.filter(reference => !byPublicId.has(reference.value));
 
   console.log(JSON.stringify({
@@ -209,6 +261,12 @@ async function main() {
       sequenceExists: Boolean(sequenceSnap.exists),
       sequenceInitialized: sequence?.initialized === true,
       sequenceNextId: sequence?.nextId ?? null,
+      registryEntries: registryEntries.length,
+      invalidRegistryEntries: registryEntries.filter(entry => !entry.numericMatchId || !entry.fixtureKey || !entry.documentHashValid).length,
+      duplicateRegistryPublicIds: duplicateRegistryIds.length,
+      matchRegistryMismatches: matchRegistryMismatches.length,
+      registryEntriesMissingFromMatchDocuments: registryEntriesMissingFromMatchDocuments.length,
+      sequenceBehindRegistry,
     },
     byMatchCollection: matches.reduce((result, match) => {
       result[match.collection] = (result[match.collection] || 0) + 1;
@@ -218,6 +276,12 @@ async function main() {
     nonNumericSamples: nonNumeric.slice(0, 200),
     duplicatePublicIds,
     projectionGroups,
+    registryIntegrity: {
+      invalidEntries: registryEntries.filter(entry => !entry.numericMatchId || !entry.fixtureKey || !entry.documentHashValid).slice(0, 200),
+      duplicatePublicIds: duplicateRegistryIds.slice(0, 200),
+      matchRegistryMismatches: matchRegistryMismatches.slice(0, 500),
+      registryEntriesMissingFromMatchDocuments: registryEntriesMissingFromMatchDocuments.slice(0, 500),
+    },
     referenceSamples: references.slice(0, 500),
     policy: 'READ ONLY. No records, references, sequence documents, or registry entries were changed. Output excludes full document payloads and personal data.',
   }, null, 2));
