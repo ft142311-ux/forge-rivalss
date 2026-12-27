@@ -313,7 +313,7 @@ test('canonical League calendar and repair writers allocate numeric IDs for new 
     assert.match(source, /allocateNumericMatchIds/);
     assert.match(source, /buildMatchFixtureKey\('league'/);
     assert.match(source, /LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING/);
-    assert.match(source, /matchId,/);
+    assert.match(source, /(?:matchId,|matchId:\s*id)/);
     assert.match(source, /fixtureKey,/);
   }
   assert.doesNotMatch(calendar, /const matchId = `match_v140_S/);
