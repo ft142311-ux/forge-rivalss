@@ -23,6 +23,7 @@ test('season pause writes config and audit entry in one transaction', () => {
 test('season health endpoint reports canonical league fixture and numeric ID integrity', () => {
   assert.match(route, /EXPECTED_LEAGUE_MATCHES = 840/);
   assert.match(route, /invalidNumericIds/);
+  assert.match(route, /\^\[1-9\]\[0-9\]\*\$/);
   assert.match(route, /duplicateIds/);
   assert.match(route, /unfinishedMatches/);
   assert.match(route, /expectedTables: 15/);
