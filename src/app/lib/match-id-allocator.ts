@@ -36,6 +36,25 @@ export function assertNumericMatchId(matchId: unknown): asserts matchId is strin
   }
 }
 
+/** Verify an existing public ID is already bound to this fixture without reserving a new ID. */
+export async function assertNumericMatchIdReservation(
+  db: any,
+  fixtureKey: string,
+  expectedMatchId: string,
+): Promise<void> {
+  if (typeof fixtureKey !== 'string' || !fixtureKey.trim() || fixtureKey.length > 500) {
+    throw new Error('MATCH_FIXTURE_KEY_INVALID');
+  }
+  assertNumericMatchId(expectedMatchId);
+  const registryRef = db.collection(REGISTRY_COLLECTION).doc(registryDocumentId(fixtureKey));
+  const registrySnap = await registryRef.get();
+  if (!registrySnap.exists) throw new Error('MATCH_ID_REGISTRY_ENTRY_MISSING');
+  const data = registrySnap.data() || {};
+  if (data.fixtureKey !== fixtureKey) throw new Error('MATCH_ID_REGISTRY_HASH_COLLISION');
+  assertNumericMatchId(data.matchId);
+  if (data.matchId !== expectedMatchId) throw new Error('MATCH_ID_REGISTRY_MAPPING_CONFLICT');
+}
+
 /**
  * Allocates globally unique numeric-string IDs for stable fixture identities.
  *
