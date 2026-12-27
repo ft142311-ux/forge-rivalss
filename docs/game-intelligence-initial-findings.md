@@ -741,3 +741,16 @@ Regression coverage is in `tests/match-result-validation.test.mjs`. League calen
 - Regression coverage: `tests/match-follow-up-kill-rewards.test.mjs` asserts team and player rewards are all present in the follow-up event block.
 - No event probabilities, kill chances, match duration, team-level economy, or existing match records were changed.
 - Validation boundary: source patch and regression test committed; test execution and CI are pending.
+
+
+
+### FR-GI-027 — malformed series format silently defaulted to BO2
+
+- Severity: Medium.
+- Status: confirmed source-level validation defect; correction and regression coverage added.
+- Affected system: Match Engine, League BO2, Pyramid Cup BO1/BO3, any future match mode.
+- Evidence: `simulateMatchCore()` previously converted `input.bestOf` with `Number()` and treated every value other than 1 or 3 as BO2. This included malformed values such as 0, 4, null and arbitrary strings. A corrupt fixture configuration could therefore be simulated under a different competition format instead of failing before simulation.
+- Correction: added `resolveBestOfFormat()`. Only an omitted value retains the legacy BO2 default; explicit values must be numeric 1, 2 or 3. `getRemainingSeriesGames()` also rejects unsupported runtime format values rather than treating them as BO3.
+- Regression coverage: `tests/match-result-validation.test.mjs` now tests valid formats, omitted legacy default, malformed runtime values and the simulation boundary.
+- No existing match records or tournament rules were changed.
+- Validation boundary: source and test files reviewed; test execution and CI are pending.
