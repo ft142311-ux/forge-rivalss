@@ -281,7 +281,16 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.equal(result.verification.leagueMatches, 840);
   assert.equal(result.verification.cupParticipants, 120);
   assert.equal(result.verification.cupMatches, 56);
+  assert.equal(result.verification.globallyRegisteredNumericMatchIds, 896);
   assert.equal(result.verification.cupParticipantSnapshots, 120);
+  const globalRegistry = await db.collection('match_id_registry_v1').get();
+  const registryPublicIds = globalRegistry.docs.map(doc => String(doc.data()?.matchId || ''));
+  assert.equal(globalRegistry.size, 896, 'every initial league and Cup fixture must reserve one global ID');
+  assert.ok(registryPublicIds.every(id => /^[0-9]+$/.test(id)));
+  assert.equal(new Set(registryPublicIds).size, 896, 'global public Match IDs must be unique');
+  const matchSequence = (await db.collection('system_v1').doc('match_id_sequence_v1').get()).data();
+  assert.equal(matchSequence.initialized, true);
+  assert.equal(matchSequence.nextId, '897', 'allocator must advance beyond all 896 published fixtures');
   assert.equal(result.verification.humanClubs, 2);
   assert.equal(result.verification.botClubs, 118);
   assert.equal((await db.collection('market_v7').doc('legacy-s1-market-lot').get()).exists, false,
