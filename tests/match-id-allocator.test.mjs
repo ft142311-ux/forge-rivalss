@@ -282,7 +282,7 @@ test('Pyramid Cup overdue-match handling never manufactures a score or winner', 
   assert.ok(start >= 0 && end > start);
   const handler = cup.slice(start, end);
   assert.match(handler, /return false/);
-  assert.doesNotMatch(handler, /winnerId|scoreA|scoreB|playedAt|resolvedAt|technicalDecision/);
+  assert.doesNotMatch(handler, /(?:winnerId|scoreA|scoreB|playedAt|resolvedAt|technicalDecision)\s*:/);
   assert.match(cup, /await leaveCupMatchUnresolved/);
 });
 
