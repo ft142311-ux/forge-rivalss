@@ -81,3 +81,10 @@ test('simulation boundary uses strict best-of format resolution', () => {
   assert.ok(source.includes('resolveBestOfFormat(input.bestOf)'));
   assert.doesNotMatch(source, /requestedBestOf === 1 \|\| requestedBestOf === 3 \? requestedBestOf : 2/);
 });
+
+test('universal match resolver does not coerce malformed stored formats into BO2', () => {
+  const source = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes("import { resolveBestOfFormat } from '@/app/lib/match-series-progress';"));
+  assert.ok(source.includes('bestOf: resolveBestOfFormat(match.bestOf)'));
+  assert.doesNotMatch(source, /Number\(match\.bestOf\) === 1 \? 1 : Number\(match\.bestOf\) === 3 \? 3 : 2/);
+});
