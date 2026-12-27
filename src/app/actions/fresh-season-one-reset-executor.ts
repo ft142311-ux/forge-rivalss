@@ -323,7 +323,7 @@ async function verifyFreshSeasonOne(db: any) {
       1, 'ALPHA', Number(data.level), Number(data.groupId || data.group),
       Number(data.tour), Number(data.homeRank), Number(data.awayRank),
     ]);
-    if (!/^[0-9]+$/.test(doc.id) || data.id !== doc.id ||
+    if (!/^[1-9][0-9]*$/.test(doc.id) || data.id !== doc.id ||
         data.matchId !== doc.id || data.fixtureKey !== fixtureKey) {
       throw new Error('FRESH_SEASON_ONE_LEAGUE_MATCH_IDENTITY_INVALID');
     }
@@ -338,7 +338,7 @@ async function verifyFreshSeasonOne(db: any) {
       String(pairing?.home?.id || ''), String(pairing?.away?.id || ''),
     ]);
     const fixture = cupFixtureById.get(matchId) as Record<string, any> | undefined;
-    if (!/^[0-9]+$/.test(matchId) || !fixture || fixture.id !== matchId ||
+    if (!/^[1-9][0-9]*$/.test(matchId) || !fixture || fixture.id !== matchId ||
         fixture.matchId !== matchId || fixture.fixtureKey !== fixtureKey ||
         pairing.fixtureKey !== fixtureKey) {
       throw new Error('FRESH_SEASON_ONE_CUP_MATCH_IDENTITY_INVALID');
