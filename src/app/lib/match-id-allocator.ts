@@ -81,6 +81,8 @@ export async function allocateNumericMatchIds(
 
     const allocations: MatchIdAllocation[] = [];
     const newEntries: Array<{ index: number; matchId: string }> = [];
+    const allocatedIds = new Set<string>();
+    const initialNextId = nextId;
 
     for (let index = 0; index < keys.length; index++) {
       const snap = registrySnaps[index];
@@ -90,10 +92,21 @@ export async function allocateNumericMatchIds(
           throw new Error('MATCH_ID_REGISTRY_HASH_COLLISION');
         }
         assertNumericMatchId(data.matchId);
+        if (BigInt(data.matchId) >= initialNextId) {
+          throw new Error('MATCH_ID_SEQUENCE_BEHIND_REGISTRY');
+        }
+        if (allocatedIds.has(data.matchId)) {
+          throw new Error('MATCH_ID_REGISTRY_DUPLICATE_PUBLIC_ID');
+        }
+        allocatedIds.add(data.matchId);
         allocations.push({ fixtureKey: keys[index], matchId: data.matchId });
       } else {
         const matchId = nextId.toString(10);
         assertNumericMatchId(matchId);
+        if (allocatedIds.has(matchId)) {
+          throw new Error('MATCH_ID_REGISTRY_DUPLICATE_PUBLIC_ID');
+        }
+        allocatedIds.add(matchId);
         allocations.push({ fixtureKey: keys[index], matchId });
         newEntries.push({ index, matchId });
         nextId += 1n;
