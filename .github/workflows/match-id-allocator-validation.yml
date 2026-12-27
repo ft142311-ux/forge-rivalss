@@ -34,7 +34,7 @@ jobs:
       - name: Run global Match ID allocator tests
         run: npm run test:match-ids
       - name: Run minute match scheduler tests
-        run: node --test tests/season-orchestrator-scheduler.test.mjs tests/tournament-cron-result.test.mjs tests/tournament-cycle-health.test.mjs
+        run: node --test tests/season-orchestrator-scheduler.test.mjs tests/tournament-cron-result.test.mjs tests/tournament-cycle-health.test.mjs tests/friendly-match-terminal.test.mjs
       - name: Run trial match supervision tests
         run: node --conditions=react-server --import tsx --test tests/trial-match-terminal.test.mjs
       - name: TypeScript validation
