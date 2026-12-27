@@ -51,30 +51,23 @@ async function runSeasonOrchestratorUnlocked() {
       const sourceSeason = Number(configData.activeSeasonNumber || world.seasonNumber || 1);
       const targetSeason = Number(world.targetSeasonNumber || sourceSeason + 1);
 
-      // Once Day 15 begins, unfinished league fixtures are intentionally
-      // frozen. Never call a catch-up resolver in offseason: keep the rollover
-      // blocked and preserve every original result until an explicit safe
-      // recovery path is approved.
+      // A missed match is not cancelled by the calendar. If the season has
+      // crossed into offseason with canonical league fixtures still unfinished,
+      // run the same idempotent resolver in explicit recovery mode. This path is
+      // reached only while rollover is blocked on source-season results; normal
+      // daily settlement remains paused after the boundary.
       const retryInfo = getGlobalSeasonInfo();
       const retryLifecycle = resolveSeasonLifecycleWindow({
         seasonStart: configData.seasonStart || retryInfo.currentSeasonStart,
         nextSeasonStart: configData.nextSeasonStart || retryInfo.nextSeasonStart,
         now: new Date(),
       });
-      if (retryLifecycle.leagueMatchesPaused) {
-        // Freeze league simulation during the offseason, but keep the
-        // idempotent archive/rollover work running. A completed season can be
-        // safely finalized here even when a prior Cron tick was missed.
-        catchUp = { skipped: true, reason: 'OFFSEASON_LEAGUE_MATCHES_DISABLED', writesStarted: false };
-      } else {
-        // Before offseason, overdue fixtures may still be settled by the normal
-        // resolver. The rollover itself validates all 840 canonical results
-        // before it creates the promotion/relegation plan.
-        catchUp = await resolveDailyMatches();
-        if (catchUp?.success !== true) {
-          logger.warn('Season rollover blocked because overdue-match settlement failed', catchUp);
-          return { action: 'WAITING_FOR_SEASON_RESULTS' as const, worldReady: false, season: sourceSeason, rollover: { ready: false, reason: 'OVERDUE_MATCH_SETTLEMENT_FAILED' }, catchUp };
-        }
+      catchUp = await resolveDailyMatches({
+        allowOffseasonRecovery: retryLifecycle.leagueMatchesPaused,
+      });
+      if (catchUp?.success !== true) {
+        logger.warn('Season rollover blocked because overdue-match settlement failed', catchUp);
+        return { action: 'WAITING_FOR_SEASON_RESULTS' as const, worldReady: false, season: sourceSeason, rollover: { ready: false, reason: 'OVERDUE_MATCH_SETTLEMENT_FAILED' }, catchUp };
       }
 
       const rolloverRetry = await prepareSeasonRollover(db, sourceSeason, targetSeason);
