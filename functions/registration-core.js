@@ -278,10 +278,12 @@ function transferBotStandingToUser(stats, botId, userId, clubName, rank) {
  */
 function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Date.now()) {
   if (!Array.isArray(matches) || !Number.isFinite(nowMs)) {
-    return { ok: false, reason: 'LEAGUE_SCHEDULE_SLOT_CONFLICT', updates: [] };
+    return { ok: false, reason: 'LEAGUE_SCHEDULE_SLOT_CONFLICT', updates: [], retainBotProfile: true };
   }
 
   const updates = [];
+  let retainBotProfile = false;
+  const retainedMatchIds = [];
   for (const match of matches) {
     if (isCompletedMatch(match)) continue;
 
@@ -289,18 +291,20 @@ function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Da
     if (!involvesBot) continue;
 
     const status = String(match.status || '').toLowerCase();
-    if (match.isProcessing === true || match.startedAt || match.processingStartedAt ||
-        ['in_progress', 'in-progress', 'processing', 'resolving', 'running', 'live'].includes(status)) {
-      return { ok: false, reason: 'SLOT_MATCH_IN_PROGRESS', matchId: match.id, updates: [] };
-    }
+    const inProgress = match.isProcessing === true || Boolean(match.startedAt) ||
+      Boolean(match.processingStartedAt) ||
+      ['in_progress', 'in-progress', 'processing', 'resolving', 'running', 'live'].includes(status);
+    const startValue = match.startTime ?? match.scheduledStartAt ?? match.scheduledAt;
+    const startMs = startValue == null ? NaN : timestampToMillis(startValue);
+    const dueOrUnknown = !Number.isFinite(startMs) || startMs <= nowMs;
 
-    const startValue = match.startTime ?? match.scheduledStartAt;
-    const startMs = timestampToMillis(startValue);
-    if (startValue == null || !Number.isFinite(startMs)) {
-      return { ok: false, reason: 'SLOT_MATCH_TIME_UNKNOWN', matchId: match.id, updates: [] };
-    }
-    if (startMs <= nowMs) {
-      return { ok: false, reason: 'SLOT_MATCH_DUE', matchId: match.id, updates: [] };
+    // Registration must not be held hostage by a delayed fixture. Keep the bot
+    // profile alive for any active/due/undated match so the resolver can still
+    // load its participant. Rebind only fixtures that are safely in the future.
+    if (inProgress || dueOrUnknown) {
+      retainBotProfile = true;
+      retainedMatchIds.push(match.id || null);
+      continue;
     }
 
     const patch = {};
@@ -314,15 +318,10 @@ function buildRegistrationMatchPlan(matches, botId, userId, clubName, nowMs = Da
       patch.awayName = clubName;
       patch.awayLogo = null;
     }
-    if (Object.keys(patch).length) {
-      updates.push({ matchId: match.id || null, patch });
-    }
+    if (Object.keys(patch).length) updates.push({ matchId: match.id || null, patch });
   }
 
-  if (updates.length === 0) {
-    return { ok: false, reason: 'NO_UPCOMING_FIXTURES_FOR_SLOT', updates: [] };
-  }
-  return { ok: true, updates };
+  return { ok: true, updates, retainBotProfile, retainedMatchIds };
 }
 
 /**
