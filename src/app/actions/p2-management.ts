@@ -4,7 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
-import { calculatePlayerMarketValue, Player, StaffMember, StaffRole, generateScoutedPlayer, generateStaffMember } from '@/app/lib/moba-data';
+import { calculatePlayerMarketValue, Player, StaffMember, StaffRole, generateStaffMember } from '@/app/lib/moba-data';
 import { isFoundationSkill } from '@/game/foundation/skills';
 import { readCurrencyBalance } from '@/app/lib/currency-balance';
 
@@ -165,10 +165,6 @@ export async function releaseYouthPlayerAction(idToken: string, playerId: string
       await assertStagingSeasonOneResetNotInProgress(t, db); const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const y=Array.isArray(p.youthAcademyPlayers)?p.youthAcademyPlayers:[]; if(!y.some((x:any)=>x.id===playerId)) throw new Error('YOUTH_NOT_FOUND'); t.update(ref,{youthAcademyPlayers:y.filter((x:any)=>x.id!==playerId),updatedAt:FieldValue.serverTimestamp()}); }); return {success:true}; } catch(e){return {success:false,error:err(e)}}
 }
 
-export async function scoutYouthPlayerAction(idToken: string) {
-  try { const { uid }=await requireServerActor(idToken); const db=getAdminDb(); const ref=db.collection('players_v14').doc(uid); return await db.runTransaction(async t => {
-      await assertStagingSeasonOneResetNotInProgress(t, db); const s=await t.get(ref); if(!s.exists) throw new Error('PLAYER_NOT_FOUND'); const p=s.data()||{}; const cost=25000; if(readCurrencyBalance(p.credits)<cost) throw new Error('INSUFFICIENT_FUNDS'); const candidates=Array.isArray(p.scoutingCandidates)?p.scoutingCandidates:[]; const candidate=generateScoutedPlayer(candidates.length,Number(p.staff?.scout?.skills?.primary||10)); candidate.marketValue=calculatePlayerMarketValue(candidate); candidate.price=candidate.marketValue; const before=readCurrencyBalance(p.credits); const after=before-cost; t.update(ref,{credits:after,scoutingCandidates:[...candidates,candidate],updatedAt:FieldValue.serverTimestamp()}); const tx=db.collection('economy_transactions').doc(); t.set(tx,{userId:uid,amount:-cost,currency:'credits',type:'YOUTH_SCOUTING',referenceId:candidate.id,description:'Youth scouting',balanceBefore:before,balanceAfter:after,timestamp:FieldValue.serverTimestamp()}); return {success:true,candidate}; }); } catch(e){return {success:false,error:err(e)}}
-}
 
 export async function hireStaffAction(idToken: string, role: StaffRole) {
   try { const {uid}=await requireServerActor(idToken); const db=getAdminDb(); const ref=db.collection('players_v14').doc(uid); const allowed=['coach','analyst','scout','doctor','financier']; if(!allowed.includes(role)) throw new Error('INVALID_STAFF_ROLE'); await db.runTransaction(async t => {
