@@ -356,3 +356,17 @@ test('every active match creation domain is wired to the shared global allocator
   const cup = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
   assert.match(cup, /collection\(MATCH_COLLECTIONS\.cup\)\.doc\(String\(pairing\.matchId\)\)/);
 });
+
+
+test('read-only match ID inventory covers all canonical collections and refuses non-emulator targets', () => {
+  const audit = readFileSync(new URL('../scripts/audit-match-type-separation.cjs', import.meta.url), 'utf8');
+  for (const collection of [
+    'matches_v2', 'cup_matches', 'tournament_matches_v1',
+    'friendly_matches_v1', 'training_matches_v1', 'association_matches_v1',
+  ]) assert.match(audit, new RegExp(collection));
+  assert.match(audit, /READ_ONLY_GLOBAL_MATCH_ID_INVENTORY/);
+  assert.match(audit, /FIRESTORE_EMULATOR_HOST/);
+  assert.match(audit, /duplicateDocumentIdsAcrossCollections/);
+  assert.match(audit, /match_id_sequence_v1/);
+  assert.match(audit, /match_id_registry_v1/);
+});
