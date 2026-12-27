@@ -9,10 +9,17 @@
  * find fields that reference a match ID. No writes are performed.
  */
 const admin = require('firebase-admin');
+const { readFileSync } = require('node:fs');
 const { classifyMatch } = require('./match-type-classifier.cjs');
 
-const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'demo-forge-rivals';
-const EXPECTED_HOST = '127.0.0.1:8080';
+const EXPECTED_EMULATOR_HOST = '127.0.0.1:8080';
+const BETA_PROJECT_ID = 'forge-rivals-beta';
+const AUDIT_TARGET = process.env.FORGE_RIVALS_AUDIT_TARGET || 'emulator';
+const PROJECT_ID = process.env.GCLOUD_PROJECT
+  || process.env.GCP_PROJECT
+  || process.env.GOOGLE_CLOUD_PROJECT
+  || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
+  || (AUDIT_TARGET === 'emulator' ? 'demo-forge-rivals' : '');
 const TOP_LEVEL_MATCH_COLLECTIONS = new Set([
   'matches_v2',
   'cup_matches',
@@ -27,19 +34,60 @@ const NESTED_MATCH_ROOTS = new Set([
 ]);
 const MAX_SAMPLES = 5000;
 
-if (process.env.FIRESTORE_EMULATOR_HOST !== EXPECTED_HOST) {
-  console.error(`[BLOCKED] Set FIRESTORE_EMULATOR_HOST=${EXPECTED_HOST}; got ${process.env.FIRESTORE_EMULATOR_HOST || '(unset)'}`);
-  process.exit(2);
-}
-if (PROJECT_ID !== 'demo-forge-rivals'
-  || (process.env.GCLOUD_PROJECT && process.env.GCLOUD_PROJECT !== PROJECT_ID)
-  || (process.env.GCP_PROJECT && process.env.GCP_PROJECT !== PROJECT_ID)
-  || (process.env.GOOGLE_CLOUD_PROJECT && process.env.GOOGLE_CLOUD_PROJECT !== PROJECT_ID)) {
-  console.error('[BLOCKED] Unexpected Firebase project environment variable.');
+let firebaseAppOptions = { projectId: PROJECT_ID };
+
+if (AUDIT_TARGET === 'emulator') {
+  if (process.env.FIRESTORE_EMULATOR_HOST !== EXPECTED_EMULATOR_HOST) {
+    console.error(`[BLOCKED] Emulator audit requires FIRESTORE_EMULATOR_HOST=${EXPECTED_EMULATOR_HOST}; got ${process.env.FIRESTORE_EMULATOR_HOST || '(unset)'}`);
+    process.exit(2);
+  }
+  if (PROJECT_ID !== 'demo-forge-rivals') {
+    console.error('[BLOCKED] Emulator audit is restricted to demo-forge-rivals.');
+    process.exit(2);
+  }
+} else if (AUDIT_TARGET === 'beta') {
+  if (process.env.FIRESTORE_EMULATOR_HOST) {
+    console.error('[BLOCKED] Cloud Beta audit refuses any Firestore Emulator host.');
+    process.exit(2);
+  }
+  if (PROJECT_ID !== BETA_PROJECT_ID) {
+    console.error(`[BLOCKED] Cloud audit is restricted to ${BETA_PROJECT_ID}; got ${PROJECT_ID || '(unset)'}.`);
+    process.exit(2);
+  }
+
+  const serviceAccountPath = process.env.FIREBASE_ADMIN_SDK_PATH;
+  const serviceAccountJson = process.env.FIREBASE_ADMIN_SDK;
+  if (serviceAccountPath || serviceAccountJson) {
+    let serviceAccount;
+    try {
+      const raw = serviceAccountPath ? readFileSync(serviceAccountPath, 'utf8') : serviceAccountJson;
+      serviceAccount = JSON.parse(raw);
+    } catch {
+      console.error('[BLOCKED] Firebase Admin service-account credentials are unreadable or invalid JSON.');
+      process.exit(2);
+    }
+    if (serviceAccount.project_id !== BETA_PROJECT_ID) {
+      console.error('[BLOCKED] Service-account project_id does not match the isolated Beta project.');
+      process.exit(2);
+    }
+    firebaseAppOptions = {
+      projectId: BETA_PROJECT_ID,
+      credential: admin.credential.cert(serviceAccount),
+    };
+  } else if (process.env.FIREBASE_ADMIN_USE_ADC === 'true'
+      || process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    // Explicit Application Default Credentials; project ID remains hard-pinned to Beta.
+    firebaseAppOptions = { projectId: BETA_PROJECT_ID };
+  } else {
+    console.error('[BLOCKED] Cloud Beta audit requires FIREBASE_ADMIN_SDK_PATH, FIREBASE_ADMIN_SDK, or explicit ADC credentials.');
+    process.exit(2);
+  }
+} else {
+  console.error('[BLOCKED] FORGE_RIVALS_AUDIT_TARGET must be emulator or beta.');
   process.exit(2);
 }
 
-admin.initializeApp({ projectId: PROJECT_ID });
+admin.initializeApp(firebaseAppOptions);
 const db = admin.firestore();
 
 function isCanonicalMatchDocument(doc) {
@@ -147,7 +195,9 @@ async function main() {
   console.log(JSON.stringify({
     mode: 'READ_ONLY_DEEP_MATCH_AND_REFERENCE_INVENTORY',
     project: PROJECT_ID,
-    emulator: EXPECTED_HOST,
+    target: AUDIT_TARGET,
+    project: PROJECT_ID,
+    emulator: AUDIT_TARGET === 'emulator' ? EXPECTED_EMULATOR_HOST : null,
     summary: {
       scannedDocuments,
       canonicalMatchDocuments: matches.length,
