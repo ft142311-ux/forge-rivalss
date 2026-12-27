@@ -353,7 +353,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
   let endReached = false;
   const dueMatchesByUid = new Map<string, string[]>();
   const undatedMatchIds: string[] = [];
-  const retryMatchIds = Array.isArray(cursorSnap.data()?.pendingRetryMatchIds)
+  const retryMatchIds: string[] = Array.isArray(cursorSnap.data()?.pendingRetryMatchIds)
     ? cursorSnap.data()!.pendingRetryMatchIds.filter((id: unknown): id is string => typeof id === 'string').slice(0, 500)
     : [];
 
@@ -389,7 +389,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
 
   // Requeue previously failed/undated records before the next page can move on.
   if (retryMatchIds.length) {
-    const retryDocs = await Promise.all(retryMatchIds.map(id => db.collection(MATCH_COLLECTIONS.trial).doc(id).get()));
+    const retryDocs = await Promise.all(retryMatchIds.map((id: string) => db.collection(MATCH_COLLECTIONS.trial).doc(id).get()));
     for (const doc of retryDocs) {
       if (!doc.exists) continue;
       const match = doc.data() as any;
