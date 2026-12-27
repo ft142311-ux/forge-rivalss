@@ -53,3 +53,9 @@ test('global Friendly and Association sweeps recover only overdue stale processi
   assert.match(source, /now\.toMillis\(\) - scheduledAtMs >= 2 \* 60 \* 60 \* 1000/);
   assert.match(source, /recoverStaleProcessing: true/);
 });
+
+
+test('Friendly and Association terminal reports clear processing lease metadata', () => {
+  assert.match(source, /isProcessing: false/);
+  assert.match(source, /processingStartedAt: null/);
+});
