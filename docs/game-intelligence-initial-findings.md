@@ -361,3 +361,28 @@ The earlier 123,760 / 125,666 per-match values and 1.73–1.76m seasonal range w
   - Risk: a manager could make financial decisions using fictional weekly profit, revenue estimates, or bankruptcy criteria that do not match authoritative settlement.
   - Recommendation: before exposing or reusing this screen, replace projections with ledger-backed aggregation and a single canonical economy policy. Separate forecast from actuals, label both clearly, and make bankruptcy conditions a server-authoritative policy with tests. Do not copy these UI figures into the active economy.
 - No changes were made to this screen or to bankruptcy rules. The next source review must trace route wiring and the distinct `players_v14` versus Foundation manager payroll/financial ledgers before proposing consolidation.
+
+
+
+### Finance audit correction — active route and shared manager collection — 2026-12-28
+
+The previous Finance note needs a precision correction based on tracing the actual App Router page and the Foundation collection constant.
+
+- The active finance route is `src/app/finances/page.tsx`. It imports `getMyFinanceLedgerAction` and `buildFinanceLedgerAnalytics`; the seven-day chart, recent transaction list, match-revenue list and net-flow summary are derived from the authenticated user's `economy_transactions` rows. Those portions are ledger-backed, not the hard-coded chart described for the separate legacy file.
+- `src/app/finances_page.tsx` remains a separate non-route-looking duplicate with the old fabricated chart and projections. Its reachability remains unconfirmed and it should not be described as the active route.
+- The active route still retains the same stale bankruptcy copy and current-balance-only status logic. It claims liquidation after a deficit over 1,000,000 for three consecutive matches, but the component does not inspect match history or a streak counter; it instead classifies the status from `credits`, with a critical threshold below -500,000.
+- The Foundation collection constant explicitly maps `FOUNDATION_COLLECTIONS.managers` to `players_v14`. Therefore the Foundation payroll worker and the older player profile are not separate manager collections: they address the same Firestore collection and manager document namespace. The worker reads/writes Foundation fields such as `ownedPlayers`, `foundationCycle`, and `credits` on those manager documents. The old finance component also reads profile fields such as `credits`, `ownedPlayers`, `salaryLedger`, and `salaryPayments`.
+- This shared collection does not prove that the two payroll algorithms are the same. The Foundation worker calculates and charges daily player + staff salary, while the autonomous league cycle contains another salary-settlement path that writes `salaryLedger` and debits `credits` by `actualPaid`. The current active Finance route displays a daily estimate from current roster and staff, but does not show a canonical historical salary receipt view. The older orphan screen displays weekly/45% subsidy claims. These paths need a deeper call-chain and scheduler audit before any consolidation or balance-rule change.
+- The current server-side balance validators in reviewed financial actions and Foundation payroll require non-negative balances; the Foundation worker pays at most the available balance and records the unpaid remainder for that period. This makes the UI's negative-balance bankruptcy threshold especially suspect as a representation of current authoritative policy. It is not, by itself, proof that every historical writer or data migration enforces the same invariant.
+- Repository search for bankruptcy/liquidation implementation found the UI copy but no corresponding active liquidation action, status field, or consecutive-match enforcement path in the reviewed source results. This is a bounded search result, not a proof that no dynamically invoked or external process exists.
+
+#### FR-GI-021 — Active Finance bankruptcy panel describes an enforcement rule it does not evaluate
+
+- Severity: Medium (gameplay contract / misleading UI; no data-loss defect established)
+- Status: Confirmed UI behavior; backend liquidation implementation not found in reviewed repository search.
+- File: `src/app/finances/page.tsx`
+- Evidence: The active route's bankruptcy panel repeats the three-consecutive-match / 1,000,000 deficit rule, but the status branch reads only the current `credits` value and uses a separate -500,000 threshold. It does not read match history or a bankruptcy counter.
+- Impact: Players can be shown a liquidation policy that the panel cannot calculate, and the displayed status does not correspond to the stated rule. The current reviewed balance writers generally reject negative balances or cap salary payment at available funds, which further conflicts with a negative-credit threshold.
+- Recommendation: Do not invent or implement liquidation mechanics during a code audit. First decide the intended product rule: (A) no club liquidation, in which case replace the copy with an accurate liquidity/insolvency warning; or (B) an actual bankruptcy system, in which case define the authoritative trigger, match-count semantics, debt/arrears model, grace period, recovery path, and protected server-side enforcement. Then add state-machine and Emulator tests before changing UI or balance behavior.
+- No gameplay rules or balances were changed.
+
