@@ -355,3 +355,15 @@ This section supersedes earlier "current behavior" tables above where they confl
 7. **Full regression and Beta Preview build:** run after the remaining writers, migration dry-run, and compatibility checks are complete.
 
 No live Beta/Production Firestore sequence initialization, ID migration, document rename, deployment, merge, or season reset has been performed by this feature work.
+
+
+## Deep inventory expansion — 2026-12-27
+
+A source-path audit found two additional canonical match locations that the first top-level collection inventory did not enumerate:
+
+- Tournament fixtures are stored at `tournaments_v1/{tournamentId}/matches/{internalFixtureId}`. Their nested Firestore document key is an internal implementation key; the canonical public identity is the numeric `matchId` payload. The `tournament_matches_v1/{numericMatchId}` record is a projection of that same fixture and must not be counted as a second logical match.
+- Archived league fixtures are stored at `league_season_archives_v1/{seasonId}/matches/{matchId}`. These snapshots must be included in global uniqueness and legacy-reference analysis because archived IDs are never reusable.
+
+Added `scripts/audit-nested-match-references.cjs`, a read-only recursive Firestore Emulator inventory. It is hard-fenced to project `demo-forge-rivals` and emulator host `127.0.0.1:8080`; it traverses top-level collections and all nested subcollections, inventories canonical match records, extracts match-ID reference fields without printing full document payloads, and distinguishes same-fixture projections from cross-fixture public-ID collisions.
+
+The validation workflow now runs `node --check` against the new script. This confirms syntax only; it does not claim that the deep inventory has been executed against the local Emulator. The actual inventory output, nested archive/reference reconciliation, and a dry-run backfill remain outstanding. No Firestore data, allocator sequence, Beta, or Production records were changed.
