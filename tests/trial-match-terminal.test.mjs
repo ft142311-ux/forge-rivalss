@@ -105,3 +105,11 @@ test('global trial cursor passes exact due fixture IDs to the per-club resolver'
   assert.ok(source.includes('const dueMatchesByUid = new Map<string, string[]>()'));
   assert.ok(source.includes('resolveDueTrialMatchesForUid(uid, matchIds)'));
 });
+
+
+test('global trial supervisor persists failed and undated match IDs for retry on the next tick', () => {
+  assert.ok(source.includes('pendingRetryMatchIds'));
+  assert.ok(source.includes('retryMatchIds.map(id => db.collection(MATCH_COLLECTIONS.trial).doc(id).get())'));
+  assert.ok(source.includes('failedMatchIds.add(entry.matchId)'));
+  assert.ok(source.includes('pendingRetryMatchIds,'));
+});
