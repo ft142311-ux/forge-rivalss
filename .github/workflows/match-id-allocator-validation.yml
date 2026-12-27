@@ -33,5 +33,7 @@ jobs:
         run: npm ci
       - name: Run global Match ID allocator tests
         run: npm run test:match-ids
+      - name: Run minute match scheduler tests
+        run: node --test tests/season-orchestrator-scheduler.test.mjs tests/tournament-cron-result.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
