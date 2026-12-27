@@ -4,7 +4,7 @@ import { hash32 } from './hash-utils';
 import { PLAYER_SKILL_KEYS } from '@/game/player-skills';
 import { getInfrastructureEffects } from './infrastructure-effects';
 import { filterPlayersAvailableForMatch } from './player-injury-rules';
-import { getRemainingSeriesGames } from './match-series-progress';
+import { getRemainingSeriesGames, resolveBestOfFormat } from './match-series-progress';
 /**
  * Forge-Rivals — MATCH CORE v6
  *
@@ -390,8 +390,7 @@ export function simulateMatchCore(input:{matchId:string;teamA?:MatchTeamSnapshot
   // Backward-compatible normalization: older callers used home/away while newer callers use teamA/teamB.
   const teamA = normalizeTeamSnapshot(input.teamA ?? input.home, 'Home', `${input.matchId}:home`);
   const teamB = normalizeTeamSnapshot(input.teamB ?? input.away, 'Away', `${input.matchId}:away`);
-  const requestedBestOf = Number(input.bestOf);
-  const bestOf: 1|2|3 = requestedBestOf === 1 || requestedBestOf === 3 ? requestedBestOf : 2;
+  const bestOf: 1|2|3 = resolveBestOfFormat(input.bestOf);
   const draft = resolveMatchDraft(teamA, teamB, input.matchId);
   const draftedTeamA = { ...teamA, players: draft.homePlayers };
   const draftedTeamB = { ...teamB, players: draft.awayPlayers };
