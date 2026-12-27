@@ -330,3 +330,20 @@ The dependency-audit job logs for run 52175128409 were read directly. The previo
 - The separate exported helper `recordMatchEconomy` is receipt-protected and transactionally safe, but the main autonomous league worker currently performs the authoritative settlement inline. The helper's active UI/call-site reachability was not established in this pass; do not treat it as a second live revenue stream.
 - Existing test coverage inspected: `tests/match-economy-idempotency.test.mjs` statically checks validation and receipt consistency; `tests/match-economy-emulator.integration.test.mjs` covers concurrent duplicate helper calls, generation fencing and reset fencing; `tests/match-settlement-emulator.integration.test.mjs` exercises the authoritative league worker and match revenue in an isolated Emulator fixture. These tests were inspected, not executed in this audit pass.
 - No explicit sponsor-contract payout writer or stadium-ticket-only periodic income writer was found in the focused source paths reviewed. This is not proof that no legacy or dynamically invoked implementation exists; sponsorship and other recurring income remain in the broader writer inventory.
+
+
+#### Correction to FR-GI-019 calculation
+
+A formula-level recalculation on the exact current source corrected the earlier illustrative figures. With a 5,000-seat arena, all six match-economy facility levels at 1, rank 8 vs rank 8, and the current attendance multiplier from level-1 screens/parking/lighting:
+- Draw: 3,003 attendees; ticket 45,180; cafe 15,211; shop 24,337; parking 9,126; TV 30,030; total **123,884 credits**.
+- Non-draw: 3,063 attendees; ticket 46,083; cafe 15,515; shop 24,823; parking 9,309; TV 30,030; total **125,760 credits**.
+- Fourteen home fixtures: **1,734,376–1,760,640 credits** before expenses.
+The earlier 123,760 / 125,666 per-match values and 1.73–1.76m seasonal range were approximate and are superseded by these exact rounded formula outputs.
+
+#### Arena expansion pricing review
+
+- Canonical new-arena baseline is 5,000 seats; 3,000 is retained only as the minimum supported legacy capacity for older profiles.
+- Expansion requests are in 500-seat increments, with a maximum single project size of 50,000 seats. The quote adds the requested seats to current capacity.
+- Initial quoted tiers: +500 seats = 125,000 credits / 6 hours; +1,000 = 250,000 / 12 hours; +1,500 = 375,000 / 18 hours; +2,000 = 500,000 / 24 hours; +2,500 = 687,500 / 34 hours. Later tiers use a geometric price curve and a long duration schedule.
+- This pricing is a substantial capital sink relative to the calculated matchday income. It needs to be evaluated together with salaries, construction discounts, maintenance (if any), and club revenue over multiple seasons. The source reviewed here defines expansion pricing/duration, but this pass has not yet established whether the game charges ongoing arena maintenance.
+- No change to the pricing or match revenue formula was made.
