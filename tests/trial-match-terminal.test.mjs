@@ -61,7 +61,7 @@ test('scheduler claim and finalization both fence XP against the active club lif
   assert.ok(finalizeBlock.includes('isTrialMatchFromCurrentClub(data, profileSnap.data() || {})'));
   assert.ok(finalizeBlock.indexOf('isTrialMatchFromCurrentClub') < finalizeBlock.indexOf('tryCreateManagerXpAward'));
   assert.ok(finalizeBlock.includes('expireTrialMatch(transaction, matchRef'));
-  assert.ok(source.includes('return { success: true, resolved, skipped, expired }'));
+  assert.ok(source.includes('return { success: failed === 0, resolved, skipped, expired, failed, errors }'));
 });
 
 
@@ -80,6 +80,14 @@ test('trial resolver reports processing failures and undated backlog instead of 
   assert.ok(source.includes('let failed = 0;'));
   assert.ok(source.includes('failed++;'));
   assert.ok(source.includes('success: failed === 0, resolved, skipped, expired, failed, errors'));
-  assert.ok(source.includes('undated === 0 && scanned < scanLimit'));
+  assert.ok(source.includes('undated === 0'));
   assert.ok(source.includes('scanLimitReached: scanned >= scanLimit'));
+});
+
+
+test('trial global scan persists a rotating document cursor across minute ticks', () => {
+  assert.ok(source.includes("doc('match_supervision_trial_cursor')"));
+  assert.ok(source.includes("query.startAfter(cursorId)"));
+  assert.ok(source.includes("lastDocumentId: endReached ? null : cursorId"));
+  assert.ok(source.includes('scanLimitReached: scanned >= scanLimit && !endReached'));
 });
