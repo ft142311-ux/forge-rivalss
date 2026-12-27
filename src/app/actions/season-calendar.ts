@@ -7,7 +7,7 @@ import { pruneSeasonHistoryAfterActivation } from './season-history-prune';
 import { prepareSeasonRollover } from './season-rollover';
 import { generatePyramidCup, preparePyramidCupForSeason } from './cup-engine';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
-import { allocateNumericMatchIds, assertNumericMatchIdReservation } from '@/app/lib/match-id-allocator';
+import { allocateNumericMatchIds, assertNumericMatchIdReservations } from '@/app/lib/match-id-allocator';
 import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 import { acquireSeasonCalendarBuildLock, assertSeasonCalendarBuildLock, commitSeasonCalendarPublication, commitSeasonCalendarWrites, releaseSeasonCalendarBuildLock } from './season-rollover-lock';
 import { buildCarryForwardGroups, buildPromotionRelegationGroups, compareRecoveryRolloverPlans, resolveRecoveryPlacementSource, validateRolloverPlan } from './season-rollover-plan';
@@ -1049,9 +1049,13 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       ]);
       existingByFixtureKey.set(fixtureKey, { id: doc.id, data });
     }
-    await Promise.all([...existingByFixtureKey.entries()].map(([fixtureKey, existing]) =>
-      assertNumericMatchIdReservation(db, fixtureKey, existing.id),
-    ));
+    const existingReservations = [...existingByFixtureKey.entries()].map(([fixtureKey, existing]) => ({
+      fixtureKey,
+      matchId: existing.id,
+    }));
+    for (let offset = 0; offset < existingReservations.length; offset += 400) {
+      await assertNumericMatchIdReservations(db, existingReservations.slice(offset, offset + 400));
+    }
 
     const missingFixtures = calendar.filter((match: any) => {
       const fixtureKey = buildMatchFixtureKey('league', [
