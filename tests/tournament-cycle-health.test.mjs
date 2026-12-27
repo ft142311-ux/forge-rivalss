@@ -98,3 +98,14 @@ test('tournament cycle health surfaces undated fixture failures in cron result',
   assert.match(cycle, /undatedUnfinishedMatches === 0/);
   assert.match(cycle, /TOURNAMENT_MATCH_SCHEDULE_MISSING/);
 });
+
+
+test('tournament resolver refuses to simulate a fixture without a valid due timestamp', () => {
+  const source = read('../src/app/actions/tournament-system.ts');
+  const start = source.indexOf('async function resolveTournamentMatch');
+  const end = source.indexOf('async function stageMatchesDone', start);
+  const resolver = source.slice(start, end);
+  assert.match(resolver, /!Number\.isFinite\(scheduledAt\)/);
+  assert.match(resolver, /scheduledAt <= 0/);
+  assert.match(resolver, /scheduledAt > now/);
+});
