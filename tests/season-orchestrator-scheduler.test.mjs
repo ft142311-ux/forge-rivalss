@@ -280,6 +280,51 @@ test('Firebase scheduled tournament and Pyramid Cup sweep runs every five minute
   assert.match(scheduledFunction, /maxInstances:\s*1/);
 });
 
+test('minute match dispatcher derives the protected resolve-matches route and rejects partial sweeps', async () => {
+  let requestedUrl;
+  let requestedOptions;
+  const result = await scheduler.invokeMatchResolutionSweep({
+    seasonOrchestratorUrl: url,
+    secret,
+    fetchImpl: async (target, options) => {
+      requestedUrl = target;
+      requestedOptions = options;
+      return { ok: true, status: 200, json: async () => ({
+        success: true, timestamp: '2026-12-27T12:00:00.000Z', count: 8,
+        friendly: { success: true }, association: { success: true },
+        tournaments: { success: true }, pyramidCup: { success: true },
+      }) };
+    },
+  });
+  assert.equal(requestedUrl, 'https://forge-rivals.example.com/api/cron/resolve-matches');
+  assert.equal(requestedOptions.method, 'GET');
+  assert.equal(requestedOptions.headers.authorization, 'Bearer ' + secret);
+  assert.equal(requestedOptions.redirect, 'error');
+  assert.equal(result.success, true);
+  assert.deepEqual(result.pyramidCup, { success: true });
+
+  await assert.rejects(scheduler.invokeMatchResolutionSweep({
+    seasonOrchestratorUrl: url, secret,
+    fetchImpl: async () => ({ ok: true, status: 207, json: async () => ({ success: false, error: 'MATCH_RESOLUTION_FAILED' }) }),
+  }), /MATCH_RESOLUTION_SWEEP_UNSUCCESSFUL_MATCH_RESOLUTION_FAILED/);
+});
+
+test('Firebase match dispatcher is provisioned every minute and includes League, Friendly, Association, Tournament and Pyramid Cup', () => {
+  const functions = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  const schedulerSource = readFileSync(new URL('../functions/season-orchestrator-scheduler.js', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
+  const start = functions.indexOf('exports.runMatchResolutionSweep = functions');
+  assert.notEqual(start, -1);
+  const block = functions.slice(start);
+  assert.match(block, /\\.schedule\\('every 1 minutes'\\)/);
+  assert.match(block, /invokeMatchResolutionSweep\\(/);
+  assert.match(block, /maxInstances:\\s*1/);
+  assert.match(schedulerSource, /endpoint\\.pathname = '\\/api\\/cron\\/resolve-matches'/);
+  for (const stage of ['resolveDailyMatches', 'resolveDueFriendlyMatches', 'resolveDueAssociationMatches', 'runTournamentCycle', 'runPyramidCupCycle']) {
+    assert.ok(route.includes(stage), 'missing minute sweep stage: ' + stage);
+  }
+});
+
 test('daily settlement retries discard stale or invalid Pub/Sub events after a bounded freshness window', () => {
   const now = Date.parse('2026-11-29T21:00:00.000Z');
   assert.equal(DAILY_SETTLEMENT_MAX_EVENT_AGE_MS, 2 * 60 * 60 * 1000);
