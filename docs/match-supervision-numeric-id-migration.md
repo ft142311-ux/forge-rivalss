@@ -199,3 +199,8 @@ Validation status at this update:
 - The global sequence has not been initialized and no live Beta or Production Firestore writes have been made.
 
 Remaining integrations include CW Basket, tournament group and knockout fixtures, Pyramid Cup, league calendar publication and repair, and all report/reference projections. The cup `finishTechnically` seed/deadline fallback remains an unresolved contract violation and must not be mistaken for an implemented supervision fix.
+## Fixture identity helper
+
+`src/app/lib/match-fixture-identity.ts::buildMatchFixtureKey` now provides a versioned, delimiter-safe internal fixture key format (`fixture:v1:` plus a JSON-encoded component array). It validates namespace and identity components, rejects unsafe numeric components, and enforces the allocator's 500-character key limit. The helper does not allocate or expose public Match IDs. Every future caller must include a competition generation plus all coordinates needed to distinguish a rematch from a retry.
+
+Unit tests cover delimiter-collision resistance, invalid components, and key length. This helper is not yet wired into CW Basket, tournament, cup, or league writers.
