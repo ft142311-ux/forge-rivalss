@@ -91,3 +91,9 @@ test('trial global scan persists a rotating document cursor across minute ticks'
   assert.ok(source.includes("lastDocumentId: endReached ? null : cursorId"));
   assert.ok(source.includes('scanLimitReached: scanned >= scanLimit && !endReached'));
 });
+
+
+test('global trial worker scans a larger ordered per-club backlog than the legacy 25-record window', () => {
+  assert.ok(source.includes(".orderBy(FieldPath.documentId())"));
+  assert.ok(source.includes(".limit(500)"));
+});
