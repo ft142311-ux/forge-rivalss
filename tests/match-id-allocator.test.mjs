@@ -319,3 +319,13 @@ test('canonical League calendar and repair writers allocate numeric IDs for new 
   assert.doesNotMatch(calendar, /const matchId = `match_v140_S/);
   assert.doesNotMatch(repair, /const id=`match_v140_S/);
 });
+
+
+test('League calendar generation and repair refuse legacy document IDs pending reviewed backfill', () => {
+  const calendar = readFileSync(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
+  const repair = readFileSync(new URL('../src/app/actions/repair-league-calendar.ts', import.meta.url), 'utf8');
+  assert.match(calendar, /LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL/);
+  assert.match(repair, /LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL/);
+  assert.match(calendar, /!\/\^\[0-9\]\+\$\/.test\(matchId\)/);
+  assert.match(repair, /!\/\^\[0-9\]\+\$\/.test\(id\)/);
+});
