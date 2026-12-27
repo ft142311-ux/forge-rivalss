@@ -260,6 +260,7 @@ async function main() {
       unmatchedReferenceSamples: unmatchedReferences.slice(0, 200),
       sequenceExists: Boolean(sequenceSnap.exists),
       sequenceInitialized: sequence?.initialized === true,
+      sequenceNextIdValid,
       sequenceNextId: sequence?.nextId ?? null,
       registryEntries: registryEntries.length,
       invalidRegistryEntries: registryEntries.filter(entry => !entry.numericMatchId || !entry.fixtureKey || !entry.documentHashValid).length,
