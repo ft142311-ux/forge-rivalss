@@ -194,7 +194,6 @@ async function resolveDueTrialMatchesForUid(uid: string, candidateMatchIds?: str
     : (await db.collection(MATCH_COLLECTIONS.trial)
       .where('homeId', '==', uid)
       .where('isTrial', '==', true)
-      .where('isFinished', '==', false)
       .orderBy(FieldPath.documentId())
       .limit(500)
       .get()).docs;
