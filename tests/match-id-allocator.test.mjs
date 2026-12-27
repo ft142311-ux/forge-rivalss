@@ -215,3 +215,30 @@ test('fixture identity builder rejects missing or unsafe identity components', a
   assert.throws(() => buildMatchFixtureKey('league', [Number.MAX_SAFE_INTEGER + 1]), { message: 'MATCH_FIXTURE_IDENTITY_PART_INVALID' });
   assert.throws(() => buildMatchFixtureKey('league', ['x'.repeat(600)]), { message: 'MATCH_FIXTURE_KEY_TOO_LONG' });
 });
+
+
+test('CW Basket fixture identity is order-independent but generation-specific', async () => {
+  const { buildCwBasketFixtureKey } = await import('../src/app/lib/match-fixture-identity.ts');
+  const first = buildCwBasketFixtureKey({
+    userA: 'manager-a', generationA: 'queue-a-1',
+    userB: 'manager-b', generationB: 'queue-b-1',
+  });
+  const reversed = buildCwBasketFixtureKey({
+    userA: 'manager-b', generationA: 'queue-b-1',
+    userB: 'manager-a', generationB: 'queue-a-1',
+  });
+  const rematch = buildCwBasketFixtureKey({
+    userA: 'manager-a', generationA: 'queue-a-2',
+    userB: 'manager-b', generationB: 'queue-b-1',
+  });
+  assert.equal(first, reversed);
+  assert.notEqual(first, rematch);
+  assert.throws(() => buildCwBasketFixtureKey({
+    userA: 'manager-a', generationA: 'same',
+    userB: 'manager-a', generationB: 'same',
+  }), { message: 'CW_BASKET_FIXTURE_PARTICIPANTS_INVALID' });
+  assert.throws(() => buildCwBasketFixtureKey({
+    userA: 'manager-a', generationA: '',
+    userB: 'manager-b', generationB: 'queue-b-1',
+  }), { message: 'CW_BASKET_FIXTURE_GENERATION_INVALID' });
+});
