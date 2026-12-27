@@ -5,6 +5,8 @@ import {
   countTournamentRetryExhaustedMatches,
   isTournamentMatchRetryExhausted,
   TOURNAMENT_MATCH_MAX_ATTEMPTS,
+  countTournamentUndatedUnfinishedMatches,
+  isTournamentMatchUndatedUnfinished,
 } from '../src/app/lib/tournament-match-health.ts';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -68,4 +70,31 @@ test('active tournaments remain visible and exhausted matches have a distinct pl
   const detail = read('../src/app/tournaments/[id]/page.tsx');
   assert.match(detail, /isTournamentMatchRetryExhausted\(m\)/);
   assert.match(detail, /ТРЕБУЕТ ВМЕШАТЕЛЬСТВА/);
+});
+
+
+test('unfinished tournament fixtures without a valid scheduled timestamp are integrity failures', () => {
+  assert.equal(isTournamentMatchUndatedUnfinished({ status: 'scheduled' }), true);
+  assert.equal(isTournamentMatchUndatedUnfinished({ status: 'processing', scheduledAt: 0 }), true);
+  assert.equal(isTournamentMatchUndatedUnfinished({ status: 'error', scheduledAt: 'invalid' }), true);
+  assert.equal(isTournamentMatchUndatedUnfinished({ status: 'finished' }), false);
+  assert.equal(isTournamentMatchUndatedUnfinished({ status: 'scheduled', scheduledAt: Date.now() }), false);
+  assert.equal(countTournamentUndatedUnfinishedMatches([
+    { status: 'scheduled' },
+    { status: 'processing', scheduledAt: null },
+    { status: 'finished' },
+  ]), 2);
+});
+
+test('tournament cycle health surfaces undated fixture failures in cron result', () => {
+  const health = read('../src/app/lib/tournament-cycle-health-firestore.ts');
+  assert.match(health, /countTournamentUndatedUnfinishedMatches/);
+  assert.match(health, /TOURNAMENT_MATCH_SCHEDULE_MISSING/);
+  const source = read('../src/app/actions/tournament-system.ts');
+  const start = source.indexOf('export async function runTournamentCycle');
+  const end = source.indexOf('export async function getTournamentCatalogAction', start);
+  const cycle = source.slice(start, end);
+  assert.match(cycle, /undatedUnfinishedMatches \+= health\.undatedUnfinishedMatchCount/);
+  assert.match(cycle, /undatedUnfinishedMatches === 0/);
+  assert.match(cycle, /TOURNAMENT_MATCH_SCHEDULE_MISSING/);
 });
