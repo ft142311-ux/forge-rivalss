@@ -316,10 +316,10 @@ test('Firebase match dispatcher is provisioned every minute and includes League,
   const start = functions.indexOf('exports.runMatchResolutionSweep = functions');
   assert.notEqual(start, -1);
   const block = functions.slice(start);
-  assert.match(block, /\\.schedule\\('every 1 minutes'\\)/);
+  assert.ok(block.includes(".schedule('every 1 minutes')"));
   assert.ok(block.includes('invokeMatchResolutionSweep('));
   assert.match(block, /maxInstances:\\s*1/);
-  assert.match(schedulerSource, /endpoint\\.pathname = '\\/api\\/cron\\/resolve-matches'/);
+  assert.ok(schedulerSource.includes("endpoint.pathname = '/api/cron/resolve-matches'"));
   for (const stage of ['resolveDailyMatches', 'resolveDueFriendlyMatches', 'resolveDueAssociationMatches', 'runTournamentCycle', 'runPyramidCupCycle']) {
     assert.ok(route.includes(stage), 'missing minute sweep stage: ' + stage);
   }
