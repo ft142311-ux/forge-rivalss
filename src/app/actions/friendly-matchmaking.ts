@@ -409,6 +409,8 @@ async function resolveFriendlyMatchDocument(matchId: string, collectionName: 'fr
       matchType,
       status: 'finished',
       isFinished: true,
+      isProcessing: false,
+      processingStartedAt: null,
       bestOf: simulation.bestOf,
       matchFormat: `BO${simulation.bestOf}`,
       homeId: String(match.hostId),
