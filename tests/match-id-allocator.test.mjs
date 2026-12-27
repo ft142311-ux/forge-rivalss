@@ -197,3 +197,21 @@ test('allocator rejects a sequence counter that is behind an existing registry I
     { message: 'MATCH_ID_SEQUENCE_BEHIND_REGISTRY' },
   );
 });
+
+
+test('fixture identity builder encodes components without delimiter collisions', async () => {
+  const { buildMatchFixtureKey } = await import('../src/app/lib/match-fixture-identity.ts');
+  const first = buildMatchFixtureKey('friendly', ['lobby:a', 'challenger|b', 7]);
+  const second = buildMatchFixtureKey('friendly', ['lobby', 'a:challenger|b', 7]);
+  assert.notEqual(first, second);
+  assert.equal(first, 'fixture:v1:["friendly","lobby:a","challenger|b","7"]');
+});
+
+test('fixture identity builder rejects missing or unsafe identity components', async () => {
+  const { buildMatchFixtureKey } = await import('../src/app/lib/match-fixture-identity.ts');
+  assert.throws(() => buildMatchFixtureKey('', ['season-1']), { message: 'MATCH_FIXTURE_NAMESPACE_INVALID' });
+  assert.throws(() => buildMatchFixtureKey('league', []), { message: 'MATCH_FIXTURE_IDENTITY_PARTS_INVALID' });
+  assert.throws(() => buildMatchFixtureKey('league', ['season-1', '  ']), { message: 'MATCH_FIXTURE_IDENTITY_PART_INVALID' });
+  assert.throws(() => buildMatchFixtureKey('league', [Number.MAX_SAFE_INTEGER + 1]), { message: 'MATCH_FIXTURE_IDENTITY_PART_INVALID' });
+  assert.throws(() => buildMatchFixtureKey('league', ['x'.repeat(600)]), { message: 'MATCH_FIXTURE_KEY_TOO_LONG' });
+});
