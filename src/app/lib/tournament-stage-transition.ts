@@ -1,5 +1,5 @@
 export function isTournamentStageFixtureCompatible(existing: Record<string, unknown>, expected: Record<string, unknown>) {
-  const stringFields = ['id', 'tournamentId', 'stage', 'homeId', 'awayId', 'status'];
+  const stringFields = ['id', 'matchId', 'fixtureKey', 'tournamentId', 'stage', 'homeId', 'awayId', 'status'];
   for (const field of stringFields) {
     if (String(existing[field] ?? '') !== String(expected[field] ?? '')) return false;
   }
