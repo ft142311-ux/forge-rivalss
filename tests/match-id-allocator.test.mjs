@@ -16,6 +16,10 @@ function createFakeDb(initialNextId = '1') {
     path: `${collection}/${id}`,
     collection,
     id,
+    async get() {
+      const value = documents.get(`${collection}/${id}`);
+      return { exists: value !== undefined, data: () => value === undefined ? undefined : structuredClone(value) };
+    },
   });
 
   let transactionTail = Promise.resolve();
@@ -106,10 +110,10 @@ test('existing numeric match IDs must already have an exact registry reservation
   const { createHash } = await import('node:crypto');
   const registryPath = `match_id_registry_v1/${createHash('sha256').update(fixtureKey, 'utf8').digest('hex')}`;
   documents.set(registryPath, { fixtureKey, matchId: '900' });
-  const { assertNumericMatchIdReservation } = await import('../src/app/lib/match-id-allocator.ts');
-  await assert.doesNotReject(assertNumericMatchIdReservation(db, fixtureKey, '900'));
-  await assert.rejects(assertNumericMatchIdReservation(db, fixtureKey, '899'), { message: 'MATCH_ID_REGISTRY_MAPPING_CONFLICT' });
-  await assert.rejects(assertNumericMatchIdReservation(db, 'league:s1:g1:missing', '899'), { message: 'MATCH_ID_REGISTRY_ENTRY_MISSING' });
+  const { assertNumericMatchIdReservations } = await import('../src/app/lib/match-id-allocator.ts');
+  await assert.doesNotReject(assertNumericMatchIdReservations(db, [{ fixtureKey, matchId: '900' }]));
+  await assert.rejects(assertNumericMatchIdReservations(db, [{ fixtureKey, matchId: '899' }]), { message: 'MATCH_ID_REGISTRY_MAPPING_CONFLICT' });
+  await assert.rejects(assertNumericMatchIdReservations(db, [{ fixtureKey: 'league:s1:g1:missing', matchId: '899' }]), { message: 'MATCH_ID_REGISTRY_ENTRY_MISSING' });
 });
 
 test('allocator fails closed when the global sequence is not initialized', async () => {
