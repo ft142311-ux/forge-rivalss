@@ -304,6 +304,9 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
           secondTarget.deaths++;
           state.kills[active]++;
           state.gold[active] += 300;
+          actor.gold += 300;
+          actor.xp += 240;
+          secondTarget.xp += 90;
           state.momentum[active] += 3;
           state.momentum[1-active] -= 2;
           state.control[active] += 1.1;
