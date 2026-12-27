@@ -157,3 +157,30 @@ A source patch is not a verified fix until the relevant test suite and build pas
 - Evidence: On commit `536f08b6550cca1e1dfd9a70bc397a1ec61e0e5a`, both dependency audit jobs installed dependencies successfully and then failed on the configured high-severity threshold. Root reports 1 critical and 6 high; Control reports 9 high.
 - Impact: The repository cannot currently demonstrate a clean dependency security baseline. The root graph includes advisories in the Next.js / PostCSS / sharp and Firebase Admin transitive chains; Control also retains an older Next.js/Firebase dependency set.
 - Recommendation: Treat this as a dedicated dependency remediation workstream. Align Control and root dependency versions, add a Control lockfile, upgrade in small compatibility-tested groups, then run typecheck, builds, unit tests and disposable Emulator integration tests. Do not weaken the CI threshold to make the pipeline green and do not apply a blanket force-upgrade.
+
+
+## Additional source review — transfer market and season orchestration
+
+### Transfer market controls verified in source and test coverage
+
+- Standard and special-market bid transactions read the lot, bidder, reset marker, seller roster/lock and previous bidder escrow before writes; Firestore transaction retries serialize competing bids against the lot document.
+- A bidder is charged only the incremental difference when raising their own already-escrowed bid; a different previous bidder is refunded in the same transaction that installs the new high bid.
+- Bid amounts, currencies, balances, expiry values, bidder identity, seller identity, listing ownership and seller lock ownership are validated server-side. Standard/PRO bid ceilings use the shared entitlement-aware resolver; Youth lots retain the four-times cap.
+- Expiry settlement re-reads the current lot and reset marker transactionally, validates the seller lock and escrow, and commits player transfer, buyer/seller balances, ledger rows, transfer history and lot deletion atomically. Invalid escrow fails closed before deletion.
+- The expiry sweep uses a persisted cursor and lease, does not advance past a partially processed page, and can retry already-settled lots safely. The daily PRO rotation preserves lots with bidders or escrow for the shared settlement worker.
+- Existing coverage includes tests/auction-settlement.test.mjs, tests/auction-economy-ledger.test.mjs, and tests/auction-expiry-emulator.integration.test.mjs. The Emulator integration suite was inspected but not executed in this audit pass.
+- No confirmed transfer-market accounting defect was found in this source-only pass. Concurrency and recovery still require actual disposable-Emulator execution; static tests alone do not prove Firestore race behavior.
+
+### Season orchestration controls verified
+
+- The global season orchestrator uses a 15-minute lease with a fencing token; the scheduled HTTP request timeout is 270 seconds and the route execution ceiling is 300 seconds.
+- Rollover and calendar-build leases use fencing tokens. Bounded write chunks verify the lease and reset fence in the same Firestore transaction as the writes, and renew the lease while committing.
+- Season activation is separated from preparation/publication. The orchestrator returns at the activation boundary rather than immediately running another lifecycle transition against the new season.
+- The Pyramid Cup rollover gate verifies all 119 fixtures, pairing winners and authoritative match documents before allowing rollover.
+- Existing coverage includes tests/season-orchestrator-lock.test.mjs, tests/season-orchestrator-scheduler.test.mjs, tests/season-rollover-safety.test.mjs, and related reconciliation/plan tests. These source-level/unit tests were reviewed; no Emulator or live season transition was executed.
+
+### FR-GI-012 — No new confirmed auction or season-lock defect in source review
+
+- Status: Review result, not a defect
+- The reviewed code contains meaningful safeguards for escrow integrity, bid concurrency, reset fencing, scheduler overlap and stale-worker fencing. Do not mark the market or season scheduler as defect-free until the existing unit and Emulator suites are run on the audited branch and failure/retry scenarios are observed.
+- Next validation: run the isolated auction expiry Emulator suite with concurrent bidders, competing expiry sweep workers, a reset marker asserted during settlement, and a bidder/seller document missing or malformed. For season lifecycle, test worker timeout beyond lease, expired-token writes, and retry after partial rollover chunks using disposable project IDs only.
