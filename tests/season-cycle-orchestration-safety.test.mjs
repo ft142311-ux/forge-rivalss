@@ -215,3 +215,12 @@ test('administrator pause is a successful no-write cron outcome', () => {
   assert.match(cron, /result\?\.schedulerPaused === true/);
   assert.match(cron, /result\?\.writesStarted === false/);
 });
+
+test('administrator pause returns before acquiring the scheduler lease', () => {
+  const entry = source.indexOf('export async function runSeasonOrchestrator()');
+  const read = source.indexOf('const pauseSnap', entry);
+  const guard = source.indexOf('if (pauseConfig.adminControl?.schedulerPaused === true)', read);
+  const lease = source.indexOf('acquireSeasonOrchestratorLock(db)', entry);
+  assert.ok(entry >= 0 && read > entry && guard > read && lease > guard);
+  assert.match(source.slice(guard, lease), /writesStarted: false/);
+});
