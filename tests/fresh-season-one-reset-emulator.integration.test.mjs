@@ -25,7 +25,7 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   const app = getApps()[0];
   const auth = getAuth(app);
   const collections = [
-    'system_v1', 'league_tables_v2', 'league_slots_v1', 'players_v14', 'matches_v2',
+    'system_v1', 'match_id_registry_v1', 'league_tables_v2', 'league_slots_v1', 'players_v14', 'matches_v2',
     'cup_pyramid_v1', 'cup_matches', 'cup_participant_snapshots_v1',
     'league_season_archives_v1', 'league_season_rollovers_v1', 'league_season_history_v1',
     'league_slot_history_v1', 'match_player_effects_v1', 'economy_transactions',
@@ -80,6 +80,12 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
     worldGeneration: 'CLEAN_S1_V1', seasonStart: target.seasonStart,
     nextSeasonStart: target.nextSeasonStart, calendarRevision: 4,
     pyramidCupRequired: true, pyramidCupReady: true, pyramidCupReadySeasonNumber: 1,
+  });
+  // The global Match ID allocator must be explicitly initialized. Resetting
+  // a disposable season never resets/reuses IDs from an existing registry.
+  await db.collection('system_v1').doc('match_id_sequence_v1').set({
+    initialized: true,
+    nextId: '1',
   });
   await db.collection('system_v1').doc('global_stats').set({ totalPlayers: 1200 });
 
