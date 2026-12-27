@@ -468,3 +468,12 @@ test('market expiry scheduler surfaces sanitized error-code counts from failed s
     return true;
   });
 });
+
+
+test('global minute match route fails closed unless every resolver explicitly reports success', () => {
+  const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
+  for (const field of ['result', 'friendlyResult', 'associationResult', 'tournamentResult', 'pyramidCupResult', 'trialResult']) {
+    assert.ok(route.includes(`${field}?.success === true`) || (field === 'pyramidCupResult' && route.includes('(pyramidCupResult as any)?.success === true')), `missing strict success check for ${field}`);
+  }
+  assert.doesNotMatch(route, /\?\.success !== false/);
+});
