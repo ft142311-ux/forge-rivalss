@@ -120,7 +120,6 @@ function cupProfileCreatedAtMillis(value: any): number {
 }
 
 function cupId(season: number) { return `cup_s${season}_l${LEAGUE_ID}`; }
-function matchId(season: number, round: number, index: number) { return `cup_S${season}_R${round}_M${String(index).padStart(2, '0')}`; }
 function roundKey(round: number) { return `r${round}`; }
 function roundDate(seasonStart: Date, seasonDay: number) {
   // League Tour 1 takes place on season day 1. The preliminary cup round starts
@@ -293,7 +292,7 @@ function isCupRoundFixtureCompatible(existing: any, expected: any) {
   const expectedId = String(expected?.id || '');
   if (!isCanonicalPyramidCupMatchContract(expected, expectedId) ||
       !isCanonicalPyramidCupMatchContract(existing, expectedId)) return false;
-  const stringFields = ['id', 'type', 'cupId', 'homeId', 'awayId'];
+  const stringFields = ['id', 'matchId', 'fixtureKey', 'type', 'cupId', 'homeId', 'awayId'];
   for (const field of stringFields) {
     if (String(existing?.[field] ?? '') !== String(expected?.[field] ?? '')) return false;
   }
@@ -804,10 +803,11 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
 
   const fixtures = firstRound.filter((pairing: any) => pairing?.home && pairing?.away);
   if (fixtures.length !== 56 || fixtures.some((pairing: any) =>
-    pairing.matchId !== matchId(targetSeasonNumber, 1, Number(pairing.index))
+    typeof pairing.matchId !== 'string' || !/^[0-9]+$/.test(pairing.matchId) ||
+    typeof pairing.fixtureKey !== 'string' || !pairing.fixtureKey
   )) return { success: false, reason: 'CUP_PREPARED_FIXTURE_COUNT_INVALID', cupId: ref.id };
   const fixtureSnapshots = await Promise.all(fixtures.map((pairing: any) =>
-    db.collection(MATCH_COLLECTIONS.cup).doc(matchId(targetSeasonNumber, 1, Number(pairing.index))).get()
+    db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId)).get()
   ));
   const missing = fixtureSnapshots.filter((fixture: any) => !fixture.exists);
   if (missing.length) return { success: false, reason: 'CUP_PREPARED_FIXTURES_MISSING', missing: missing.length, cupId: ref.id };
@@ -1033,14 +1033,11 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
     const entries = pairings
       .filter(pairing => pairing.home && pairing.away)
       .map(pairing => {
-        const expectedId = matchId(season, round, Number(pairing.index));
-        if (pairing.matchId && pairing.matchId !== expectedId) {
-          throw new Error('CUP_FIXTURE_ID_CONFLICT');
+        if (typeof pairing.matchId !== 'string' || !/^[0-9]+$/.test(pairing.matchId) ||
+            typeof pairing.fixtureKey !== 'string' || !pairing.fixtureKey) {
+          throw new Error('CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
         }
-        if (pairing.matchId !== expectedId) {
-          pairing.matchId = expectedId;
-          changed = true;
-        }
+        const expectedId = pairing.matchId;
         const expectedFixture = buildCupRoundMatchData(season, round, pairing, scheduledAt);
         return {
           pairing,
