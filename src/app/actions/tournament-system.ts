@@ -665,9 +665,16 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
       bestOf: 2,
     });
 
-    let winnerId: string | null = simulation.winnerSide === 'home' ? home.id : simulation.winnerSide === 'away' ? away.id : null;
-    if (!winnerId && m.stage !== 'groups') {
-      winnerId = home.id === away.id ? home.id : (simulation.homeStrength >= simulation.awayStrength ? home.id : away.id);
+    const winnerId: string | null = simulation.winnerSide === 'home'
+      ? home.id
+      : simulation.winnerSide === 'away'
+        ? away.id
+        : null;
+
+    // Knockout progression requires a winner produced by an actual simulation.
+    // Relative team strength is not a sporting result and must never manufacture one.
+    if (m.stage !== 'groups' && !winnerId) {
+      throw new Error('TOURNAMENT_KNOCKOUT_RESULT_UNRESOLVED');
     }
     const groupOutcome = m.stage === 'groups'
       ? resolveTournamentGroupOutcome(simulation.winnerSide, home.id, away.id)
