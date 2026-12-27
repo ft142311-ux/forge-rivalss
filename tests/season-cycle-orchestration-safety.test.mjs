@@ -9,26 +9,26 @@ const source = readFileSync(
   'utf8',
 );
 
-test('offseason freezes unfinished league matches before any catch-up resolver call', () => {
-  const pause = source.indexOf('if (retryLifecycle.leagueMatchesPaused)');
-  const catchUp = source.indexOf('catchUp = await resolveDailyMatches();', pause);
-  assert.notEqual(pause, -1, 'offseason pause guard must exist');
-  assert.notEqual(catchUp, -1, 'pre-offseason catch-up path must remain available');
-  const pauseBlock = source.slice(pause, catchUp);
-  assert.match(pauseBlock, /OFFSEASON_LEAGUE_MATCHES_DISABLED/);
-  assert.doesNotMatch(pauseBlock, /resolveDailyMatches\s*\(/);
+test('offseason overdue settlement is explicitly marked as recovery mode', () => {
+  const waiting = source.indexOf('if (world?.waitingForSeasonResults)');
+  const resolver = source.indexOf('catchUp = await resolveDailyMatches({', waiting);
+  const recoveryFlag = source.indexOf('allowOffseasonRecovery: retryLifecycle.leagueMatchesPaused', resolver);
+  assert.ok(waiting >= 0 && resolver > waiting && recoveryFlag > resolver);
+  const resolverCall = source.slice(resolver, source.indexOf('});', resolver) + 3);
+  assert.match(resolverCall, /allowOffseasonRecovery: retryLifecycle\.leagueMatchesPaused/);
 });
 
-test('offseason skips match simulation but still retries safe rollover and calendar preparation', () => {
+test('overdue-match recovery must succeed before rollover and calendar retry', () => {
   const waiting = source.indexOf('if (world?.waitingForSeasonResults)');
-  const pause = source.indexOf('if (retryLifecycle.leagueMatchesPaused)', waiting);
-  const rollover = source.indexOf('prepareSeasonRollover(db, sourceSeason, targetSeason)', pause);
+  const catchUp = source.indexOf('catchUp = await resolveDailyMatches({', waiting);
+  const catchUpGate = source.indexOf('if (catchUp?.success !== true)', catchUp);
+  const rollover = source.indexOf('prepareSeasonRollover(db, sourceSeason, targetSeason)', catchUpGate);
   const calendarRetry = source.indexOf('world = await ensureSeasonCalendar()', rollover);
-  assert.ok(waiting >= 0 && pause > waiting && rollover > pause && calendarRetry > rollover);
-  const pauseBlock = source.slice(pause, source.indexOf('} else {', pause));
-  assert.match(pauseBlock, /OFFSEASON_LEAGUE_MATCHES_DISABLED/);
-  assert.doesNotMatch(pauseBlock, /return\s*\{/);
-  assert.doesNotMatch(pauseBlock, /resolveDailyMatches\s*\(/);
+  assert.ok(waiting >= 0 && catchUp > waiting && catchUpGate > catchUp && rollover > catchUpGate && calendarRetry > rollover);
+  const failureGate = source.slice(catchUpGate, rollover);
+  assert.match(failureGate, /WAITING_FOR_SEASON_RESULTS/);
+  assert.match(failureGate, /OVERDUE_MATCH_SETTLEMENT_FAILED/);
+  assert.doesNotMatch(failureGate, /prepareSeasonRollover\s*\(/);
 });
 
 test('setup preserves safe season and overdue-match registration reasons', () => {
