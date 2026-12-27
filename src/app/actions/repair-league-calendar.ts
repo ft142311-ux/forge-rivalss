@@ -1,7 +1,7 @@
 'use server';
 
 import { FieldValue } from 'firebase-admin/firestore';
-import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { allocateNumericMatchIds, assertNumericMatchIdReservation } from '@/app/lib/match-id-allocator';
 import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { TEAMS_PER_GROUP, TOTAL_GROUPS, getBotId, getBotName, getTableId, generateSeasonCalendar } from '@/app/lib/leagues-data';
@@ -79,6 +79,9 @@ async function repairGroup(db:any, season:number, level:number, group:number, se
     const key=buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(data.tour),Number(data.homeRank),Number(data.awayRank)]);
     existingByFixtureKey.set(key,{id:doc.id,data});
   }
+  await Promise.all([...existingByFixtureKey.entries()].map(([fixtureKey, existing]: any) =>
+    assertNumericMatchIdReservation(db, fixtureKey, existing.id),
+  ));
   const missing=fixtures.filter((m:any)=>!existingByFixtureKey.has(buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(m.tour),Number(m.homeRank),Number(m.awayRank)])));
   const keys=missing.map((m:any)=>buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(m.tour),Number(m.homeRank),Number(m.awayRank)]));
   const allocations=keys.length?await allocateNumericMatchIds(db,keys.map(fixtureKey=>({fixtureKey}))):[];
