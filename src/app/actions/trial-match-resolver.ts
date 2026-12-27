@@ -193,7 +193,8 @@ async function resolveDueTrialMatchesForUid(uid: string) {
     .where('homeId', '==', uid)
     .where('isTrial', '==', true)
     .where('isFinished', '==', false)
-    .limit(25)
+    .orderBy(FieldPath.documentId())
+    .limit(500)
     .get();
 
   let resolved = 0;
