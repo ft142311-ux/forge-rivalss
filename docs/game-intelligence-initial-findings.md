@@ -645,3 +645,18 @@ The earlier FR-GI-022 gap is now addressed in the claim transaction.
 Added `tests/friend-gift-finance-ledger.test.mjs` to assert both currency branches, deterministic ledger identity, balance metadata and co-location with the receipt transaction. This is source-level regression coverage only; Emulator transaction/replay tests have not yet been run.
 
 No existing gift amounts, gift rules, or balances were changed. No Beta/Production data was accessed or mutated.
+
+
+
+### FR-GI-024 — targeted league recovery rejects valid BO2 draws
+
+- Severity: Medium.
+- Status: confirmed source-level defect; regression test added, CI pending.
+- Affected system: authoritative league match engine, targeted match recovery, standings.
+- Evidence: normal league settlement calls `runMatchEngine(..., bestOf: 2)`, accepts integer scores 0–2, and allows `winnerId === null` for `winnerSide === 'draw'`. The standings reducer explicitly awards one point and increments draws for each side when scores are equal.
+- The targeted recovery path previously rejected every equal score and then required a non-null winner ID. A valid BO2 `1-1` draw could therefore be settled by the normal worker but could never be committed by targeted recovery.
+- Correction: introduced shared `isValidBo2SeriesResult` validation. It requires exactly two completed games, scores within 0–2, and winner metadata consistent with the series score. It accepts 2-0, 1-1 draw, and 0-2; it rejects 0-0, partial/impossible scores and contradictory winner metadata.
+- Both normal settlement and targeted recovery now use the same validator. Recovery permits a null winner ID for a valid draw.
+- Regression coverage: `tests/match-result-validation.test.mjs` covers valid outcomes, invalid outcomes and both call sites.
+- No existing match records were rewritten. No game rules changed: this aligns recovery with the existing BO2 simulation and standings draw behavior.
+- Validation boundary: source and tests reviewed; tests and CI have not yet been executed for the current head.
