@@ -727,3 +727,17 @@ Regression coverage is in `tests/match-result-validation.test.mjs`. League calen
 - Regression coverage added to `tests/match-result-validation.test.mjs`: BO1/BO2/BO3 remaining-game cases, completed draws, completed wins, invalid/negative/fractional/impossible scores, and source integration checks.
 - No stored match result was modified. This corrects the optional resume-score contract; no competition format or scoring rules were changed.
 - Validation boundary: source and test files reviewed; test suite and CI have not yet completed for the current head.
+
+
+
+### FR-GI-027 — follow-up kill omits player-level gold and experience rewards
+
+- Severity: Medium.
+- Status: confirmed source-level defect; narrow correction and regression test added.
+- Affected system: Match Engine, individual scoreboard, player progression/reward accounting.
+- Evidence: in `simulateGame()`, the first kill increments team gold, actor gold/XP and target XP. The optional follow-up kill in the same minute increments team gold and kill/death/impact statistics, but previously did not increment actor gold, actor XP or second target XP.
+- Impact: a player can receive a second kill in the match timeline and scoreboard without the corresponding individual gold/experience rewards. Team-level gold still increased, so team and player reward totals diverged.
+- Correction: the follow-up kill now awards the same player-level amounts as the first kill: +300 gold to the killer, +240 XP to the killer and +90 XP to the second target, matching the existing first-kill path.
+- Regression coverage: `tests/match-follow-up-kill-rewards.test.mjs` asserts team and player rewards are all present in the follow-up event block.
+- No event probabilities, kill chances, match duration, team-level economy, or existing match records were changed.
+- Validation boundary: source patch and regression test committed; test execution and CI are pending.
