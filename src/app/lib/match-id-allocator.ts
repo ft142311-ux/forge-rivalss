@@ -22,7 +22,7 @@ function registryDocumentId(fixtureKey: string): string {
 }
 
 function parsePositiveIntegerString(value: unknown): bigint {
-  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) {
+  if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value)) {
     throw new Error('MATCH_ID_SEQUENCE_INVALID');
   }
   const parsed = BigInt(value);
@@ -31,7 +31,7 @@ function parsePositiveIntegerString(value: unknown): bigint {
 }
 
 export function assertNumericMatchId(matchId: unknown): asserts matchId is string {
-  if (typeof matchId !== 'string' || !/^[0-9]+$/.test(matchId)) {
+  if (typeof matchId !== 'string' || !/^[1-9][0-9]*$/.test(matchId)) {
     throw new Error('INVALID_NUMERIC_MATCH_ID');
   }
 }
