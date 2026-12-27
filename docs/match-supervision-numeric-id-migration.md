@@ -159,3 +159,25 @@ The additional collection and writer audit found concrete violations that must b
 - The allocator registry and sequence are intentionally uninitialized. No live Beta or Production data has been read or changed by this implementation.
 - Before integration, add explicit coverage for concurrent allocation, retry after registry commit but before match publication, duplicate fixture keys across different match types, and projection copies sharing one canonical ID.
 - Do not turn on digits-only validation for all existing resolver/report paths until the legacy inventory, compatibility lookup, and backfill migration are complete.
+
+## Deeper writer audit: atomic creation and fixture identity
+
+Further source inspection clarified the exact transaction boundaries:
+
+- Friendly match acceptance creates the match and updates the host lobby in one Firestore transaction. A stable allocator key can be derived from the accepted lobby identity and challenger identity. The numeric ID must be allocated before the acceptance transaction or via a transaction-aware allocator primitive; if allocated separately, the registry mapping intentionally survives a failed acceptance attempt and the retry must reuse it.
+- CW Basket creates one canonical association match and writes its ID to both participants' queue documents in the same transaction. The internal fixture key must be canonicalized by participant pair (stable ordering) plus a queue/match generation token. A plain pair-only key would incorrectly reuse an ID if the same two users meet again later.
+- Trial creation already has a stable request identity, `buildTrialMatchId(uid, requestId)`. Preserve that identity as an internal key, but do not expose or persist it as the public Match ID. Allocate the numeric ID from the registry and use it for the match document, report `id`, simulation seed, and all returned match references. A retry of the same request must resolve to the same numeric ID.
+- Tournament initialization creates all group fixtures inside a transaction after acquiring an initialization lease. Each fixture currently receives a textual ID such as `groups_A_1_1`. The numeric allocations must be tied to tournament ID + initialization generation + stage/group/round/pair. The generation/lease identity must remain stable for retries of one initialization, but change if a genuinely new tournament instance is created.
+- Tournament report projection uses a separate document in `tournament_matches_v1` and currently derives its ID from tournament ID and nested match ID. That projection must carry the same numeric canonical Match ID in its document payload and report links; a projection's Firestore document key may remain an internal scoped key only if every public-facing field and API contract uses the numeric Match ID. Prefer numeric document IDs where compatible with current query/read paths.
+- `training_matches_v1` is used for trial matches through `MATCH_COLLECTIONS.trial`; `training` is an alias to the same collection. It is not a separate ID namespace.
+- Match-engine calls that do not persist a match document (for example a pure in-memory simulation) are not themselves a separately addressable match record. If the result is persisted, returned as a match, or included in history/reports, it must first receive a global numeric ID.
+
+### Test harness caveat
+
+The allocator module imports `server-only`. Node's `server-only` package intentionally throws under the default Node export condition. Tests that import this module must run with the React Server condition, for example:
+
+```sh
+node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs
+```
+
+The general `npm test` script currently uses `tsx --test tests/*.test.mjs` without that condition. Do not claim the allocator test is part of a passing general test run until the runner configuration is corrected or the dedicated test is wired into a compatible CI command.
