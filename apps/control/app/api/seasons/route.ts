@@ -48,12 +48,13 @@ export async function GET(request: NextRequest) {
       return json(503, { success: false, error: 'ACTIVE_SEASON_INVALID' });
     }
 
-    const [tablesSnap, slotsSnap, matchesSnap, registrySnap, sequenceSnap] = await Promise.all([
+    const [tablesSnap, slotsSnap, matchesSnap, registrySnap, sequenceSnap, auditSnap] = await Promise.all([
       db.collection('league_tables_v2').where('season', '==', season).where('version', '==', 140).get(),
       db.collection('league_slots_v1').where('season', '==', season).where('leagueId', '==', 'ALPHA').get(),
       db.collection('matches_v2').where('season', '==', season).where('version', '==', 140).get(),
       db.collection('match_id_registry_v1').get(),
       db.collection('system_v1').doc('match_id_sequence_v1').get(),
+      db.collection('season_admin_audit_v1').orderBy('createdAt', 'desc').limit(20).get(),
     ]);
 
     const leagueMatches = matchesSnap.docs
@@ -96,6 +97,17 @@ export async function GET(request: NextRequest) {
       worldReady: config.worldReady === true,
       schedulerPaused,
       pauseUpdatedAt: config.adminControl?.updatedAt?.toDate?.()?.toISOString?.() || null,
+      recentActions: auditSnap.docs.map(doc => {
+        const item = doc.data() || {};
+        return {
+          id: doc.id,
+          action: String(item.action || ''),
+          season: Number(item.season || 0),
+          actorUid: String(item.actorUid || ''),
+          schedulerPaused: item.schedulerPaused === true,
+          createdAt: item.createdAt?.toDate?.()?.toISOString?.() || null,
+        };
+      }),
       globalMatchIds: {
         registryEntries: registryEntries.length,
         invalidRegistryIds,
