@@ -92,3 +92,15 @@ test('staging Pyramid Cup diagnostics are authenticated, project-fenced and read
   assert.match(source, /Returns aggregate counts and format metadata only/);
   assert.doesNotMatch(source, /\.data\(\)\.name|\.data\(\)\.credits|\.data\(\)\.tactics/);
 });
+
+
+test('all active season recovery paths resolve league fixtures through the global numeric ID registry', () => {
+  const core = read('src/app/actions/season-recovery-core.ts');
+  const recovery = read('src/app/actions/season-recovery.ts');
+  assert.match(core, /allocateSeasonRecoveryMatchIds/);
+  assert.match(core, /allocateNumericMatchIds/);
+  assert.match(core, /buildMatchFixtureKey\('league'/);
+  assert.match(core, /SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL/);
+  assert.equal((recovery.match(/allocateSeasonRecoveryMatchIds\(db,/g) || []).length, 3);
+  assert.doesNotMatch(core, /const id = `match_v140_S/);
+});
