@@ -1224,6 +1224,7 @@ export async function runPyramidCupCycle() {
   const nextRoundDeadline = roundDate(seasonStart, deadlineDay).getTime();
   let resolved = 0;
   let overdueUnfinished = 0;
+  let undatedUnfinished = 0;
 
   for (const pairing of pairings) {
     if (!pairing?.matchId) throw new Error('CUP_MATCH_ID_MISSING');
@@ -1282,8 +1283,14 @@ export async function runPyramidCupCycle() {
       const technical = await matchRef.get();
       match = technical.data() || {};
     }
-    if ((!isMatchReportFinished(match) || !match.winnerId) && Number.isFinite(startMs) && startMs <= now) {
-      overdueUnfinished++;
+    if (!isMatchReportFinished(match) || !match.winnerId) {
+      if (!Number.isFinite(startMs)) {
+        // An undated fixture is not "not due": it is a schedule-integrity
+        // failure and must keep the global supervisor in an unhealthy state.
+        undatedUnfinished++;
+      } else if (startMs <= now) {
+        overdueUnfinished++;
+      }
     }
     if (isMatchReportFinished(match) && match.winnerId) {
       if (!isValidPyramidCupWinner(match, homeId, awayId)) {
@@ -1300,11 +1307,13 @@ export async function runPyramidCupCycle() {
   if (pairings.some(p => p?.home && p?.away && p.status === 'scheduled')) {
     const committed = await commitCupRoundState(db, cup.ref, round, pairings);
     return {
-      success: overdueUnfinished === 0,
+      success: overdueUnfinished === 0 && undatedUnfinished === 0,
       generated: false,
       resolved,
       advanced: 0,
       overdueUnfinished,
+      undatedUnfinished,
+      integrityFailed: undatedUnfinished > 0,
       waitingForMatches: true,
       stale: !committed,
     };
