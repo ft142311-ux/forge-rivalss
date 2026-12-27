@@ -683,3 +683,20 @@ test('fresh Season 1 rebuild batches, calendar entry and finalization require th
   assert.match(executor, /Number\(current\.lease\.expiresAtMs\) <= Date\.now\(\) \|\| current\.stepIndex !== stepIndex/);
   assert.match(executor, /Number\(current\.lease\.expiresAtMs\) <= Date\.now\(\) \|\| current\.stepIndex !== 4/);
 });
+
+
+test('fresh Season 1 postflight refuses to publish unless all league and Cup fixtures have globally reserved numeric IDs', () => {
+  const source = read('src/app/actions/fresh-season-one-reset-executor.ts');
+  assert.match(source, /assertNumericMatchIdReservations/);
+  assert.match(source, /buildMatchFixtureKey\('league'/);
+  assert.match(source, /buildMatchFixtureKey\('pyramid-cup'/);
+  assert.match(source, /FRESH_SEASON_ONE_LEAGUE_MATCH_IDENTITY_INVALID/);
+  assert.match(source, /FRESH_SEASON_ONE_CUP_MATCH_IDENTITY_INVALID/);
+  assert.match(source, /FRESH_SEASON_ONE_GLOBAL_MATCH_ID_DUPLICATE_OR_COUNT_INVALID/);
+  assert.match(source, /reservations\.length !== 896/);
+  assert.match(source, /globallyRegisteredNumericMatchIds: reservations\.length/);
+  const finalize = source.indexOf('FRESH_SEASON_ONE_RESET_FINALIZE_CONFLICT');
+  const postflight = source.indexOf('const verification = await verifyFreshSeasonOne(db)');
+  assert.ok(postflight >= 0 && finalize > postflight,
+    'final publication must remain after full numeric-ID postflight');
+});
