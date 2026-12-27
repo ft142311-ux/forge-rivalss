@@ -70,7 +70,7 @@ test('trial matches are included in the protected global minute sweep', () => {
   assert.ok(source.includes('export async function resolveDueTrialMatches(cronSecret: string)'));
   assert.ok(source.includes("where('isTrial', '==', true)"));
   assert.ok(source.includes("where('isFinished', '==', false)"));
-  assert.ok(source.includes("cronSecret !== configuredSecret"));
+  assert.ok(source.includes('assertCronSecret(cronSecret)'));
   assert.ok(route.includes("runTimedStage('resolveDueTrialMatches', () => resolveDueTrialMatches(cronSecret))"));
   assert.ok(route.includes('trialResult?.success !== false'));
   assert.ok(route.includes('trial: trialResult'));
