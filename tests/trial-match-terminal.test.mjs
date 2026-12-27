@@ -63,3 +63,23 @@ test('scheduler claim and finalization both fence XP against the active club lif
   assert.ok(finalizeBlock.includes('expireTrialMatch(transaction, matchRef'));
   assert.ok(source.includes('return { success: true, resolved, skipped, expired }'));
 });
+
+
+test('trial matches are included in the protected global minute sweep', () => {
+  const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('export async function resolveDueTrialMatches(cronSecret: string)'));
+  assert.ok(source.includes("where('isTrial', '==', true)"));
+  assert.ok(source.includes("where('isFinished', '==', false)"));
+  assert.ok(source.includes("cronSecret !== configuredSecret"));
+  assert.ok(route.includes("runTimedStage('resolveDueTrialMatches', () => resolveDueTrialMatches(cronSecret))"));
+  assert.ok(route.includes('trialResult?.success !== false'));
+  assert.ok(route.includes('trial: trialResult'));
+});
+
+test('trial resolver reports processing failures and undated backlog instead of false success', () => {
+  assert.ok(source.includes('let failed = 0;'));
+  assert.ok(source.includes('failed++;'));
+  assert.ok(source.includes('success: failed === 0, resolved, skipped, expired, failed, errors'));
+  assert.ok(source.includes('undated === 0 && scanned < scanLimit'));
+  assert.ok(source.includes('scanLimitReached: scanned >= scanLimit'));
+});
