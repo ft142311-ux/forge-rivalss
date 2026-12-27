@@ -290,3 +290,28 @@ Added source-level regression tests for Cup allocator use, numeric bracket ident
 ### Remaining
 
 League calendar and repair writers still generate legacy textual IDs. Historical Cup/League ID backfill, registry initialization, Firestore Emulator concurrency tests, and full end-to-end regression remain outstanding. No Firestore data writes, sequence initialization, migrations, deployment, merge, or Production operations were performed.
+
+
+## League/Cup unfinished-match supervision — 2026-12-27
+
+### League catch-up across the offseason boundary
+
+The normal daily league resolver remains paused after the configured offseason boundary. A separate, explicit recovery option was added to `resolveDailyMatches({ allowOffseasonRecovery: true })`. It bypasses only the lifecycle pause checks; it retains the existing active-season, world-ready, staging-reset, rollover-lock, match-processing-token, due-time, result-validation, and idempotent settlement checks.
+
+The season orchestrator invokes this recovery mode only when:
+- the canonical world reports `waitingForSeasonResults`;
+- the source season is still the active season;
+- the configured lifecycle boundary has been reached;
+- rollover cannot proceed until source-season results are complete.
+
+The orchestrator blocks rollover if the catch-up resolver returns an error. It then retries the strict rollover preflight. The rollover implementation still requires exactly 840 canonical fixtures, all finished with valid scores, 15 valid tables, and no duplicate canonical fixtures before archive/placements/awards can proceed.
+
+This avoids silently freezing unfinished official league fixtures forever after Day 15 while preserving the normal pause for ordinary daily settlement.
+
+### Pyramid Cup
+
+Cup cycle continues to resolve every due scheduled pairing through Universal Match Core, reloads the persisted document, and advances only when every required pairing has a valid persisted winner. Missing match documents trigger current-round repair; legacy textual public IDs fail closed pending approved backfill. Overdue matches remain unresolved rather than receiving a synthetic score or winner.
+
+### Tests and remaining validation
+
+Added regression coverage for explicit offseason recovery gates and strict 840-match rollover completion. The latest source changes have not yet passed CI at the time of this documentation update. Firestore Emulator integration, real concurrent recovery, and a complete audit of every caller that can emit `SLOT_MATCH_DUE` remain outstanding. No production or Firebase data writes were performed.
