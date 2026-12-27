@@ -100,6 +100,18 @@ test('allocator shares one sequence across competition types and preserves large
   assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '900719925474099312347');
 });
 
+test('existing numeric match IDs must already have an exact registry reservation', async () => {
+  const { db, documents } = createFakeDb('901');
+  const fixtureKey = 'league:s1:g1:existing-fixture';
+  const { createHash } = await import('node:crypto');
+  const registryPath = `match_id_registry_v1/${createHash('sha256').update(fixtureKey, 'utf8').digest('hex')}`;
+  documents.set(registryPath, { fixtureKey, matchId: '900' });
+  const { assertNumericMatchIdReservation } = await import('../src/app/lib/match-id-allocator.ts');
+  await assert.doesNotReject(assertNumericMatchIdReservation(db, fixtureKey, '900'));
+  await assert.rejects(assertNumericMatchIdReservation(db, fixtureKey, '899'), { message: 'MATCH_ID_REGISTRY_MAPPING_CONFLICT' });
+  await assert.rejects(assertNumericMatchIdReservation(db, 'league:s1:g1:missing', '899'), { message: 'MATCH_ID_REGISTRY_ENTRY_MISSING' });
+});
+
 test('allocator fails closed when the global sequence is not initialized', async () => {
   const { db } = createFakeDb(null);
   await assert.rejects(
