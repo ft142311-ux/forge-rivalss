@@ -594,3 +594,19 @@ No Beta/Production balances were read or changed for this source-level pass.
 - Match ID allocator validation: success.
 - CodeQL security analysis: success.
 - Dependency vulnerability audit: failure due to known dependency advisories.
+
+
+
+### Narrow remediation — legacy VIP purchase path removed — 2026-12-28
+
+The prior review confirmed that `purchasePremiumAction` was imported by the GameState provider and exposed as `purchasePremium()`, despite the current Shop page using the receipt-backed `purchasePremiumShopAction`. Repository-wide search found no caller of the provider method outside its own declaration/default/implementation/context value.
+
+Remediation applied on `feature/beta-match-supervision-numeric-ids`:
+- Removed the legacy `purchasePremium()` method from the GameState interface and default context value.
+- Removed its provider callback and context-value wiring.
+- Removed the `purchasePremiumAction` import and server action from `economy.ts`.
+- Removed the now-unused premium timestamp helper from `economy.ts`.
+- Kept the Shop purchase flow unchanged: it still requires a validated operation ID, stores a user-scoped receipt in `shop_operation_receipts`, writes the financial ledger row, and atomically debits crystals/extends premium entitlement.
+- Added `tests/legacy-premium-path-removed.test.mjs` to prevent the old provider/action path from returning and to assert the receipt-backed Shop action remains present.
+
+This is a narrow removal of a duplicate legacy API, not a change to VIP price, duration, entitlement behavior, balances, or the Shop UX. Static repository search found no remaining import/reference to the removed action. Test execution and CI for the new head are still pending; no claim of runtime validation is made.
