@@ -105,6 +105,63 @@ function seasonPrize(level: number, rank: number) {
   return DIVISION_PRIZES[level]?.[rank - 1] || 0;
 }
 
+/**
+ * A season cannot roll over while its required Pyramid Cup has unresolved
+ * pairings. Validate both the bracket projection and each authoritative match
+ * document; a stale "completed" parent must not conceal a missing result.
+ */
+async function readPyramidCupRolloverGate(db: any, sourceSeason: number) {
+  const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${sourceSeason}_l${LEAGUE_ID}`);
+  const cupSnap = await cupRef.get();
+  if (!cupSnap.exists) {
+    return { ready: false, reason: 'PYRAMID_CUP_MISSING', sourceSeason, unfinishedCupMatches: null };
+  }
+  const cup = cupSnap.data() || {};
+  if (String(cup.status || '').toLowerCase() !== 'completed' || !String(cup.winnerId || '').trim()) {
+    return { ready: false, reason: 'PYRAMID_CUP_NOT_COMPLETED', sourceSeason, cupStatus: cup.status || null };
+  }
+  const rounds = cup.rounds && typeof cup.rounds === 'object' ? cup.rounds : {};
+  const pairings: any[] = [];
+  for (let round = 1; round <= 7; round++) {
+    const values = rounds[`r${round}`];
+    if (!Array.isArray(values)) {
+      return { ready: false, reason: 'PYRAMID_CUP_ROUND_MISSING', sourceSeason, round };
+    }
+    pairings.push(...values.map((pairing: any) => ({ ...pairing, round })));
+  }
+  if (pairings.length !== 119) {
+    return { ready: false, reason: 'PYRAMID_CUP_MATCH_COUNT_INVALID', sourceSeason, expectedMatches: 119, observedMatches: pairings.length };
+  }
+  const unfinished: string[] = [];
+  for (const pairing of pairings) {
+    const matchId = String(pairing?.matchId || '').trim();
+    if (!matchId || pairing?.status !== 'finished' || !String(pairing?.winnerId || '').trim()) {
+      unfinished.push(matchId || `round-${pairing.round}-missing-id`);
+      continue;
+    }
+    const dedicatedRef = db.collection('cup_matches').doc(matchId);
+    const dedicatedSnap = await dedicatedRef.get();
+    const legacyRef = dedicatedSnap.exists ? null : db.collection('matches_v2').doc(matchId);
+    const legacySnap = legacyRef ? await legacyRef.get() : null;
+    const match = dedicatedSnap.exists ? dedicatedSnap.data() || {} : legacySnap?.exists ? legacySnap.data() || {} : null;
+    const winnerId = String(match?.winnerId || '').trim();
+    const finished = match && match.isFinished === true && String(match.status || '').toLowerCase() === 'finished' &&
+      winnerId && winnerId === String(pairing.winnerId).trim();
+    if (!finished) unfinished.push(matchId);
+  }
+  if (unfinished.length) {
+    return {
+      ready: false,
+      reason: 'PYRAMID_CUP_RESULTS_INCOMPLETE',
+      sourceSeason,
+      expectedMatches: 119,
+      unfinishedCupMatches: unfinished.length,
+      matchIds: unfinished.slice(0, 20),
+    };
+  }
+  return { ready: true, sourceSeason, expectedMatches: 119, completedMatches: pairings.length, winnerId: String(cup.winnerId) };
+}
+
 /** Read-only gate executed before the rollover lock is acquired. */
 async function readRolloverGroupPreflight(db: any, sourceSeason: number, allowTestSeasonRecovery = false) {
   const [tablesSnap, matchesSnap, slotsSnap] = await Promise.all([
@@ -355,8 +412,12 @@ export async function prepareSeasonRollover(db: any, sourceSeason: number, targe
           seasonBoundary: boundary,
         };
       }
-      const preflight = await readRolloverGroupPreflight(db, sourceSeason, allowTestSeasonRecovery);
-      return { ...preflight, seasonBoundary: boundary };
+      const [preflight, cupGate] = await Promise.all([
+        readRolloverGroupPreflight(db, sourceSeason, allowTestSeasonRecovery),
+        readPyramidCupRolloverGate(db, sourceSeason),
+      ]);
+      if (!cupGate.ready) return { ...cupGate, seasonBoundary: boundary };
+      return { ...preflight, seasonBoundary: boundary, pyramidCup: cupGate };
     },
     preflight: state => ({ ...state, reason: state.reason || 'SEASON_STANDINGS_PREFLIGHT_FAILED' }),
     acquireLock: () => acquireSeasonRolloverLock(db, sourceSeason, targetSeason),
@@ -367,6 +428,8 @@ export async function prepareSeasonRollover(db: any, sourceSeason: number, targe
   // the first possible write; a stale preflight must never authorize a rollover.
   const boundary = await checkSeason1To2Boundary(db, sourceSeason, targetSeason);
   if (!boundary.ready) return { ...boundary, writesStarted: false };
+  const cupGate = await readPyramidCupRolloverGate(db, sourceSeason);
+  if (!cupGate.ready) return { ...cupGate, writesStarted: false };
   const archiveRef = db.collection('league_season_archives_v1').doc(`S${sourceSeason}`);
   const planRef = db.collection('league_season_rollovers_v1').doc(`S${targetSeason}`);
   const [archiveSnap, planSnap] = await Promise.all([archiveRef.get(), planRef.get()]);
