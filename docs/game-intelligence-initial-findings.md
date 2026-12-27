@@ -208,3 +208,30 @@ The dependency-audit job logs for run 52175128409 were read directly. The previo
 - `calculateTeamModel()` in `src/app/lib/match-simulation.ts` pads any team with fewer than five selected players using a deterministic synthetic bot squad (overall around 25), without returning a warning or marking the match as bot-filled.
 - This is deterministic and prevents crashes, but for authoritative league/tournament matches it can silently allow a club with an incomplete roster to compete instead of rejecting the fixture, recording a forfeit, or applying an explicit emergency-substitution rule. The current source does not distinguish an intentional bot team from an incomplete human club at this fallback point.
 - Do not change behavior until the product rule is selected. Recommended rule: only bot-owned/system-controlled teams may be auto-filled; a registered human club with fewer than five eligible players should fail preflight or use a clearly recorded emergency-substitute policy. Add tests across league, cup, friendly, trial and training modes before changing simulation behavior.
+
+
+## Match-engine balance review — 2026-12-28
+
+### FR-GI-015 — Explicit home-side multiplier requires balance validation
+
+- Status: Unconfirmed balance risk; not classified as a defect.
+- In `src/app/lib/match-simulation.ts`, the final result computes the relative gap using `home.strength * 1.012` and returns `homeStrength` with the same multiplier, while away strength is unmodified.
+- This is a fixed 1.2% home-side strength modifier. The reviewed code does not explain the modifier or scope it to a venue, competition, or home-ground attribute.
+- It may be an intentional home advantage. Do not remove it based on source inspection alone.
+- Validation needed: run a large deterministic seed matrix with otherwise identical teams swapped home/away; compare win rates, average score, objective control and BO1/BO3 outcomes. Then inspect whether any venue/stadium/competition home advantage is already applied elsewhere to avoid double counting.
+
+### Match resolver overlap — initial source review
+
+- Both `autonomous-cycle.ts` and `universal-match-resolver.ts` call the shared deterministic `runMatchEngine`, but maintain separate orchestration and settlement/report paths.
+- The autonomous worker claims a match, checks finished state, and uses a per-match economy receipt during its settlement transaction. The universal resolver checks `isMatchReportFinished` transactionally before simulation and writes the canonical report.
+- This is a duplicated orchestration surface and a candidate for race-condition testing, not a confirmed double-settlement bug. Firestore transaction retries and the finished-state guard appear intended to prevent duplicate finalization.
+- Required validation: invoke both paths concurrently against the same disposable Emulator match, then verify exactly one final result, one progression award per player, one manager XP receipt per manager, one economy receipt per club, and no duplicate standings contribution. Also test a worker crash between claim and settlement.
+
+### CI refresh — commit e8042dd and following audit run
+
+- The latest queried push run set for the audited branch included Match ID allocator validation **success** (run `52175555540`), CodeQL **success** (run `52175555554`), and Dependency vulnerability audit **failure** (run `52175555565`).
+- Both dependency-audit jobs successfully installed dependencies and failed at `npm audit --audit-level=high`; this is not a workflow setup failure.
+- Main application: **77 vulnerabilities (68 moderate, 9 high)**. The log includes multiple `node-tar` advisories, `glob`/`minimatch` issues, OpenTelemetry advisories reported as having no fix in the resolved graph, and a Zod advisory reported as having no fix.
+- Control application: **15 vulnerabilities (8 moderate, 6 high, 1 critical)**. The critical group is in the declared Next.js 15.5.9 dependency line; the log also reports high findings in PostCSS, sharp/libvips and `@grpc/grpc-js`.
+- The audit workflow currently uses Node 24 and `npm ci` for the root app, but Node 22 and `npm install` for Control because Control has no committed lockfile. Control dependency resolution is therefore not reproducible yet.
+- Do not use blanket `npm audit fix --force`. Next remediation step is to capture exact resolved package paths and compatible patched versions, then update each app in an isolated branch with lockfile changes and build/typecheck/test validation.
