@@ -315,3 +315,43 @@ Cup cycle continues to resolve every due scheduled pairing through Universal Mat
 ### Tests and remaining validation
 
 Added regression coverage for explicit offseason recovery gates and strict 840-match rollover completion. The latest source changes have not yet passed CI at the time of this documentation update. Firestore Emulator integration, real concurrent recovery, and a complete audit of every caller that can emit `SLOT_MATCH_DUE` remain outstanding. No production or Firebase data writes were performed.
+
+
+## Current implementation status — 2026-12-27
+
+This section supersedes earlier "current behavior" tables above where they conflict with the verified source state on `feature/beta-match-supervision-numeric-ids`.
+
+### Writers now using the shared global allocator
+
+- **League publication** (`season-calendar.ts`): builds a stable `league` fixture key from season, league, division, group, tour, home rank, and away rank; allocates IDs from the global registry; persists `id`, `matchId`, and `fixtureKey`.
+- **League calendar repair** (`repair-league-calendar.ts`): uses the same fixture-key contract and allocator. It now fails closed if a matching existing fixture still has a nonnumeric document ID.
+- **Season Recovery** (`season-recovery-core.ts`, `season-recovery.ts`): the pure builder now describes fixtures with stable fixture keys. All three active recovery paths resolve the 840 fixtures through the global allocator before using document IDs. Existing legacy IDs are detected and block recovery with `SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL`; no automatic document rename occurs.
+- **Friendly matches** (`friendly-matchmaking.ts`): acceptance reserves a numeric ID using the immutable challenge generation and uses it for the match document and lobby reference.
+- **CW Basket / Association** (`cw-basket.ts`): reserves a numeric ID using canonical participant ordering plus both queue generation IDs, then uses it for the canonical association match and both queue references.
+- **Trial matches** (`trial-match-resolver.ts`): preserves the user/request identity as an internal fixture key, allocates a numeric public ID, and stores the match under that ID.
+- **Pyramid Cup** (`cup-engine.ts`): opening fixtures and subsequent round fixtures use the shared allocator; pairing references and match documents carry the same public numeric ID.
+- **Tournament** (`tournament-system.ts`): tournament fixtures receive numeric public IDs; nested fixture document IDs remain internal implementation keys, and report projections reuse the fixture's public numeric ID.
+
+### Additional safety behavior
+
+- League calendar publication and repair no longer silently preserve a nonnumeric legacy ID as if it satisfied the new contract. They stop and require reviewed backfill.
+- Season Recovery performs the same legacy-ID preflight before writing recovered match documents.
+- Pyramid Cup deadline handling is not a sporting result. The legacy technical-result helper is now a no-op; a round cannot advance until the Universal Match Core has persisted a real validated result.
+- The active Season Recovery paths are covered by the focused recovery/archive CI suite.
+
+### Verified CI
+
+- Run `52151961937`: PASS, including global allocator, minute scheduler, season recovery/archive integrity, Trial supervision, Friendly/Association supervision, and TypeScript validation.
+- A later run is required to validate the newest League legacy-ID fail-closed guards and their tests. Do not treat those changes as CI-verified until that run completes successfully.
+
+### Remaining blockers before any data migration or rollout
+
+1. **Global read-only inventory:** enumerate every match document and every reference across canonical collections, nested tournament state, cup pairings, reports, player effects, economy receipts, archives, notifications, and histories. Detect duplicate numeric IDs across collections and legacy textual IDs.
+2. **Registry/sequence bootstrap:** calculate a safe global high-water mark from the complete inventory, then test a resumable emulator-only backfill. The allocator intentionally fails when the sequence is not initialized.
+3. **Legacy backfill:** produce an old-ID-to-new-ID mapping and update every reference with checkpoints. Preserve `legacyMatchId`; never delete archives or release IDs.
+4. **Resolver compatibility:** decide how historical links and APIs resolve legacy aliases during the migration window. Do not reject existing historical links before compatibility is in place.
+5. **Local emulator rebuild script:** `scripts/rebuild-season1-emulator.cjs` still contains a legacy textual League ID builder and must be updated before using it to generate a fresh test world.
+6. **Cross-collection integration tests:** verify all match types share one namespace, projection copies share one ID, and rematches receive a new fixture generation.
+7. **Full regression and Beta Preview build:** run after the remaining writers, migration dry-run, and compatibility checks are complete.
+
+No live Beta/Production Firestore sequence initialization, ID migration, document rename, deployment, merge, or season reset has been performed by this feature work.
