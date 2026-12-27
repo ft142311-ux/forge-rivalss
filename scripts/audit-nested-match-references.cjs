@@ -28,7 +28,7 @@ const NESTED_MATCH_ROOTS = new Set([
 const MAX_SAMPLES = 5000;
 
 if (process.env.FIRESTORE_EMULATOR_HOST !== EXPECTED_HOST) {
-  console.error(\`[BLOCKED] Set FIRESTORE_EMULATOR_HOST=\${EXPECTED_HOST}; got \${process.env.FIRESTORE_EMULATOR_HOST || '(unset)'}\`);
+  console.error(`[BLOCKED] Set FIRESTORE_EMULATOR_HOST=${EXPECTED_HOST}; got ${process.env.FIRESTORE_EMULATOR_HOST || '(unset)'}`);
   process.exit(2);
 }
 if (PROJECT_ID !== 'demo-forge-rivals'
@@ -57,7 +57,7 @@ function collectMatchReferences(value, path, output) {
   }
   for (const [key, child] of Object.entries(value)) {
     const childPath = path ? \`\${path}.\${key}\` : key;
-    if (/match(?:_|-)?ids?$/i.test(key)) {
+    if (/(?:canonical)?match(?:_|-)?ids?$/i.test(key)) {
       const values = Array.isArray(child) ? child : [child];
       for (const item of values) {
         if ((typeof item === 'string' || typeof item === 'number') && String(item).trim()) {
@@ -85,7 +85,10 @@ async function main() {
       const data = doc.data() || {};
 
       if (isCanonicalMatchDocument(doc)) {
-        const publicId = String(data.matchId ?? data.id ?? doc.id);
+        const isLeagueArchiveMatch = doc.ref.parent.id === 'matches' && doc.ref.path.startsWith('league_season_archives_v1/');
+        // season-calendar.ts reads archive documents and explicitly overwrites matchId with doc.id.
+        // Therefore the archived document path, not a stale embedded field, is authoritative.
+        const publicId = String(isLeagueArchiveMatch ? doc.id : (data.matchId ?? data.id ?? doc.id));
         const kind = doc.ref.parent.id === 'matches' && doc.ref.path.startsWith('tournaments_v1/')
           ? 'tournament'
           : classifyMatch(doc.id, data);
