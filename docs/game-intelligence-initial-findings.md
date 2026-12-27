@@ -660,3 +660,53 @@ No existing gift amounts, gift rules, or balances were changed. No Beta/Producti
 - Regression coverage: `tests/match-result-validation.test.mjs` covers valid outcomes, invalid outcomes and both call sites.
 - No existing match records were rewritten. No game rules changed: this aligns recovery with the existing BO2 simulation and standings draw behavior.
 - Validation boundary: source and tests reviewed; tests and CI have not yet been executed for the current head.
+
+
+
+### Gameplay priority reset — 2026-12-28
+
+The active Game Intelligence workstream is now ordered:
+1. Match Engine.
+2. League lifecycle and competition integrity.
+3. Pyramid Cup.
+4. Standings and schedules.
+
+Economy is maintenance-only unless it directly blocks one of these systems. This prioritization is also reflected in `docs/game-intelligence-blueprint.md`.
+
+### League schedule invariant coverage
+
+Added `tests/league-schedule-invariants.test.mjs` to validate the canonical group calendar:
+- exactly 56 fixtures across 14 rounds;
+- exactly four fixtures per round for eight teams;
+- every unordered team pair meets exactly twice;
+- every team has seven home and seven away fixtures;
+- second-half fixtures reverse the first-half home/away pairing;
+- deterministic start times at 15:00 UTC (18:00 Moscow) on the configured season days.
+
+The current `generateSeasonCalendar` implementation satisfies these invariants by source inspection. The new test has not yet been executed in CI/local runtime.
+
+### FR-GI-025 — incomplete human rosters are silently padded with synthetic players
+
+- Severity: Medium.
+- Status: confirmed implementation behavior; product-policy question, not yet classified as a defect.
+- Affected system: Match Engine, league/cup/friendly/trial eligibility and result integrity.
+- Evidence: `calculateTeamModel()` calls `pickFive()` and then pads any roster below five players with a deterministic synthetic bot squad rated around 25. The fallback does not check whether the input team is an intentional system bot or a registered human club with an incomplete eligible roster.
+- Impact: an incomplete human roster may silently enter an authoritative match with synthetic players. The report's `playersUsed` count can show five without making the emergency substitutions obvious to the match contract.
+- Decision required before changing behavior: should system/bot-owned teams be auto-filled while human clubs fail preflight/forfeit, or should all teams use a documented emergency-substitute policy?
+- Proposed safe design: classify team ownership/control in the snapshot; allow deterministic bot fill only for system-controlled teams; for human clubs, fail preflight or apply an explicitly approved and visible emergency-substitution rule. Persist the reason and player provenance in the match report.
+- No simulation behavior changed in this pass.
+
+### FR-GI-026 — fixed home-side simulation multiplier needs competitive-balance validation
+
+- Severity: Low / design validation.
+- Status: confirmed formula, intended effect not yet established as a defect.
+- Evidence: `simulateGame()` multiplies home strength by `1.012`; the final `homeStrength` and `relativeGap` calculations apply the same fixed factor. No venue or competition context is considered in this multiplier.
+- Impact: every match mode using the shared engine receives the same 1.2% home-side modifier, including neutral-site or potentially non-league matches unless callers intentionally encode home/away semantics.
+- Next validation: deterministic seed matrix with teams swapped home/away; measure win rate, score, objective control and BO1/BO2/BO3 differences. Confirm whether venue/stadium advantage is separately applied before deciding whether to retain, scope or remove the modifier.
+- No balance parameter changed.
+
+### FR-GI-024 remediation status
+
+The targeted recovery path previously rejected valid 1-1 BO2 draws and required a non-null winner ID, while normal league settlement and standings support draws. Added `isValidBo2SeriesResult()` and applied it to both normal league settlement and targeted recovery. The helper accepts only complete two-game results (2-0, 1-1 draw, 0-2) and rejects incomplete/impossible scores or contradictory winner metadata.
+
+Regression coverage is in `tests/match-result-validation.test.mjs`. League calendar invariants are covered by `tests/league-schedule-invariants.test.mjs`. Both tests and the current CI head remain pending execution; do not treat them as green yet.
