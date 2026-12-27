@@ -2,7 +2,7 @@ import { evaluateCanonicalDocuments } from './season-canonical.ts';
 import { expectedRolloverGroups, validateRolloverPlan } from './season-rollover-plan.ts';
 import { getTableId, generateSeasonCalendar, TOTAL_GROUPS, TEAMS_PER_GROUP } from '../lib/leagues-data.ts';
 import { buildMatchFixtureKey } from '../lib/match-fixture-identity.ts';
-import { allocateNumericMatchIds, assertNumericMatchId, assertNumericMatchIdReservation } from '../lib/match-id-allocator.ts';
+import { allocateNumericMatchIds, assertNumericMatchId, assertNumericMatchIdReservations } from '../lib/match-id-allocator.ts';
 
 const LEAGUE_ID = 'ALPHA';
 const CALENDAR_REVISION = 4;
@@ -146,20 +146,22 @@ export async function allocateSeasonRecoveryMatchIds(db: any, documents: SeasonR
   const existingEntries = documents
     .map((item) => ({ fixtureKey: String(item.data.fixtureKey || ''), existing: existingByFixture.get(String(item.data.fixtureKey || '')) }))
     .filter((entry) => entry.existing);
-  for (let offset = 0; offset < existingEntries.length; offset += 100) {
-    await Promise.all(existingEntries.slice(offset, offset + 100).map(async ({ fixtureKey, existing }) => {
-      if (!/^[0-9]+$/.test(String(existing.id))) {
-        throw new Error('SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
+  for (let offset = 0; offset < existingEntries.length; offset += 400) {
+    const chunk = existingEntries.slice(offset, offset + 400);
+    if (chunk.some(({ existing }) => !/^[0-9]+$/.test(String(existing.id)))) {
+      throw new Error('SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
+    }
+    try {
+      await assertNumericMatchIdReservations(db, chunk.map(({ fixtureKey, existing }) => ({
+        fixtureKey,
+        matchId: String(existing.id),
+      })));
+    } catch (error: any) {
+      if (error?.message === 'MATCH_ID_REGISTRY_ENTRY_MISSING' || error?.message === 'MATCH_ID_REGISTRY_MAPPING_CONFLICT') {
+        throw new Error('SEASON_RECOVERY_EXISTING_MATCH_REGISTRY_CONFLICT');
       }
-      try {
-        await assertNumericMatchIdReservation(db, fixtureKey, String(existing.id));
-      } catch (error: any) {
-        if (error?.message === 'MATCH_ID_REGISTRY_ENTRY_MISSING' || error?.message === 'MATCH_ID_REGISTRY_MAPPING_CONFLICT') {
-          throw new Error('SEASON_RECOVERY_EXISTING_MATCH_REGISTRY_CONFLICT');
-        }
-        throw error;
-      }
-    }));
+      throw error;
+    }
   }
 
   const allocations = new Map<string, string>();
