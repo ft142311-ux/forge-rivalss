@@ -1107,7 +1107,7 @@ export async function prepareSeasonRollover(db: any, sourceSeason: number, targe
     const level = Number(m.level || m.division || 0), group = Number(m.groupId || m.group || 0), key = groupKey(level, group), s = scoreOf(m)!;
     if (!fixturesByGroup.has(key)) fixturesByGroup.set(key, []);
     fixturesByGroup.get(key)!.push({ ...m, score: s });
-    matchArchive.push({ matchId: fixture.id, version: Number(m.version || 140), sourceSeason, level, group, tour: Number(m.tour || m.day || 0), homeRank: Number(m.homeRank), awayRank: Number(m.awayRank), homeId: String(m.homeId), homeName: String(m.homeName || m.homeId), awayId: String(m.awayId), awayName: String(m.awayName || m.awayId), score: s, status: 'finished', isFinished: true, resolvedAt: m.resolvedAt || null });
+    matchArchive.push({ matchId: fixture.id, ...(typeof m.fixtureKey === 'string' && m.fixtureKey ? { fixtureKey: m.fixtureKey } : {}), version: Number(m.version || 140), sourceSeason, level, group, tour: Number(m.tour || m.day || 0), homeRank: Number(m.homeRank), awayRank: Number(m.awayRank), homeId: String(m.homeId), homeName: String(m.homeName || m.homeId), awayId: String(m.awayId), awayName: String(m.awayName || m.awayId), score: s, status: 'finished', isFinished: true, resolvedAt: m.resolvedAt || null });
   }
   const standings: Record<string, TeamRow[]> = {};
   for (const key of expectedGroups) {
