@@ -261,3 +261,30 @@ The dependency-audit job logs for run 52175128409 were read directly. The previo
 - `tests/match-engine-routing.test.mjs` verifies authoritative match handlers route through the single shared Match Engine and that supplied snapshots remain deterministic.
 - `tests/match-settlement-emulator.integration.test.mjs` verifies the autonomous league settlement path end-to-end in Emulator when executed with the required environment. The source was reviewed here; the test was not run during this audit turn.
 - `tests/match-economy-idempotency.test.mjs` and `tests/match-economy-emulator.integration.test.mjs` cover receipt identity, replay, balance validation and concurrent duplicate revenue calls for the dedicated helper.
+
+
+
+## Economy audit tranche — 2026-12-28
+
+### Idempotency and transaction controls reviewed
+
+- The dedicated Shop premium flow in `src/app/actions/shop.ts` requires a client operation ID, validates its format, scopes the receipt to the authenticated UID and operation, and atomically writes the profile debit, ledger entry and receipt. The Shop page persists the pending entitlement operation ID in localStorage and reuses it on retry until success.
+- The legacy `purchasePremiumAction(idToken)` in `src/app/actions/economy.ts` remains a separate exported Server Action. It deducts 5,000 crystals and appends a random-ID ledger row without an idempotency receipt. `src/app/lib/store.tsx` still imports it and exposes a provider method that invokes it. The dedicated Shop UI uses the receipt-backed action. The provider method's active UI consumer was not established in this pass, but the exported Server Action remains callable by an authenticated client. FR-GI-013 therefore remains a Medium code-path risk; do not describe the Shop's normal purchase path as affected.
+- `processFinancialOperation` in `src/app/actions/finances-server.ts` authenticates the actor, validates a bounded amount and currency enum, rejects all non-negative amounts, scopes a stable receipt and ledger key to the UID, and atomically updates the balance, ledger and receipt. It cannot be used as a client-controlled credit mint through the reviewed action.
+- Daily rewards use a deterministic per-user/per-Moscow-date receipt and deterministic ledger document IDs. The profile update, credit/crystal ledger entries and receipt are committed in one Firestore transaction. Replays return the receipt result or an already-claimed response.
+- Player-care purchases use an operation-scoped ledger document, validate that a repeated key represents the same currency, amount, operation and target, and atomically persist the profile mutation, balance debit and result receipt.
+- Infrastructure construction and arena-capacity expansion run inside profile transactions and write the debit and ledger together. `getConstructionStartBlocker` rejects any pending or in-progress construction, preventing a repeated request from charging again while the first project is active. These actions do not expose a caller-supplied price; the server computes the quote from the current level/profile.
+- Transfer-market settlement and Pyramid Cup prize settlement were previously reviewed as transactionally guarded and receipt-keyed; no new contrary evidence was found in this tranche.
+
+### FR-GI-017 — Legacy premium action remains a non-idempotent callable surface
+
+- Severity: Medium; code-path risk confirmed, active UI reachability not established.
+- This is the clarified status of FR-GI-013, not a second issue. The legacy action is still exported and imported into the global store provider. A retry or repeated direct invocation can debit another 5,000 crystals and extend VIP again because the action has no stable operation key or receipt.
+- The dedicated Shop page uses the safer receipt-backed action and a persistent operation ID. Keep that path unchanged.
+- Recommended remediation: after a complete call-site check, remove the legacy provider method and export if unused; otherwise route the provider method through the same receipt-backed action and require a stable operation ID. Add a replay test before closing this finding.
+
+### Economy review limitations
+
+- No confirmed defect was found in the reviewed daily-reward, player-care, generic financial-debit, construction-start or capacity-expansion transaction paths.
+- This was a source review only. The relevant Emulator tests were not run here, and the ledger was not reconciled against a disposable database snapshot. Do not treat this as proof that every economy writer is correct.
+- Remaining audit targets: staff payroll and player salaries, match revenue and bonuses, season rewards, sponsor income, club bankruptcy/negative-balance policy, all remaining direct balance writers, and full ledger-to-profile reconciliation under concurrent retries.
