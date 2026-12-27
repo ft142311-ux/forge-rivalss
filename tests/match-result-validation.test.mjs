@@ -59,7 +59,7 @@ test('existing series scores outside their format are rejected', () => {
 
 test('Match Engine uses the remaining-game contract instead of replaying the full format', () => {
   const source = readFileSync(new URL('../src/app/lib/match-simulation.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes("import { getRemainingSeriesGames } from './match-series-progress';"));
+  assert.ok(source.includes("import { getRemainingSeriesGames, resolveBestOfFormat } from './match-series-progress';"));
   assert.ok(source.includes('const remainingGames=getRemainingSeriesGames(bestOf,{a:winsA,b:winsB});'));
   assert.ok(source.includes('for(let i=0;i<remainingGames;i++)'));
   assert.ok(source.includes('const gameNumber=winsA+winsB+i+1;'));
