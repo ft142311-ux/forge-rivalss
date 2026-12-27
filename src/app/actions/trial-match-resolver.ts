@@ -352,6 +352,10 @@ export async function resolveDueTrialMatches(cronSecret: string) {
   let undated = 0;
   let endReached = false;
   const dueMatchesByUid = new Map<string, string[]>();
+  const undatedMatchIds: string[] = [];
+  const retryMatchIds = Array.isArray(cursorSnap.data()?.pendingRetryMatchIds)
+    ? cursorSnap.data()!.pendingRetryMatchIds.filter((id: unknown): id is string => typeof id === 'string').slice(0, 500)
+    : [];
 
   while (scanned < scanLimit && !endReached) {
     const batchSize = Math.min(pageSize, scanLimit - scanned);
@@ -372,7 +376,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
       scanned++;
       if (isTrialMatchTerminal(match)) continue;
       const dueAt = startTimeMs(match);
-      if (!Number.isFinite(dueAt)) { undated++; continue; }
+      if (!Number.isFinite(dueAt)) { undated++; undatedMatchIds.push(doc.id); continue; }
       if (dueAt > nowMs) continue;
       if (match?.isTrial !== true || typeof match?.homeId !== 'string' || !match.homeId) continue;
       const matchIds = dueMatchesByUid.get(match.homeId) || [];
@@ -383,16 +387,25 @@ export async function resolveDueTrialMatches(cronSecret: string) {
     endReached = page.size < batchSize;
   }
 
-  // Persist the scan position so large collections are covered fairly across
-  // minute ticks instead of restarting at the first page forever.
-  await cursorRef.set({
-    lastDocumentId: endReached ? null : cursorId,
-    updatedAt: FieldValue.serverTimestamp(),
-    lastScanCount: scanned,
-  }, { merge: true });
+  // Requeue previously failed/undated records before the next page can move on.
+  if (retryMatchIds.length) {
+    const retryDocs = await Promise.all(retryMatchIds.map(id => db.collection(MATCH_COLLECTIONS.trial).doc(id).get()));
+    for (const doc of retryDocs) {
+      if (!doc.exists) continue;
+      const match = doc.data() as any;
+      if (match?.isTrial !== true || match?.isFinished === true || typeof match?.homeId !== 'string' || !match.homeId) continue;
+      const dueAt = startTimeMs(match);
+      if (!Number.isFinite(dueAt)) { undated++; undatedMatchIds.push(doc.id); continue; }
+      if (dueAt > nowMs) continue;
+      const ids = dueMatchesByUid.get(match.homeId) || [];
+      if (!ids.includes(doc.id)) ids.push(doc.id);
+      dueMatchesByUid.set(match.homeId, ids);
+    }
+  }
 
   let resolved = 0, skipped = 0, expired = 0, failed = 0;
-  const errors: Array<{ uid: string; error: string }> = [];
+  const errors: Array<{ uid: string; matchId?: string; error: string }> = [];
+  const failedMatchIds = new Set<string>();
   for (const [uid, matchIds] of dueMatchesByUid) {
     try {
       const result = await resolveDueTrialMatchesForUid(uid, matchIds);
@@ -400,12 +413,24 @@ export async function resolveDueTrialMatches(cronSecret: string) {
       skipped += result.skipped;
       expired += result.expired;
       failed += result.failed;
-      for (const entry of result.errors) errors.push({ uid, error: entry.error });
+      for (const entry of result.errors) {
+        errors.push({ uid, matchId: entry.matchId, error: entry.error });
+        failedMatchIds.add(entry.matchId);
+      }
     } catch (error: any) {
       failed++;
+      matchIds.forEach(id => failedMatchIds.add(id));
       errors.push({ uid, error: String(error?.message || 'TRIAL_MATCH_SWEEP_FAILED').slice(0, 120) });
     }
   }
+
+  const pendingRetryMatchIds = [...new Set([...failedMatchIds, ...undatedMatchIds])].slice(0, 500);
+  await cursorRef.set({
+    lastDocumentId: endReached ? null : cursorId,
+    pendingRetryMatchIds,
+    updatedAt: FieldValue.serverTimestamp(),
+    lastScanCount: scanned,
+  }, { merge: true });
 
   return {
     success: failed === 0 && undated === 0,
