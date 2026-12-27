@@ -90,8 +90,8 @@ async function repairGroup(db:any, season:number, level:number, group:number, se
     const fixtureKey=buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(m.tour),Number(m.homeRank),Number(m.awayRank)]);
     const existingMatch=existingByFixtureKey.get(fixtureKey);
     const id=existingMatch?.id||allocated.get(fixtureKey);
-    if(existingMatch&&!/^[0-9]+$/.test(existingMatch.id)) throw new Error('LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL');
-    if(typeof id!=='string'||!/^[0-9]+$/.test(id)) throw new Error('LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING');
+    if(existingMatch&&!/^[1-9][0-9]*$/.test(existingMatch.id)) throw new Error('LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL');
+    if(typeof id!=='string'||!/^[1-9][0-9]*$/.test(id)) throw new Error('LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING');
     if(!existingMatch) { writes.push({ref:db.collection('matches_v2').doc(id),data:{...m,id,matchId:id,fixtureKey},options:{merge:true}}); created++; }
   }
   await lease.commit(writes);
