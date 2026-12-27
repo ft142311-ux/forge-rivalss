@@ -278,6 +278,7 @@ test('Pyramid Cup opening round and later rounds allocate shared numeric public 
   assert.match(cup, /const firstRoundAllocations = await allocateNumericMatchIds/);
   assert.match(cup, /const allocations = await allocateNumericMatchIds/);
   assert.match(cup, /buildMatchFixtureKey\('pyramid-cup'/);
+  assert.match(cup, /String\(pairing\.home\.id\), String\(pairing\.away\.id\)/);
   assert.match(cup, /id: pairing\.matchId, matchId: pairing\.matchId, fixtureKey: pairing\.fixtureKey/);
   assert.match(cup, /CUP_STAGE_PUBLIC_MATCH_ID_INVALID/);
   assert.match(cup, /CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL/);
