@@ -297,10 +297,23 @@ exports.initializeClub = functions.region('us-central1').https.onCall(async (dat
         updatedAt: serverTimestamp()
       });
 
-      t.delete(botPlayerRef);
+      if (matchPlan.retainBotProfile && botPlayerSnap.exists) {
+        // The bot no longer owns a league slot, but remains as a frozen
+        // participant dependency for already-due/processing/undated fixtures.
+        // The match supervisor can finish those fixtures without PLAYER_NOT_FOUND.
+        t.update(botPlayerRef, {
+          detachedFromLeagueSlot: true,
+          detachedForRegistrationUid: userId,
+          detachedAt: serverTimestamp(),
+          pendingMatchIds: matchPlan.retainedMatchIds || [],
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        t.delete(botPlayerRef);
+      }
 
       // Completed fixtures are historical evidence and remain unchanged.
-      // Only future fixtures are rebound to the newly provisioned club.
+      // Only safely future fixtures are rebound to the newly provisioned club.
       for (const update of matchPlan.updates) {
         const matchDoc = matchesSnap.docs.find(doc => doc.id === update.matchId);
         if (matchDoc) t.update(matchDoc.ref, update.patch);
