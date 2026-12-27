@@ -263,3 +263,25 @@ test('tournament public ID allocation remains outside the stage commit transacti
   const transaction = action.indexOf('async function commitTournamentStageTransition');
   assert.ok(allocation > transaction, 'stage transition allocator helper must be called by advanceTournament, not inside the transaction');
 });
+
+
+test('Pyramid Cup opening round and later rounds allocate shared numeric public Match IDs', () => {
+  const cup = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
+  assert.match(cup, /const firstRoundAllocations = await allocateNumericMatchIds/);
+  assert.match(cup, /const allocations = await allocateNumericMatchIds/);
+  assert.match(cup, /buildMatchFixtureKey\('pyramid-cup'/);
+  assert.match(cup, /id: pairing\.matchId, matchId: pairing\.matchId, fixtureKey: pairing\.fixtureKey/);
+  assert.match(cup, /CUP_STAGE_PUBLIC_MATCH_ID_INVALID/);
+  assert.match(cup, /CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL/);
+});
+
+test('Pyramid Cup overdue-match handling never manufactures a score or winner', () => {
+  const cup = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
+  const start = cup.indexOf('async function leaveCupMatchUnresolved');
+  const end = cup.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start);
+  const handler = cup.slice(start, end);
+  assert.match(handler, /return false/);
+  assert.doesNotMatch(handler, /winnerId|scoreA|scoreB|playedAt|resolvedAt|technicalDecision/);
+  assert.match(cup, /await leaveCupMatchUnresolved/);
+});
