@@ -374,6 +374,11 @@ test('deep match inventory can read only the isolated Beta project or the explic
   assert.match(audit, /PROJECT_ID !== BETA_PROJECT_ID/);
   assert.match(audit, /serviceAccount\.project_id !== BETA_PROJECT_ID/);
   assert.match(audit, /Cloud Beta audit refuses any Firestore Emulator host/);
+  assert.match(audit, /match_id_registry_v1/);
+  assert.match(audit, /duplicateRegistryPublicIds/);
+  assert.match(audit, /matchRegistryMismatches/);
+  assert.match(audit, /sequenceBehindRegistry/);
+  assert.match(audit, /documentHashValid/);
   assert.match(audit, /READ ONLY/);
   assert.doesNotMatch(audit, /\.collection\([^)]*\)\.doc\([^)]*\)\.(?:set|create|update|delete)\s*\(/);
 });
