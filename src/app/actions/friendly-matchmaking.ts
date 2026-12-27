@@ -14,6 +14,7 @@ import { assertCronSecret } from '@/lib/server-cron-auth';
 import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { getManagerMatchXp, isEligibleManagerProfile, tryCreateManagerXpAward } from '@/app/lib/manager-progression';
+import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 
 const LOBBY_TTL_MS = 5 * 60 * 1000;
@@ -249,6 +250,23 @@ export async function respondFriendlyChallengeAction(
   const lobbyRef = db.collection('friendly_lobbies_v3').doc(uid);
   const now = Date.now();
 
+  // Reserve the canonical ID from the immutable challenge generation. If the
+  // acceptance transaction retries, the registry returns the same ID.
+  const challengeSnap = await lobbyRef.get();
+  const challenge = challengeSnap.data() || {};
+  if (!challengeSnap.exists || challenge.hostId !== uid ||
+      challenge.status !== 'challenged' || !challenge.challengerId) {
+    throw new Error('NO_PENDING_FRIENDLY_CHALLENGE');
+  }
+  const challengedAtMs = timestampToMillis(challenge.challengedAt);
+  if (!Number.isFinite(challengedAtMs) || challengedAtMs <= 0) {
+    throw new Error('FRIENDLY_CHALLENGE_GENERATION_MISSING');
+  }
+  const fixtureKey = `friendly:lobby:${uid}:challenger:${String(challenge.challengerId)}:challenged-at:${challengedAtMs}`;
+  const [{ matchId: reservedMatchId }] = decision === 'accept'
+    ? await allocateNumericMatchIds(db, [{ fixtureKey }])
+    : [{ matchId: '' }];
+
   const result = await db.runTransaction(async (t) => {
     await assertStagingSeasonOneResetNotInProgress(t, db);
     const lobbySnap = await t.get(lobbyRef);
@@ -287,7 +305,7 @@ export async function respondFriendlyChallengeAction(
     await assertFriendlyAvailabilityInTransaction(t, db, challengerId);
     if (!hostSnap.exists || !challengerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
 
-    const matchRef = db.collection('friendly_matches_v1').doc();
+    const matchRef = db.collection('friendly_matches_v1').doc(reservedMatchId);
     const scheduledStartAt = Timestamp.fromMillis(now + MATCH_DELAY_MS);
     const hostData = hostSnap.data() || {};
     const challengerData = challengerSnap.data() || {};
