@@ -57,7 +57,7 @@ function collectMatchReferences(value, path, output) {
   }
   for (const [key, child] of Object.entries(value)) {
     const childPath = path ? \`\${path}.\${key}\` : key;
-    if (/^(matchId|matchIds|relatedMatchId|sourceMatchId|fixtureMatchId|lastMatchId|previousMatchId)$/i.test(key)) {
+    if (/match(?:_|-)?ids?$/i.test(key)) {
       const values = Array.isArray(child) ? child : [child];
       for (const item of values) {
         if ((typeof item === 'string' || typeof item === 'number') && String(item).trim()) {
@@ -139,7 +139,6 @@ async function main() {
   const missingFixtureKeys = matches.filter(match => !match.fixtureKey);
   const sequenceSnap = await db.collection('system_v1').doc('match_id_sequence_v1').get();
   const sequence = sequenceSnap.exists ? sequenceSnap.data() || {} : null;
-  const referenceValues = new Set(references.map(reference => reference.value));
   const unmatchedReferences = references.filter(reference => !byPublicId.has(reference.value));
 
   console.log(JSON.stringify({
