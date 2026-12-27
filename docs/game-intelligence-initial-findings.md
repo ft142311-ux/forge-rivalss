@@ -119,3 +119,24 @@ A source patch is not a verified fix until the relevant test suite and build pas
 - CodeQL: in progress at the time of this report refresh.
 - Dependency vulnerability audit: failed on both root and Control jobs due to reported high/critical advisories.
 - No dependency upgrades were applied in this pass. Lockfiles and runtime compatibility need a deliberate, tested upgrade rather than an automatic force-fix.
+
+
+### FR-GI-009 — Legacy Premium purchase action is not idempotent
+
+- Severity: Medium
+- Status: Confirmed in source; legacy reachability is limited but the server action remains exported
+- File: `src/app/actions/economy.ts` (`purchasePremiumAction`)
+- Evidence: The action deducts 5,000 crystals and extends `premiumUntil` inside a transaction, but writes its ledger entry to a random document ID and has no operation ID or receipt. Repeating the same request after a timeout can charge the user again and extend Premium again.
+- Important distinction: The current Shop page uses `purchasePremiumShopAction` in `src/app/actions/shop.ts`, which requires a client-generated operation ID, persists it in localStorage, and writes a matching `shop_operation_receipts` receipt in the same transaction. The old action is imported by the global store provider, but repository search found no active UI call site for that provider method. This lowers likelihood, but does not make the exported server action safe.
+- Recommendation: Retire the legacy action or route it through the same receipt-backed idempotent implementation. Remove the unused provider method/import only after confirming no external consumers rely on it. Add a retry test proving two calls with the same operation ID debit crystals only once.
+- No code change made yet: keep this as a contained compatibility cleanup, not a reason to alter the current Shop flow.
+
+### FR-GI-010 — Several shop mutations lack durable idempotency
+
+- Severity: Medium
+- Status: Confirmed in source; call-site/retry behavior varies by action
+- Files: `src/app/actions/shop.ts`
+- Evidence: `purchaseLicenseAction`, `purchasePremiumShopAction`, `purchaseDiamondPackAction`, `exchangeCrystalsForCreditsAction`, and `createShopPlayerAction` use operation receipts. In contrast, `changeClubNameAction` and `changeClubCountryAction` deduct crystals and write ledger entries with random document IDs but accept no operation ID or receipt.
+- Impact: Repeated requests after a client timeout can potentially charge more than once for the same rename/country-change intent. Repeated same-name/same-country requests are partly guarded by the unchanged-value check, but concurrent or changed-value retries can still create duplicate charges or confusing state transitions.
+- Recommendation: Introduce operation IDs and transaction receipts for both mutations, with request fingerprint validation. Preserve the existing no-op checks. Add concurrent retry tests for same operation ID and distinct operation IDs.
+- No code change made yet; UI call sites and intended pricing semantics need review before changing the action contract.
