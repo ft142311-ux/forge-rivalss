@@ -473,7 +473,21 @@ test('market expiry scheduler surfaces sanitized error-code counts from failed s
 test('global minute match route fails closed unless every resolver explicitly reports success', () => {
   const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
   for (const field of ['result', 'friendlyResult', 'associationResult', 'tournamentResult', 'pyramidCupResult', 'trialResult']) {
-    assert.ok(route.includes(`${field}?.success === true`) || (field === 'pyramidCupResult' && route.includes('(pyramidCupResult as any)?.success === true')), `missing strict success check for ${field}`);
+    assert.ok(route.includes(`${field}?.success === true`), `missing strict success check for ${field}`);
   }
   assert.doesNotMatch(route, /\?\.success !== false/);
+});
+
+
+test('one failed match resolver is isolated and does not prevent other supervision stages from running', () => {
+  const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /async function runTimedStage/);
+  assert.match(route, /return \{\s*success: false,/);
+  assert.match(route, /Promise\.all\(\[/);
+  assert.match(route, /resolveDueFriendlyMatches/);
+  assert.match(route, /resolveDueAssociationMatches/);
+  assert.match(route, /runTournamentCycle/);
+  assert.match(route, /runPyramidCupCycle/);
+  assert.match(route, /resolveDueTrialMatches/);
+  assert.match(route, /status: success \? 200 : 207/);
 });
