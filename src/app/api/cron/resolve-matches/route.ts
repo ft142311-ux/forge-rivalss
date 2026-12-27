@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     console.info(`[CRON TIMING] resolve-matches completed in ${totalMs}ms`);
     const success = result?.success !== false && friendlyResult?.success !== false &&
       associationResult?.success !== false && tournamentResult?.success !== false &&
-      pyramidCupResult?.success !== false && pyramidCupResult?.integrityFailed !== true &&
+      (pyramidCupResult as any)?.success !== false && pyramidCupResult?.integrityFailed !== true &&
       pyramidCupResult?.incompatibleFormat !== true;
     return NextResponse.json({
       ...result,
