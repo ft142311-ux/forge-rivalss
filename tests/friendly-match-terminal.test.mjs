@@ -30,3 +30,17 @@ test('friendly entry points reuse the same terminal predicate before attempting 
   assert.match(source, /if \(isFriendlyMatchTerminal\(match\)\) return \{ success: true, started: false, finished: true, matchId \}/);
   assert.match(source, /isFriendlyMatchTerminal\(match\) \|\| !scheduledAtMs/);
 });
+
+
+test('global Friendly and Association sweeps report scheduled fixtures with missing or invalid timestamps', () => {
+  const friendlyStart = source.indexOf('export async function resolveDueFriendlyMatches(cronSecret: string)');
+  const associationStart = source.indexOf('export async function resolveDueAssociationMatches(cronSecret: string)');
+  assert.ok(friendlyStart >= 0 && associationStart > friendlyStart);
+  const friendly = source.slice(friendlyStart, associationStart);
+  const association = source.slice(associationStart);
+  for (const resolver of [friendly, association]) {
+    assert.match(resolver, /!Number\.isFinite\(scheduledAtMs\) \|\| scheduledAtMs <= 0/);
+    assert.match(resolver, /SCHEDULED_MATCH_MISSING_VALID_START_TIME/);
+    assert.match(resolver, /if \(scheduledAtMs > nowMs\) continue/);
+  }
+});
