@@ -3,6 +3,7 @@ import { resolveDailyMatches } from '@/app/actions/autonomous-cycle';
 import { resolveDueAssociationMatches, resolveDueFriendlyMatches } from '@/app/actions/friendly-matchmaking';
 import { runTournamentCycle } from '@/app/actions/tournament-system';
 import { runPyramidCupCycle } from '@/app/actions/cup-engine';
+import { resolveDueTrialMatches } from '@/app/actions/trial-match-resolver';
 import { ensureSeasonCalendar } from '@/app/actions/season-calendar';
 import { calendarBlockedResult, isCalendarReady } from '@/app/actions/season-calendar-gate';
 import { isCronAuthorized } from '../cron-auth';
@@ -43,12 +44,13 @@ export async function GET(request: Request) {
     // League settlement is gated by the canonical season calendar, but social
     // and tournament matches have isolated collections and must keep resolving
     // when calendar maintenance is temporarily blocked.
-    const [result, friendlyResult, associationResult, tournamentResult, pyramidCupResult] = await Promise.all([
+    const [result, friendlyResult, associationResult, tournamentResult, pyramidCupResult, trialResult] = await Promise.all([
       runTimedStage('resolveDailyMatches', leagueStage),
       runTimedStage('resolveDueFriendlyMatches', () => resolveDueFriendlyMatches(cronSecret)),
       runTimedStage('resolveDueAssociationMatches', () => resolveDueAssociationMatches(cronSecret)),
       runTimedStage('runTournamentCycle', () => runTournamentCycle(cronSecret)),
       runTimedStage('runPyramidCupCycle', () => runPyramidCupCycle()),
+      runTimedStage('resolveDueTrialMatches', () => resolveDueTrialMatches(cronSecret)),
     ]);
 
     const totalMs = Date.now() - requestStartedAt;
@@ -56,6 +58,7 @@ export async function GET(request: Request) {
     const success = result?.success !== false && friendlyResult?.success !== false &&
       associationResult?.success !== false && tournamentResult?.success !== false &&
       (pyramidCupResult as any)?.success !== false && pyramidCupResult?.integrityFailed !== true &&
+      trialResult?.success !== false &&
       pyramidCupResult?.incompatibleFormat !== true;
     return NextResponse.json({
       ...result,
@@ -65,6 +68,7 @@ export async function GET(request: Request) {
       association: associationResult,
       tournaments: tournamentResult,
       pyramidCup: pyramidCupResult,
+      trial: trialResult,
       calendar: calendarReady ? calendar : calendarBlockedResult(calendar),
       calendarReady,
       diagnostics: { totalMs },
