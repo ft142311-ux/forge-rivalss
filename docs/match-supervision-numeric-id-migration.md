@@ -219,3 +219,12 @@ This is preparation only: `cw-basket.ts` still uses its existing random document
 5. On a race, leave the reservation unused but never recycle it; retries of the same two generations reuse it, while a new generation receives a new ID.
 
 The final transaction and its concurrency tests remain outstanding. No CW queue documents or match records were written.
+
+
+## Validation refresh — 2026-12-27
+
+The push workflow for commit `8730a54927a7b034fbe62aac0831232baf9be691` completed successfully in GitHub Actions run [52133650592](https://github.com/ft142311-ux/forge-rivalss/actions/runs/52133650592). The allocator unit-test step and TypeScript validation step both completed with success. This validates the allocator/helper/test/documentation state on that commit; it does not validate any CW Basket, tournament, cup, or league integration because those writers have not yet been changed, and it is not a Firestore Emulator test.
+
+The dedicated test command is configured as `node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs`, avoiding the default `server-only` export-condition failure. The general `npm test` command has not been changed.
+
+The feature branch comparison currently reports 27 commits ahead of `feature/beta-fresh-season-one` and 0 behind. The branch remains isolated; no merge, deployment, sequence initialization, migration, or Firestore writes were performed.
