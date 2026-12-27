@@ -6,7 +6,7 @@ import { getControlAuth } from '../lib/firebase-client';
 
 type CupControl = { success?: boolean; exists?: boolean; error?: string; season?: number; cupId?: string; name?: string; status?: string; currentRound?: number; totalRounds?: number; participants?: number; totalMatches?: number; actualPairings?: number; finishedMatches?: number; scheduledMatches?: number; fixtureDocuments?: number; dedicatedFixtureDocuments?: number; legacyFixtureDocuments?: number; winner?: { id: string; name: string } | null; healthy?: boolean; issues?: string[]; rounds?: Array<{ round: number; expectedMatches: number; pairingCount: number; finished: number; scheduled: number; missingFixtures: number; resultMismatches: number; matches: Array<{ id: string; index: number; matchId: string | null; status: string; home: { id: string; name: string } | null; away: { id: string; name: string } | null; scoreA: number | null; scoreB: number | null; winnerId: string | null; technicalDecision: boolean; fixtureStatus: string; startAt: string | null; storage: string | null; reportStatus: string | null }> }> };
 
-type SeasonControl = { success?: boolean; error?: string; season?: number; phase?: string; worldReady?: boolean; schedulerPaused?: boolean; healthy?: boolean; updatedAt?: string; globalMatchIds?: { registryEntries: number; invalidRegistryIds: number; duplicateGlobalIds: number; registryHashMismatches: number; sequenceHealthy: boolean; nextId: string | null }; league?: { expectedMatches: number; actualMatches: number; finishedMatches: number; unfinishedMatches: number; missingMatches: number; tables: number; expectedTables: number; slots: number; expectedSlots: number; invalidNumericIds: number; duplicateIds: number } };
+type SeasonControl = { success?: boolean; error?: string; season?: number; phase?: string; worldReady?: boolean; schedulerPaused?: boolean; healthy?: boolean; updatedAt?: string; recentActions?: Array<{ id: string; action: string; season: number; actorUid: string; schedulerPaused: boolean; createdAt: string | null }>; globalMatchIds?: { registryEntries: number; invalidRegistryIds: number; duplicateGlobalIds: number; registryHashMismatches: number; sequenceHealthy: boolean; nextId: string | null }; league?: { expectedMatches: number; actualMatches: number; finishedMatches: number; unfinishedMatches: number; missingMatches: number; tables: number; expectedTables: number; slots: number; expectedSlots: number; invalidNumericIds: number; duplicateIds: number } };
 
 type Overview = {
   success?: boolean; network?: string; error?: string; playersTotal?: number; registeredHumans?: number; playersOnline?: number;
@@ -185,6 +185,20 @@ export default function ControlHome() {
           <span style={muted}>Пауза действует на следующие запуски оркестратора. Текущий уже выполняющийся запуск не прерывается.</span>
         </div>
         <p style={{ ...muted, marginBottom: 0 }}>Проверка расписания охватывает канонические матчи лиги. Кубки и другие соревнования отображаются отдельно.</p>
+        <div style={{ ...panel, marginTop: 14 }}>
+          <strong>Журнал действий администратора</strong>
+          {!seasonControl.recentActions?.length
+            ? <p style={muted}>Записей пока нет.</p>
+            : <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+              {seasonControl.recentActions.map(item => <div key={item.id} style={{ borderTop: '1px solid #263449', paddingTop: 8, fontSize: 13 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <strong>{item.action === 'pause' ? 'Пауза сезонного цикла' : item.action === 'resume' ? 'Возобновление сезонного цикла' : item.action}</strong>
+                  <span style={muted}>{item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Время недоступно'}</span>
+                </div>
+                <div style={muted}>Сезон {item.season} · {item.schedulerPaused ? 'Пауза включена' : 'Пауза выключена'} · UID: {item.actorUid || '—'}</div>
+              </div>)}
+            </div>}
+        </div>
       </section>}
       {cup && <section style={{ marginTop: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
