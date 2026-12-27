@@ -10,7 +10,7 @@ import { isCronAuthorized } from '../cron-auth';
 
 export const maxDuration = 300;
 
-async function runTimedStage<T>(stage: string, task: () => Promise<T>): Promise<T> {
+async function runTimedStage<T>(stage: string, task: () => Promise<T>): Promise<T | { success: false; error: string }> {
   const startedAt = Date.now();
   console.info(`[CRON TIMING] ${stage} started`);
   try {
@@ -19,7 +19,10 @@ async function runTimedStage<T>(stage: string, task: () => Promise<T>): Promise<
     return result;
   } catch (error) {
     console.error(`[CRON TIMING] ${stage} failed after ${Date.now() - startedAt}ms`, error);
-    throw error;
+    return {
+      success: false,
+      error: String((error as any)?.message || `${stage.toUpperCase()}_FAILED`).slice(0, 240),
+    };
   }
 }
 
@@ -31,9 +34,11 @@ export async function GET(request: Request) {
   }
 
   console.info('[CRON TIMING] resolve-matches request started');
-  try {
-    const calendar = await runTimedStage('ensureSeasonCalendar', () => ensureSeasonCalendar());
-    const calendarReady = isCalendarReady(calendar);
+  const calendarResult = await runTimedStage('ensureSeasonCalendar', () => ensureSeasonCalendar());
+  const calendar = calendarResult && typeof calendarResult === 'object' && 'error' in calendarResult
+    ? null
+    : calendarResult;
+    const calendarReady = calendar !== null && isCalendarReady(calendar);
     // The league resolver has its own transaction-level season, reset and
     // rollover fences. A calendar diagnostic must not prevent it from
     // settling due fixtures when the persisted local Season 1 timeline is
@@ -70,12 +75,10 @@ export async function GET(request: Request) {
       pyramidCup: pyramidCupResult,
       trial: trialResult,
       calendar: calendarReady ? calendar : calendarBlockedResult(calendar),
+      calendarError: calendarResult && typeof calendarResult === 'object' && 'error' in calendarResult ? calendarResult.error : null,
       calendarReady,
       diagnostics: { totalMs },
     }, { status: success ? 200 : 207 });
-  } catch (error: any) {
-    const totalMs = Date.now() - requestStartedAt;
-    console.error(`[CRON MATCH RESOLVE ERROR] failed after ${totalMs}ms:`, error?.stack || error?.message || error);
-    return NextResponse.json({ success: false, error: 'MATCH_RESOLUTION_FAILED', diagnostics: { totalMs } }, { status: 500 });
-  }
+  const totalMs = Date.now() - requestStartedAt;
+  return NextResponse.json({ success: false, error: 'MATCH_RESOLUTION_FAILED', diagnostics: { totalMs } }, { status: 500 });
 }
