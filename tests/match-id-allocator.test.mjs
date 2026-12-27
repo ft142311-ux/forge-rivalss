@@ -366,6 +366,17 @@ test('every active match creation domain is wired to the shared global allocator
 });
 
 
+test('deep match inventory can read only the isolated Beta project or the explicitly fenced emulator', () => {
+  const audit = readFileSync(new URL('../scripts/audit-nested-match-references.cjs', import.meta.url), 'utf8');
+  assert.match(audit, /AUDIT_TARGET === 'beta'/);
+  assert.match(audit, /BETA_PROJECT_ID = 'forge-rivals-beta'/);
+  assert.match(audit, /PROJECT_ID !== BETA_PROJECT_ID/);
+  assert.match(audit, /serviceAccount\.project_id !== BETA_PROJECT_ID/);
+  assert.match(audit, /Cloud Beta audit refuses any Firestore Emulator host/);
+  assert.match(audit, /READ ONLY/);
+  assert.doesNotMatch(audit, /\.collection\([^)]*\)\.doc\([^)]*\)\.(?:set|create|update|delete)\s*\(/);
+});
+
 test('read-only match ID inventory covers all canonical collections and refuses non-emulator targets', () => {
   const audit = readFileSync(new URL('../scripts/audit-match-type-separation.cjs', import.meta.url), 'utf8');
   for (const collection of [
