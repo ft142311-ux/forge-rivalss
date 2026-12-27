@@ -260,3 +260,33 @@ Tournament Match Engine invocation uses the numeric public Match ID. The `tourna
 - Existing match inventory/backfill and global registry initialization are not performed.
 - No Firestore data writes, sequence initialization, migration, deployment, merge, or Production operations were performed.
 - The allocator workflow triggered by the latest code commits was pending at the last status check; no PASS is claimed for those commits yet.
+
+
+## Pyramid Cup ID integration and result integrity — 2026-12-27
+
+### Numeric Match IDs
+
+Pyramid Cup now reserves public IDs from the same global allocator for:
+- Opening-round fixtures (56 pairings).
+- Every subsequently generated round (32, 16, 8, 4, 2, and final fixtures).
+
+Fixture keys are stable and scoped by cup ID/season, round, and pairing index. Match documents store the same numeric string in `id` and `matchId`, plus `fixtureKey`. Bracket pairings carry that same public ID. Allocation occurs before the bracket transaction; the transaction revalidates the current round and canonical pairing participants before publishing fixtures.
+
+Prepared-cup validation now checks numeric public IDs and resolves fixture documents by the bracket's public ID. Recovery refuses to silently rewrite legacy textual IDs and returns `CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL` until an explicit inventory/backfill plan maps historical references safely. This is intentional fail-closed behavior.
+
+### No fabricated results
+
+Removed the old deadline fallback behavior that could:
+- Award a winner by seed after a completed draw.
+- Invent a score and winner when Match Core missed a deadline.
+- Write synthetic `playedAt`/`resolvedAt` timestamps and technical-decision flags.
+
+The overdue handler now leaves the match unresolved. The bracket remains on the current round until Match Core persists a real valid result. No score, winner, or played timestamp is fabricated.
+
+### Validation status
+
+Added source-level regression tests for Cup allocator use, numeric bracket identity, legacy-backfill fail-closed behavior, and the no-fabricated-result contract. The CI run triggered by commit `161e0d44cdab7a7f2cf3a447aa3345e346732dcd` was still pending at the last poll; no PASS is claimed for that run.
+
+### Remaining
+
+League calendar and repair writers still generate legacy textual IDs. Historical Cup/League ID backfill, registry initialization, Firestore Emulator concurrency tests, and full end-to-end regression remain outstanding. No Firestore data writes, sequence initialization, migrations, deployment, merge, or Production operations were performed.
