@@ -386,3 +386,36 @@ The previous Finance note needs a precision correction based on tracing the actu
 - Recommendation: Do not invent or implement liquidation mechanics during a code audit. First decide the intended product rule: (A) no club liquidation, in which case replace the copy with an accurate liquidity/insolvency warning; or (B) an actual bankruptcy system, in which case define the authoritative trigger, match-count semantics, debt/arrears model, grace period, recovery path, and protected server-side enforcement. Then add state-machine and Emulator tests before changing UI or balance behavior.
 - No gameplay rules or balances were changed.
 
+
+
+
+### Economy writer map correction — payroll and premium renewal — 2026-12-28
+
+A fresh direct read of the current branch corrected two earlier assumptions and strengthened one finding.
+
+#### Payroll: only the Foundation worker is active in the autonomous daily cycle
+
+- `src/app/actions/autonomous-cycle.ts` currently sets `const salariesPaid = 0` and explicitly documents that salaries are processed by `foundation-cycle` at 00:00 MSK. The earlier note claiming that this file still has a separate active salary-settlement path was stale and is withdrawn.
+- `src/app/api/cron/daily-settlement/route.ts` invokes both match settlement and `runFoundationDailyCycle`; the dedicated Foundation cron route also invokes the same worker. Both paths converge on the same per-manager daily cycle marker and salary receipt in one transaction. The worker's paired marker/receipt validation and deterministic Moscow-date key are intended to make same-day overlap/replay safe.
+- The active payroll writer found in this pass is therefore `src/app/actions/foundation-cycle.ts`, operating on `players_v14`. No second current payroll writer was confirmed in `autonomous-cycle.ts`.
+- The legacy finance duplicate's `salaryPayments` / `salaryLedger` display remains unverified as a live writer/contract. It must not be interpreted as proof of a second payroll process.
+
+#### Premium renewal: legacy provider path is confirmed reachable through the shared store API
+
+- `src/app/lib/store.tsx` imports `purchasePremiumAction`, defines `purchasePremium`, and includes it in the exported GameState context value. This is a real provider API path, not merely an unreferenced import.
+- The legacy action in `src/app/actions/economy.ts` authenticates the user and transactionally debits 5,000 crystals and extends the VIP period, but creates a random-ID `economy_transactions` row and has no operation receipt/idempotency key.
+- The newer `purchasePremiumShopAction` in `src/app/actions/shop.ts` does have a user-scoped `shop_operation_receipts` key, validates operation identity, and atomically records debit, ledger and receipt.
+- FR-GI-013 is upgraded from “reachability not established” to **confirmed reachable through the GameState provider contract**. The precise screen/component that invokes `purchasePremium()` was not identified in this pass, but any consumer of the provider method reaches the legacy action.
+- Risk: duplicate invocation or retry through the legacy provider can charge 5,000 crystals and extend premium more than once. This is a confirmed code-path idempotency gap; occurrence in production is not established.
+- Recommended narrow correction: route the provider method through the receipt-backed Shop action and give it a stable pending operation ID that is reused on retry; then remove the legacy action/import once repository-wide consumers and tests are updated. Do not generate a fresh operation ID for every retry.
+- No code or balance behavior was changed in this audit pass.
+
+#### Additional current writer observations
+
+- Daily reward credit and crystal grants use deterministic per-user/per-Moscow-date ledger document IDs plus a daily receipt, and update the profile and receipts atomically.
+- Crystal-to-credit exchange is restricted to fixed amounts (100 / 500 / 1,000 crystals), uses a user-scoped operation receipt, and atomically debits crystals / credits credits / writes ledger and receipt.
+- License purchase, Shop premium, Shop player creation, and emulator diamond grants use operation receipts. Production diamond pack orders remain pending and do not grant crystals before a payment confirmation flow.
+- Club rename and country change currently have no operation receipt, but their transactions check the canonical current value and return without another charge when the same requested value is replayed after success. No duplicate charge finding is raised for those actions.
+- Generic `processFinancialOperation` accepts only negative amounts (maximum absolute amount bounded by schema) and only the `credits` / `crystals` fields; it cannot mint a positive balance through its public client-callable contract.
+- Season awards and association creation are separate authoritative credit writers and create corresponding `economy_transactions` records in their transactions.
+
