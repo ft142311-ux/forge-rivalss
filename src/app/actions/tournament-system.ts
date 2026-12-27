@@ -10,6 +10,8 @@ import { hash32 } from '@/app/lib/hash-utils';
 import { buildMatchTeamSnapshot, createDeterministicBotSquad } from '@/app/lib/match-simulation';
 import { runMatchEngine } from '@/app/lib/match-engine';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
+import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 import { isTournamentMatchLeaseExpired, TOURNAMENT_MATCH_LEASE_MS } from '@/app/lib/tournament-match-lease';
 import { TOURNAMENT_MATCH_MAX_ATTEMPTS, TOURNAMENT_MATCH_RETRY_EXHAUSTED } from '@/app/lib/tournament-match-health';
 import { reconcileTournamentOperationalHealth } from '@/app/lib/tournament-cycle-health-firestore';
@@ -501,6 +503,22 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
       }
     }
 
+    // Reserve public numeric IDs before the initialization transaction.
+    // The tournament document ID is the immutable tournament generation; the
+    // internal nested document IDs remain implementation keys, not public IDs.
+    const tournamentGenerationId = String(tournament.generationId || tournamentId);
+    const groupFixtureKeys = matchWrites.map(item => buildMatchFixtureKey('tournament', [
+      tournamentId, tournamentGenerationId, 'groups', String(item.data.groupId),
+      Number(item.data.round), Number(item.data.index),
+    ]));
+    const groupAllocations = await allocateNumericMatchIds(db, groupFixtureKeys.map(fixtureKey => ({ fixtureKey })));
+    matchWrites.forEach((item, index) => {
+      item.data.internalFixtureId = item.id;
+      item.data.id = groupAllocations[index].matchId;
+      item.data.matchId = groupAllocations[index].matchId;
+      item.data.fixtureKey = groupAllocations[index].fixtureKey;
+    });
+
     // All participant, group, fixture and stage writes commit atomically after
     // the initialization token is revalidated. A reclaimed worker is fenced.
     await db.runTransaction(async (t: any) => {
@@ -732,14 +750,18 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         t.update(profileRef, { ...award.profilePatch, updatedAt: FieldValue.serverTimestamp() });
       });
 
-      // Tournament reports are stored separately from league and cup matches.
-      // Use a stable ID so retries cannot create duplicate reports for a fixture.
-      const reportId = `tournament_${tournamentId}_${matchId}`;
+      // The report projection uses the same public numeric Match ID as the
+      // nested fixture. The nested document path remains an internal key.
+      const reportId = String(m.matchId || '');
+      if (!/^[0-9]+$/.test(reportId)) throw new Error('TOURNAMENT_PUBLIC_MATCH_ID_INVALID');
       t.set(db.collection(MATCH_COLLECTIONS.tournament).doc(reportId), {
         id: reportId,
-          matchType: 'tournament',
+        matchId: reportId,
+        fixtureKey: String(m.fixtureKey || ''),
+        internalFixtureId: matchId,
+        matchType: 'tournament',
         tournamentId,
-        tournamentMatchId: matchId,
+        tournamentMatchId: reportId,
         tournamentName: String(m.tournamentName || tournamentId),
         stage: String(m.stage || ''),
         homeId: home.id,
