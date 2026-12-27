@@ -1073,7 +1073,10 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       ]);
       const existing = existingByFixtureKey.get(fixtureKey);
       const matchId = existing?.id || allocationByFixtureKey.get(fixtureKey);
-      if (typeof matchId !== 'string' || !/^[0-9]+$/.test(matchId) && !existing) {
+      if (existing && !/^[0-9]+$/.test(existing.id)) {
+        throw new Error('LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL');
+      }
+      if (typeof matchId !== 'string' || !/^[0-9]+$/.test(matchId)) {
         throw new Error('LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING');
       }
       const ref = db.collection('matches_v2').doc(matchId);
