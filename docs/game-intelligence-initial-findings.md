@@ -498,3 +498,42 @@ For branch head `401dc9b3cb12157d50d27bffe23208c9da4488b6`, the push-triggered w
 This confirms the first two workflows completed successfully for that exact head; it does not clear the dependency vulnerabilities or substitute for local/Emulator integration tests.
 
 - No application code, financial balances, Beta data, or Production data were changed in this follow-up.
+
+
+
+### Player-care and P2 management follow-up — 2026-12-28
+
+This pass corrected an earlier over-broad concern about paid player-care actions by tracing the current UI callers.
+
+#### Current player-care UI is receipt-backed
+
+- `src/app/roster/contracts/page.tsx` calls `purchasePlayerCareAction` from `src/app/actions/player-care.ts`, generating a UUID operation ID for each user-confirmed care purchase.
+- `src/app/roster/fatigue/page.tsx` calls `recoverSquadEnergyAction`, also with a UUID operation ID.
+- `player-care.ts` scopes the operation record to the authenticated UID and operation ID, validates currency/cost/type/target on replay, and atomically updates the profile plus a deterministic `economy_transactions/player_care_{uid}_{operationId}` record. Replays return the stored result with the current persisted balance.
+- Existing tests cover exact receipt replay, mismatched key reuse, balance refresh, roster safety, market-lock guards and utility-level recovery rules: `tests/player-care-utils.test.mjs`, `tests/player-care-roster-safety.test.mjs`.
+- Thus the active paid-care UI path is protected. The previous broad wording that "player care has no common idempotency" should not be read as describing these current UI flows.
+
+#### Legacy P2 actions remain exported but have no identified current UI caller
+
+- `p2-management.ts` still exports `recoverPlayerFatigueCreditsAction`, `recoverPlayerFatigueCrystalsAction`, `boostPlayerFormAction`, and `healPlayerAction`. They route through `mutateOwnedPlayer`, which creates a random ledger document and has no operation ID/receipt.
+- Repository search found no UI caller for these four exports. Current fatigue/contracts pages use `player-care.ts` instead.
+- The legacy mutations do enforce state preconditions (already-rested, form cap, injury state) in the same profile transaction, so an exact sequential retry after a successful operation normally fails its state precondition rather than charging again. Concurrent duplicate calls serialize on the profile transaction; the second attempt should re-read the changed player state and fail. This reduces the practical duplicate-charge risk for these specific mutations, although the lack of stable receipts still makes ambiguous outcomes and future behavior harder to reconcile.
+- `tests/p2-management-recovery-guards.test.mjs` asserts these state guards. It is source-level coverage, not an Emulator concurrency test.
+- Classification: legacy API consistency and observability gap; not a confirmed repeat-charge defect under the current state guards. Do not remove until all imports, dynamic calls and external contracts have been checked.
+
+#### Youth scouting is a separate unresolved legacy writer
+
+- `scoutYouthPlayerAction` in `p2-management.ts` deducts 25,000 credits, appends a generated candidate, and writes a random-ID `YOUTH_SCOUTING` ledger row in one transaction. It has no operation ID or receipt.
+- No current UI call site was found by repository search. No dedicated youth-scouting idempotency test was found in the focused test inventory.
+- Because the action appends a newly generated candidate on every successful call and does not have a one-time state precondition, repeated calls are intended to be repeatable purchases; an ambiguous network retry can charge twice and generate two candidates. This is a confirmed retry-safety gap in the exported action, with user-facing reachability not established.
+- Recommended before wiring or retaining it as a public UI action: add caller-persisted operation ID, deterministic receipt, and request-shape validation in the same transaction. A retry must return the original candidate and must not spend again.
+
+#### Shop and player-care test coverage status
+
+- `tests/shop-player-idempotency.test.mjs` checks the Shop player-creation receipt flow, client persistence of the pending operation ID, license sequential-transition guard, premium Shop receipt, diamond-pack request matching and crystal-exchange amount matching.
+- The tests reviewed here are Node source/utility tests. No disposable Firestore Emulator test for simultaneous player-care or scouting retries was identified in this focused inventory. Do not report Emulator concurrency as validated.
+
+#### Legacy VIP action remains a distinct reachable path
+
+- The GameState provider still exposes `purchasePremium` and invokes `purchasePremiumAction` from `economy.ts`, while the current Shop has the receipt-backed `purchasePremiumShopAction`.
+- The legacy action is therefore still reachable through the provider contract even though the primary Shop path is protected. This remains FR-GI-013 and should be consolidated onto the receipt-backed Shop action after checking all provider consumers and compatibility behavior.
