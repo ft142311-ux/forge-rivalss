@@ -60,11 +60,11 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
     const { uid } = await requireServerActor(idToken);
     const fixtureKey = `trial:${buildTrialMatchId(uid, requestId)}`;
     const db = getAdminDb();
-    const [{ matchId }] = await allocateNumericMatchIds(db, [{ fixtureKey }]);
-    const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
     const profileRef = db.collection('players_v14').doc(uid);
     const profileSnap = await profileRef.get();
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+    const [{ matchId }] = await allocateNumericMatchIds(db, [{ fixtureKey }]);
+    const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
 
     const profile: any = profileSnap.data() || {};
     const clubCreatedAtMs = getTrialMatchClubGeneration(profile);
