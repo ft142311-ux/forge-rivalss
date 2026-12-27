@@ -259,13 +259,16 @@ export async function respondFriendlyChallengeAction(
     throw new Error('NO_PENDING_FRIENDLY_CHALLENGE');
   }
   const challengedAtMs = timestampToMillis(challenge.challengedAt);
-  if (!Number.isFinite(challengedAtMs) || challengedAtMs <= 0) {
-    throw new Error('FRIENDLY_CHALLENGE_GENERATION_MISSING');
+  let fixtureKey = '';
+  let reservedMatchId = '';
+  if (decision === 'accept') {
+    if (!Number.isFinite(challengedAtMs) || challengedAtMs <= 0) {
+      throw new Error('FRIENDLY_CHALLENGE_GENERATION_MISSING');
+    }
+    fixtureKey = `friendly:lobby:${uid}:challenger:${String(challenge.challengerId)}:challenged-at:${challengedAtMs}`;
+    const [allocation] = await allocateNumericMatchIds(db, [{ fixtureKey }]);
+    reservedMatchId = allocation.matchId;
   }
-  const fixtureKey = `friendly:lobby:${uid}:challenger:${String(challenge.challengerId)}:challenged-at:${challengedAtMs}`;
-  const [{ matchId: reservedMatchId }] = decision === 'accept'
-    ? await allocateNumericMatchIds(db, [{ fixtureKey }])
-    : [{ matchId: '' }];
 
   const result = await db.runTransaction(async (t) => {
     await assertStagingSeasonOneResetNotInProgress(t, db);
