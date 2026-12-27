@@ -23,7 +23,7 @@ test('CW Basket pairing creates one canonical scheduled BO2 association match', 
   assert.match(action, /matchType: 'basket'/);
   assert.match(action, /source: 'cw-basket'/);
   assert.match(action, /MATCH_COLLECTIONS\.association/);
-  assert.match(action, /matchStartTime: scheduledStartAt\.toDate\(\)\.toISOString\(\)/);
+  assert.match(action, /matchStartTime: finalStartAt.toDate\\(\\).toISOString\\(\\)/);
   assert.match(friendly, /const matchType = String\(match\.matchType \|\| 'friendly'\)/);
   assert.match(friendly, /mode: matchType === 'basket' \? 'cw-basket' : 'friendly'/);
   assert.match(friendly, /if \(matchType === 'basket'\)/);
