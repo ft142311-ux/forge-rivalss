@@ -285,3 +285,22 @@ test('Pyramid Cup overdue-match handling never manufactures a score or winner', 
   assert.doesNotMatch(handler, /winnerId|scoreA|scoreB|playedAt|resolvedAt|technicalDecision/);
   assert.match(cup, /await leaveCupMatchUnresolved/);
 });
+
+
+test('league resolver supports explicit offseason recovery without unpausing normal daily settlement', () => {
+  const autonomous = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
+  const seasonCycle = readFileSync(new URL('../src/app/actions/season-cycle.ts', import.meta.url), 'utf8');
+  assert.match(autonomous, /resolveDailyMatches\(options: \{ allowOffseasonRecovery\?: boolean \} = \{\}\)/);
+  assert.match(autonomous, /lifecycle\.leagueMatchesPaused && options\.allowOffseasonRecovery !== true/);
+  assert.match(autonomous, /freshLifecycle\.leagueMatchesPaused && options\.allowOffseasonRecovery !== true/);
+  assert.match(autonomous, /settlementLifecycle\.leagueMatchesPaused && options\.allowOffseasonRecovery !== true/);
+  assert.match(seasonCycle, /resolveDailyMatches\(\{\s*allowOffseasonRecovery: retryLifecycle\.leagueMatchesPaused/);
+  assert.match(seasonCycle, /catchUp\?\.success !== true/);
+});
+
+test('season rollover cannot finalize while any canonical league fixture is unfinished', () => {
+  const rollover = readFileSync(new URL('../src/app/actions/season-rollover.ts', import.meta.url), 'utf8');
+  assert.match(rollover, /unfinishedCanonicalMatches: needsSettlement\.length/);
+  assert.match(rollover, /reason: 'SEASON_RESULTS_INCOMPLETE'/);
+  assert.match(rollover, /if \(canonicalMatches\.length !== EXPECTED_MATCHES \|\| freshTablesSnap\.size !== TOTAL_GROUPS \|\| unfinished > 0/);
+});
