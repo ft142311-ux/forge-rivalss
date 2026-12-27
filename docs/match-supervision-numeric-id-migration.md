@@ -403,3 +403,33 @@ The deep inventory now also reads `match_id_registry_v1` and reports:
 Registry reservations without a published match document are reported for triage rather than automatically treated as corruption: the allocator intentionally commits reservations before publishing match documents so interrupted publication can safely retry the same ID.
 
 The Beta project ID used by the script was cross-checked against `src/lib/firebase-admin.ts`, which pins hosted Admin access to `forge-rivals-beta`. This is a source-level consistency check only; it does not prove that the current Firebase credentials can access that project.
+
+## Existing-ID registry enforcement and archive provenance — 2026-12-27
+
+A second-pass review found that the normal League calendar and repair paths reused an existing numeric Firestore document ID without proving that the ID was already bound to the same fixture in the global registry. A numeric-looking legacy ID is not proof of a valid global allocation.
+
+The allocator now exposes a read-only reservation validator. It verifies, in bounded batches, that:
+- the global sequence exists and is initialized;
+- every existing match fixture key has its exact registry entry;
+- the registry entry's public ID exactly matches the existing match document ID;
+- the sequence's next ID is strictly greater than every verified reservation;
+- no duplicate IDs are supplied in the existing-fixture validation batch.
+
+League calendar publication and calendar repair now fail closed if an existing fixture has no registry entry, a mismatched mapping, or a sequence inconsistency. They do not allocate a replacement ID for an existing match.
+
+Season Recovery now validates existing fixture reservations before writing and allocates IDs only for genuinely missing fixtures. This avoids consuming new IDs merely to discover that an existing numeric document ID was never backfilled.
+
+New League season archives and Season 2 recovery archives preserve the source fixture key when it is present, keeping the canonical ID-to-fixture provenance available in immutable archive snapshots.
+
+### Validation
+
+GitHub Actions run [52155618022](https://github.com/ft142311-ux/forge-rivalss/actions/runs/52155618022) completed successfully for commit `6625aace758aad35c2cc8ad36ea6f4eb7eeb569d`. The workflow passed:
+- deep inventory script syntax validation;
+- global Match ID allocator tests;
+- minute scheduler and tournament result tests;
+- season recovery and archive integrity tests;
+- Trial supervision tests;
+- Friendly/Association supervision tests;
+- TypeScript validation.
+
+This remains source/CI validation only. The read-only inventory has not yet been executed against hosted Beta because no authenticated Firebase credential is available in this session. No Firestore data, registry, sequence, Beta, or Production records were changed; no deployment or merge was performed.
