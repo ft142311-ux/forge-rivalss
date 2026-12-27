@@ -23,7 +23,7 @@ test('BO2 rejects incomplete, impossible and contradictory series results', () =
 
 test('both normal league settlement and targeted recovery use the same BO2 result validator', () => {
   const source = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
-  assert.match(source, /import \\{ isValidBo2SeriesResult \\} from '@\\/app\\/lib\\/match-result-validation'/);
+  assert.ok(source.includes("import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';"));
   assert.equal((source.match(/isValidBo2SeriesResult\\(/g) || []).length, 2);
   assert.doesNotMatch(source, /scoreA === scoreB/);
   assert.doesNotMatch(source, /SIMULATION_WINNER_MISSING/);
