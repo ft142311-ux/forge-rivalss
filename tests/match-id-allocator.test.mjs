@@ -371,8 +371,8 @@ test('League calendar generation and repair refuse legacy document IDs pending r
   const repair = readFileSync(new URL('../src/app/actions/repair-league-calendar.ts', import.meta.url), 'utf8');
   assert.match(calendar, /LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL/);
   assert.match(repair, /LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL/);
-  assert.match(calendar, /!\/\^\[0-9\]\+\$\/.test\(matchId\)/);
-  assert.match(repair, /!\/\^\[0-9\]\+\$\/.test\(id\)/);
+  assert.match(calendar, /!\/\^\[1-9\]\[0-9\]\*\$\/.test\(matchId\)/);
+  assert.match(repair, /!\/\^\[1-9\]\[0-9\]\*\$\/.test\(id\)/);
 });
 
 
