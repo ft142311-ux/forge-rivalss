@@ -1096,11 +1096,11 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
         if (existing) repairedMatches++;
         else createdMatches++;
         batchCount++;
-      } else if (rolloverPlan && existing.isFinished !== true) {
+      } else if (rolloverPlan && existing.data.isFinished !== true) {
         batch.set(ref, payload, { merge: true });
         repairedMatches++;
         batchCount++;
-      } else if (shouldRepairExistingMatchCoordinates(existing, tier, group)) {
+      } else if (shouldRepairExistingMatchCoordinates(existing.data, tier, group)) {
         batch.set(ref, { groupId: group, level: tier, calendarRevision: CALENDAR_REVISION }, { merge: true });
         repairedMatches++;
         batchCount++;
