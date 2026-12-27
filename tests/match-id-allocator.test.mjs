@@ -165,3 +165,35 @@ test('allocation survives a crash before fixture publication and reuses the rese
   assert.deepEqual(recovered, first);
   assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '12001');
 });
+
+
+test('allocator rejects duplicate public IDs already present in fixture registry', async () => {
+  const { db, documents } = createFakeDb('900');
+  const keyA = 'legacy:fixture:a';
+  const keyB = 'legacy:fixture:b';
+  const { createHash } = await import('node:crypto');
+  for (const key of [keyA, keyB]) {
+    documents.set(`match_id_registry_v1/${createHash('sha256').update(key, 'utf8').digest('hex')}`, {
+      fixtureKey: key,
+      matchId: '899',
+    });
+  }
+  await assert.rejects(
+    allocateNumericMatchIds(db, [{ fixtureKey: keyA }, { fixtureKey: keyB }]),
+    { message: 'MATCH_ID_REGISTRY_DUPLICATE_PUBLIC_ID' },
+  );
+});
+
+test('allocator rejects a sequence counter that is behind an existing registry ID', async () => {
+  const { db, documents } = createFakeDb('900');
+  const { createHash } = await import('node:crypto');
+  const fixtureKey = 'legacy:fixture:sequence-ahead';
+  documents.set(`match_id_registry_v1/${createHash('sha256').update(fixtureKey, 'utf8').digest('hex')}`, {
+    fixtureKey,
+    matchId: '900',
+  });
+  await assert.rejects(
+    allocateNumericMatchIds(db, [{ fixtureKey }]),
+    { message: 'MATCH_ID_SEQUENCE_BEHIND_REGISTRY' },
+  );
+});
