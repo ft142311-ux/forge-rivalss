@@ -35,3 +35,15 @@ test('Cup prize settlement replays the exact credited amount from a matching led
   assert.match(settlement, /if \(replayAmount === null\) throw new Error\('CUP_PRIZE_RECEIPT_CONFLICT'\)/);
   assert.match(settlement, /return replayAmount/);
 });
+
+
+test('Pyramid Cup reports unfinished fixtures without a valid schedule timestamp as integrity failures', () => {
+  const start = source.indexOf('export async function runPyramidCupCycle');
+  const end = source.indexOf('export async function ', start + 1);
+  const cycle = source.slice(start, end > start ? end : undefined);
+  assert.match(cycle, /let undatedUnfinished = 0/);
+  assert.match(cycle, /if \(!Number\.isFinite\(startMs\)\)/);
+  assert.match(cycle, /undatedUnfinished\+\+/);
+  assert.match(cycle, /success: overdueUnfinished === 0 && undatedUnfinished === 0/);
+  assert.match(cycle, /integrityFailed: undatedUnfinished > 0/);
+});
