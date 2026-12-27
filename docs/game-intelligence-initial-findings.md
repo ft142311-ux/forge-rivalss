@@ -419,3 +419,39 @@ A fresh direct read of the current branch corrected two earlier assumptions and 
 - Generic `processFinancialOperation` accepts only negative amounts (maximum absolute amount bounded by schema) and only the `credits` / `crystals` fields; it cannot mint a positive balance through its public client-callable contract.
 - Season awards and association creation are separate authoritative credit writers and create corresponding `economy_transactions` records in their transactions.
 
+
+
+
+### Economy audit — gift accounting and association treasury payments — 2026-12-28
+
+#### FR-GI-022 — Claimed credit/crystal gifts change balances without a matching economy ledger row
+
+- Severity: Medium (financial audit/reporting completeness; no duplicate-grant defect established)
+- Status: Confirmed writer behavior and confirmed mismatch with the active ledger-backed Finance view.
+- File: `src/app/actions/social.ts`, `claimFriendGiftAction`
+- Evidence: The claim transaction reads a user-scoped `gift_claim_receipts_v1/{uid}_{giftId}`, applies the grant/shard to `players_v14.credits` or `crystals`, removes the received gift, updates gift history, and creates the claim receipt. It does **not** create an `economy_transactions` row for the monetary effect.
+- Impact: The balance changes, but the active Finance page's `economy_transactions` history and analytics cannot account for the gifted credits/crystals as a ledger event. The gift claim receipt stores `effect`, so evidence exists in a separate collection, but there is no unified financial ledger event for reconciliation.
+- Replay safety: The receipt and removal of the gift are in the same Firestore transaction. A repeated claim returns duplicate and does not apply the bonus twice. This is not a double-credit finding.
+- Recommendation: Add a deterministic ledger row in the same transaction for `grant` and `shard` gift effects, keyed by recipient UID and gift ID, with before/after balances, currency, gift type and sender reference. Preserve the existing gift receipt as the idempotency source. Extend Finance analytics and reconciliation tests to cover these ledger types.
+- No balances or gift behavior were changed.
+
+#### FR-GI-023 — Association treasury payments are not operation-idempotent
+
+- Severity: Medium (duplicate-debit risk; UI reachability not established)
+- Status: Confirmed server action behavior; no call site for `associationTreasuryPaymentAction` was found in the repository search performed in this pass.
+- File: `src/app/actions/foundation-management.ts`, `associationTreasuryPaymentAction`
+- Evidence: The action accepts a positive integer amount, reads manager and association balances, then atomically debits manager credits and increases association treasury. It writes a new random-ID `economy_transactions` row. It does not accept an operation ID, create an idempotency receipt, or use a deterministic ledger key.
+- Impact: A repeated request after the first commit can debit the same amount again and increase treasury again. This is not a free-credit exploit, but it can cause accidental repeated deposits on client retry/double click. The transaction protects balance consistency, not duplicate intent.
+- Recommendation: Before wiring this action into a UI, add a validated client operation ID scoped to UID and association, and create a deterministic receipt/ledger record in the same transaction. On replay, return the original result. If no caller exists and this action is obsolete, remove it only after confirming no external/dynamic invocation.
+- No source behavior was changed.
+
+#### Additional controls confirmed in this pass
+
+- Friend-gift claim replay is protected by the deterministic per-recipient gift receipt; all gift effects and receipt creation occur in one transaction.
+- Foundation staff hiring uses a deterministic daily role ledger key and changes the candidate status from available to hired in the same transaction. A replay fails because the candidate is no longer available.
+- Foundation staff dismissal requires the expected staff ID and uses a deterministic history key (source comments and implementation reviewed); stale requests cannot dismiss a replacement member.
+- P2 fatigue/form/healing operations mutate the target player's state and manager balance in one transaction. Replays are blocked by state preconditions (already rested, no longer injured, or form state), and the shared mutation helper writes a ledger row when the balance changes. This is state-based replay protection, not a generic operation receipt.
+- Association creation uses a deterministic ledger ID scoped to UID and new association ID, and the association/profile/ledger writes are atomic.
+- `associationTreasuryPaymentAction` is a distinct contribution path and must not be conflated with association creation.
+- The active autonomous league worker's salary value is explicitly `salariesPaid = 0`; it documents that salary is processed by Foundation cycle. The apparent old salary debit fragment found by broad search was not in the active daily-cycle execution path and should not be counted as a second active payroll writer without further reachability proof.
+
