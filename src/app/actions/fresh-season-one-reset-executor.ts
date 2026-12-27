@@ -3,6 +3,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { buildFreshSeasonOneWorldDocuments } from './fresh-season-one-world-builder';
 import { ensureSeasonCalendar } from './season-calendar';
 import { createOrVerifyDurableSeasonOneArchive } from './staging-season-one-reset-durable-archive';
+import { assertNumericMatchIdReservations } from '@/app/lib/match-id-allocator';
+import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 
 const JOURNAL_ID = 'staging_fresh_season_one_reset_v1';
 const LEASE_MS = 20 * 60 * 1000;
@@ -310,6 +312,48 @@ async function verifyFreshSeasonOne(db: any) {
       cupMatchesSnap.size !== 56) {
     throw new Error('FRESH_SEASON_ONE_CUP_INTEGRITY_INVALID');
   }
+
+  // A new season is not publishable merely because 840 documents exist.
+  // Every league and opening Cup fixture must own a numeric ID in the shared
+  // global registry, and the same public ID may not be used twice.
+  const reservations: Array<{ fixtureKey: string; matchId: string }> = [];
+  for (const doc of leagueMatches) {
+    const data = doc.data() || {};
+    const fixtureKey = buildMatchFixtureKey('league', [
+      1, 'ALPHA', Number(data.level), Number(data.groupId || data.group),
+      Number(data.tour), Number(data.homeRank), Number(data.awayRank),
+    ]);
+    if (!/^[0-9]+$/.test(doc.id) || data.id !== doc.id ||
+        data.matchId !== doc.id || data.fixtureKey !== fixtureKey) {
+      throw new Error('FRESH_SEASON_ONE_LEAGUE_MATCH_IDENTITY_INVALID');
+    }
+    reservations.push({ fixtureKey, matchId: doc.id });
+  }
+  const cupPairings = cup.rounds.r1 as Array<Record<string, any>>;
+  const cupFixtureById = new Map(cupMatchesSnap.docs.map((doc: any) => [doc.id, doc.data() || {}]));
+  for (const pairing of cupPairings) {
+    const matchId = String(pairing?.matchId || '');
+    const fixtureKey = buildMatchFixtureKey('pyramid-cup', [
+      CUP_ID, 1, 1, Number(pairing?.index),
+      String(pairing?.home?.id || ''), String(pairing?.away?.id || ''),
+    ]);
+    const fixture = cupFixtureById.get(matchId) as Record<string, any> | undefined;
+    if (!/^[0-9]+$/.test(matchId) || !fixture || fixture.id !== matchId ||
+        fixture.matchId !== matchId || fixture.fixtureKey !== fixtureKey ||
+        pairing.fixtureKey !== fixtureKey) {
+      throw new Error('FRESH_SEASON_ONE_CUP_MATCH_IDENTITY_INVALID');
+    }
+    reservations.push({ fixtureKey, matchId });
+  }
+  const publicIds = reservations.map(item => item.matchId);
+  const fixtureKeys = reservations.map(item => item.fixtureKey);
+  if (reservations.length !== 896 || new Set(publicIds).size !== reservations.length ||
+      new Set(fixtureKeys).size !== reservations.length) {
+    throw new Error('FRESH_SEASON_ONE_GLOBAL_MATCH_ID_DUPLICATE_OR_COUNT_INVALID');
+  }
+  for (let offset = 0; offset < reservations.length; offset += 400) {
+    await assertNumericMatchIdReservations(db, reservations.slice(offset, offset + 400));
+  }
   const snapshotDocs = await db.collection('cup_participant_snapshots_v1').doc(CUP_ID).collection('teams').get();
   if (snapshotDocs.size !== 120) throw new Error('FRESH_SEASON_ONE_CUP_SNAPSHOT_COUNT_INVALID');
   const ids = new Set<string>();
@@ -332,6 +376,7 @@ async function verifyFreshSeasonOne(db: any) {
   }
   return {
     tables: tablesSnap.size, slots: slotsSnap.size, leagueMatches: leagueMatches.length,
+    globallyRegisteredNumericMatchIds: reservations.length,
     cupParticipants: cup.participants.length, cupMatches: cupMatchesSnap.size,
     cupParticipantSnapshots: snapshotDocs.size,
     humanClubs: profiles.filter((profile: any) => !profile.id.startsWith('BOT_')).length,
