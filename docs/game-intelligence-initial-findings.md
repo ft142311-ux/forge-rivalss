@@ -78,3 +78,44 @@ Status: partial source audit. No hosted database reads, emulator runs, deploymen
 ## Verification discipline
 
 A source patch is not a verified fix until the relevant test suite and build pass. Workflow runs for the two latest commits were not yet visible when this report was written. No claim of CI success is made.
+
+
+## Additional findings — dependency security and gameplay architecture
+
+### FR-GI-006 — Dependency audit is failing on actionable vulnerabilities
+
+- Severity: High (dependency-specific exposure must be assessed)
+- Status: Confirmed by GitHub Actions dependency-audit output
+- Workflow run: `52174056478` on commit `28876e7ade6e8f37a6df3541e4355b4bfecd270e`.
+- Root app: npm audit reports vulnerable dependency chains including Next.js `15.5.29` (the report lists multiple critical/high Next.js advisories affecting versions through `16.3.0-preview.10`) and `@grpc/grpc-js` / transitive Firebase dependencies. The workflow fails at the configured high-severity threshold.
+- Control app: npm audit reports **77 vulnerabilities: 68 moderate and 9 high**. The output includes vulnerable Next.js dependency chain, `@grpc/grpc-js`, `tar`, `glob`, and Zod-related dependency chains. Control currently declares Next.js `15.5.9`, Firebase `^11.9.1`, and Firebase Admin `^12.0.0`.
+- Impact: Known dependency vulnerabilities are present in the dependency graph. Actual exploitability depends on whether the affected code paths/configurations are reachable, but the current CI gate correctly refuses to call the dependency graph clean.
+- Recommendation: Upgrade root and Control dependencies in a dedicated compatibility pass. Start with patched Next.js 15.5.x releases and Firebase SDK/Admin versions compatible with the application; regenerate both lockfiles; run full build, typecheck, unit, Emulator integration and Control tests. Do not run `npm audit fix --force` blindly: the audit output itself indicates major-version changes for some dependency chains.
+- Verification: both dependency audit jobs failed. This is a real security backlog, not a CI infrastructure failure.
+
+### FR-GI-007 — Match result settlement has two substantial persistence paths
+
+- Severity: Medium
+- Status: Confirmed architecture duplication; impact requires contract-level comparison
+- Areas: League settlement / universal match core
+- Files: `src/app/actions/autonomous-cycle.ts`, `src/app/actions/universal-match-resolver.ts`, `src/app/lib/match-engine.ts`
+- Evidence: The autonomous league cycle runs `runMatchEngine` and persists scores, progression, economy receipts and the final match state in its own transaction. The universal resolver independently runs the same engine and has its own report/result persistence path for other resolvers.
+- Positive control: both paths call the same deterministic `runMatchEngine`; simulation seeds derive from the match ID, so retry determinism is explicitly designed.
+- Risk: sporting rules are shared, but post-match accounting and report persistence are not fully centralized. A future change to injury, progression, economy or result metadata can be applied to one path and missed in the other.
+- Recommendation: Create a shared, pure post-match settlement planner that accepts immutable match/team/simulation snapshots and returns a typed write plan. Keep the actual Firestore transaction and competition-specific standings work in the owning resolver. Migrate only after golden-result fixtures prove parity; do not merge resolver code in one large rewrite.
+
+### FR-GI-008 — Legacy match-economy writer appears unused
+
+- Severity: Low
+- Status: No call sites found in repository-wide code search; dynamic invocation not ruled out
+- File: `src/app/actions/match-economy.ts`
+- Evidence: `recordMatchEconomy` is exported from a server-only module, but repository code search found only its definition. The active autonomous league settlement writes the idempotent receipt directly, and the universal resolver has a separate result/accounting path.
+- Impact: An unused alternate writer increases the chance that future code introduces a third settlement contract.
+- Recommendation: Confirm no dynamic imports or external scheduled entry points depend on it, then remove it or make it a thin wrapper around the canonical shared settlement planner. No removal performed.
+
+## Dependency audit status
+
+- Match ID allocator validation: success on the latest audited report commit.
+- CodeQL: in progress at the time of this report refresh.
+- Dependency vulnerability audit: failed on both root and Control jobs due to reported high/critical advisories.
+- No dependency upgrades were applied in this pass. Lockfiles and runtime compatibility need a deliberate, tested upgrade rather than an automatic force-fix.
