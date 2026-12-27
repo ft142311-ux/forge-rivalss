@@ -146,7 +146,7 @@ async function main() {
           collection: doc.ref.parent.id,
           documentId: doc.id,
           publicMatchId: publicId,
-          numericPublicId: /^[0-9]+$/.test(publicId),
+          numericPublicId: /^[1-9][0-9]*$/.test(publicId),
           fixtureKey: typeof data.fixtureKey === 'string' ? data.fixtureKey : null,
           type: kind,
         });
@@ -201,7 +201,7 @@ async function main() {
       documentId: doc.id,
       fixtureKey,
       matchId,
-      numericMatchId: /^[0-9]+$/.test(matchId),
+      numericMatchId: /^[1-9][0-9]*$/.test(matchId),
       documentHashValid: expectedDocumentId === doc.id,
     };
   });
@@ -215,7 +215,7 @@ async function main() {
     registryIds.set(entry.matchId, values);
   }
   const duplicateRegistryIds = [...registryIds.entries()]
-    .filter(([id, entries]) => !/^[0-9]+$/.test(id) || entries.length > 1)
+    .filter(([id, entries]) => !/^[1-9][0-9]*$/.test(id) || entries.length > 1)
     .map(([matchId, entries]) => ({ matchId, entries }));
   const matchRegistryMismatches = matches.filter(match => {
     if (!match.fixtureKey) return false;
@@ -238,9 +238,10 @@ async function main() {
     const value = BigInt(entry.matchId);
     return value > max ? value : max;
   }, 0n);
-  const sequenceNextId = typeof sequence?.nextId === 'string' && /^[0-9]+$/.test(sequence.nextId)
+  const sequenceNextId = typeof sequence?.nextId === 'string' && /^[1-9][0-9]*$/.test(sequence.nextId)
     ? BigInt(sequence.nextId)
     : null;
+  const sequenceNextIdValid = sequenceNextId !== null;
   const sequenceBehindRegistry = sequenceNextId !== null && sequenceNextId <= registryMaxId;
   const unmatchedReferences = references.filter(reference => !byPublicId.has(reference.value));
 
