@@ -367,6 +367,13 @@ test('every active match creation domain is wired to the shared global allocator
 });
 
 
+test('league season archives preserve allocator fixture provenance when available', () => {
+  const rollover = readFileSync(new URL('../src/app/actions/season-rollover.ts', import.meta.url), 'utf8');
+  const recovery = readFileSync(new URL('../src/app/actions/season-recovery.ts', import.meta.url), 'utf8');
+  assert.match(rollover, /matchArchive\.push\(\{ matchId: fixture\.id, \.\.\.\(typeof m\.fixtureKey === 'string' && m\.fixtureKey \? \{ fixtureKey: m\.fixtureKey \} : \{\}\)/);
+  assert.match(recovery, /archivedMatches\.push\(\{ matchId: doc\.id, \.\.\.\(typeof match\.fixtureKey === 'string' && match\.fixtureKey \? \{ fixtureKey: match\.fixtureKey \} : \{\}\)/);
+});
+
 test('deep match inventory can read only the isolated Beta project or the explicitly fenced emulator', () => {
   const audit = readFileSync(new URL('../scripts/audit-nested-match-references.cjs', import.meta.url), 'utf8');
   assert.match(audit, /AUDIT_TARGET === 'beta'/);
