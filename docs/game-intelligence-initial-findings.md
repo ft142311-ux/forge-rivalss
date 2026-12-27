@@ -754,3 +754,16 @@ Regression coverage is in `tests/match-result-validation.test.mjs`. League calen
 - Regression coverage: `tests/match-result-validation.test.mjs` now tests valid formats, omitted legacy default, malformed runtime values and the simulation boundary.
 - No existing match records or tournament rules were changed.
 - Validation boundary: source and test files reviewed; test execution and CI are pending.
+
+
+
+### FR-GI-025 — emergency roster substitutions are now visible in match reports
+
+The automatic five-player fallback remains in place pending a product decision about forfeits versus emergency substitutes. Its provenance is no longer hidden.
+
+- Every synthetic player added because the supplied roster has fewer than five eligible players now carries `isEmergencySubstitute: true` and `substitutionReason: 'incomplete-roster'`.
+- The per-game scoreboard serializes these fields so report consumers can distinguish registered players from synthetic emergency fills.
+- Existing fully populated bot squads and normal five-player rosters are not marked as emergency substitutions.
+- Added `tests/match-emergency-substitution-report.test.mjs` covering a two-player roster, a complete roster, and persisted scoreboard provenance.
+- This is additive report metadata. It does not change match outcomes, roster eligibility, player ownership, or the current fallback policy.
+- Runtime test/CI execution remains pending.
