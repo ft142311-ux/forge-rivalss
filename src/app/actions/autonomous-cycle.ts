@@ -428,7 +428,7 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
     return { success: false, code: 'RECOVERY_FAILED', error: errorMessage };
   }
 }
-export async function resolveDailyMatches() {
+export async function resolveDailyMatches(options: { allowOffseasonRecovery?: boolean } = {}) {
   const info = getGlobalSeasonInfo();
   const db = getAdminDb();
   const configRef = db.collection('system_v1').doc('season_config');
@@ -456,7 +456,7 @@ export async function resolveDailyMatches() {
     logger.error('[LEAGUE RESOLVER] Invalid season lifecycle window; settlement blocked', { error: error?.message || String(error) });
     return { success: false, code: 'SEASON_LIFECYCLE_WINDOW_INVALID', count: 0, writesStarted: false };
   }
-  if (lifecycle.leagueMatchesPaused) {
+  if (lifecycle.leagueMatchesPaused && options.allowOffseasonRecovery !== true) {
     const reason = lifecycle.activationDue ? 'SEASON_ACTIVATION_PENDING' : 'OFFSEASON_LEAGUE_MATCHES_DISABLED';
     logger.info('[LEAGUE RESOLVER] League settlement paused for season transition', { currentSeason, reason });
     return { success: true, count: 0, skipped: true, reason, currentSeason, writesStarted: false };
@@ -565,7 +565,7 @@ export async function resolveDailyMatches() {
           nextSeasonStart: freshConfig.nextSeasonStart,
           now: new Date(),
         });
-        if (freshLifecycle.leagueMatchesPaused) return false;
+        if (freshLifecycle.leagueMatchesPaused && options.allowOffseasonRecovery !== true) return false;
       } catch {
         return false;
       }
@@ -642,7 +642,7 @@ export async function resolveDailyMatches() {
             nextSeasonStart: settlementConfig.nextSeasonStart,
             now: new Date(),
           });
-          if (settlementLifecycle.leagueMatchesPaused) throw new Error('MATCH_OFFSEASON_STARTED');
+          if (settlementLifecycle.leagueMatchesPaused && options.allowOffseasonRecovery !== true) throw new Error('MATCH_OFFSEASON_STARTED');
         } catch (error: any) {
           throw new Error(error?.message === 'MATCH_OFFSEASON_STARTED' ? error.message : 'MATCH_SEASON_WINDOW_INVALID');
         }
