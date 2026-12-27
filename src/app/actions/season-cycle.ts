@@ -258,6 +258,20 @@ async function runSeasonOrchestratorUnlocked() {
  */
 export async function runSeasonOrchestrator() {
   const db = getAdminDb();
+  // Check the administrator pause before acquiring the scheduler lease so a
+  // paused tick performs no Firestore writes at all.
+  const pauseSnap = await db.collection('system_v1').doc('season_config').get();
+  const pauseConfig = pauseSnap.exists ? pauseSnap.data() || {} : {};
+  if (pauseConfig.adminControl?.schedulerPaused === true) {
+    return {
+      success: true,
+      action: 'ADMIN_PAUSED' as const,
+      schedulerPaused: true,
+      worldReady: pauseConfig.worldReady === true,
+      season: Number(pauseConfig.activeSeasonNumber || 0),
+      writesStarted: false,
+    };
+  }
   const lock = await acquireSeasonOrchestratorLock(db);
   if (!lock.acquired) {
     return {
