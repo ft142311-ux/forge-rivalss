@@ -44,3 +44,12 @@ test('global Friendly and Association sweeps report scheduled fixtures with miss
     assert.match(resolver, /if \(scheduledAtMs > nowMs\) continue/);
   }
 });
+
+
+test('global Friendly and Association sweeps recover only overdue stale processing fixtures', () => {
+  assert.equal((source.match(/where\('status', 'in', \['scheduled', 'processing'\]\)/g) || []).length, 2);
+  assert.match(source, /recoverStaleProcessing\?: boolean/);
+  assert.match(source, /now\.toMillis\(\) - processingAtMs >= 10 \* 60 \* 1000/);
+  assert.match(source, /now\.toMillis\(\) - scheduledAtMs >= 2 \* 60 \* 60 \* 1000/);
+  assert.match(source, /recoverStaleProcessing: true/);
+});
