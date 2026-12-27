@@ -41,3 +41,12 @@ test('control dashboard exposes explicit confirmation and explains pause is not 
   assert.match(page, /Приостановить сезонный цикл/);
   assert.match(page, /Возобновить сезонный цикл/);
 });
+
+
+test('season administration dashboard exposes recent auditable operator actions', () => {
+  assert.match(route, /orderBy\('createdAt', 'desc'\)\.limit\(20\)/);
+  assert.match(route, /recentActions:/);
+  assert.match(route, /actorUid:/);
+  assert.match(page, /Журнал действий администратора/);
+  assert.match(page, /item\.actorUid/);
+});
