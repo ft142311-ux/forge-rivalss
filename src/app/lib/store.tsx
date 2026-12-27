@@ -12,7 +12,7 @@ import { getMoscowTime, getGlobalSeasonInfo, getMoscowDateString, getLevelThresh
 import { normalizeManagerProgress } from '@/app/lib/manager-progression';
 import { useUser, initializeFirebase } from '@/firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { claimDailyRewardAction, purchasePremiumAction } from '@/app/actions/economy';
+import { claimDailyRewardAction } from '@/app/actions/economy';
 import { markMatchViewedAction } from '@/app/actions/match-report';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, isMatchReportCollectionName, MATCH_COLLECTIONS, upsertMatchReportHistoryEntry } from './match-storage';
 import { claimFriendGiftAction, generateDailyFriendGiftAction, sendFriendGiftAction } from '@/app/actions/social';
@@ -112,7 +112,6 @@ interface GameState {
   claimReward: () => Promise<boolean>;
   setLanguage: (lang: string) => void;
   purchaseLicense: (tier: number, cost: number) => boolean;
-  purchasePremium: () => boolean;
   setTrainingFocus: (playerId: string, focus: string | null) => void;
   startDailyPlayerTraining: (playerId: string, focus: string) => Promise<boolean>;
   claimDailyPlayerTraining: (playerId: string) => Promise<boolean>;
@@ -195,7 +194,7 @@ const DEFAULT_STATE: GameState = {
   availableGiftsToSend: [], receivedGifts: [], lastGiftGenDate: null, giftLootInventory: [],
   giftHistory: [],
   addCrystals: () => {}, addCredits: () => {}, updatePlayer: () => {}, removePlayer: () => {}, assignToRole: () => {}, updateLineup: () => {}, updateTactics: () => {},
-  claimReward: async () => false, setLanguage: () => {}, purchaseLicense: () => false, purchasePremium: () => false,
+  claimReward: async () => false, setLanguage: () => {}, purchaseLicense: () => false,
   setTrainingFocus: () => {}, startDailyPlayerTraining: async () => false, claimDailyPlayerTraining: async () => false,
   recoverAllFatigue: () => false, hireStaffMember: () => {}, trainStaffSkill: () => false, trainHeroSkill: async () => false,
   addPlayerDirectly: () => {}, addYouthPlayerDirectly: () => {}, promoteYouthPlayer: async () => false,
@@ -387,14 +386,6 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       return false;
     }
   }, [user?.uid, state.language, state.rewardDay, toast, saveToLocal]);
-
-  const purchasePremium = useCallback(() => {
-    if (!user?.uid) return false;
-    user.getIdToken().then(purchasePremiumAction).then(res => {
-      if (!res.success) toast({ variant: "destructive", title: ('error' in res ? String(res.error) : 'PREMIUM_PURCHASE_FAILED') });
-    });
-    return true;
-  }, [user?.uid, toast]);
 
   const updateLineup = useCallback((updates: any) => {
     if (!user?.uid) return;
@@ -760,7 +751,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     ...state, 
-    runTrialMatch, markMatchIdAsSeen, claimReward, purchasePremium, sendGift, claimGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
+    runTrialMatch, markMatchIdAsSeen, claimReward, sendGift, claimGift, generateDailyGifts, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
     startMedicalConstruction, accelerateConstruction, checkConstructions,
     addCrystals: () => console.warn("Client-side state write blocked by security policy."),
@@ -770,7 +761,7 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
     setWorldReady,
     saveToLocal,
     resetProfile: async () => { if (typeof window !== 'undefined') localStorage.removeItem(STORAGE_KEY); window.location.reload(); }
-  }), [state, claimReward, purchasePremium, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
+  }), [state, claimReward, updateLineup, setTrainingFocus, startDailyPlayerTraining, claimDailyPlayerTraining, scoutCandidates, recruitCandidate, clearScoutingReport, promoteYouthPlayer, assignToRole,
     startArenaConstruction, startCapacityExpansion, startHQConstruction, startBootcampConstruction, startAcademyConstruction,
     startMedicalConstruction, accelerateConstruction, checkConstructions, setLanguage, setWorldReady, saveToLocal, runTrialMatch, markMatchIdAsSeen, sendGift, claimGift, generateDailyGifts]);
 
