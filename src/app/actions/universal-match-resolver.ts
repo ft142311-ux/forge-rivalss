@@ -11,6 +11,7 @@ import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { normalizeName } from '@/app/lib/normalize-name';
 import { assertMatchDocumentId } from '@/app/lib/match-id';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
+import { resolveBestOfFormat } from '@/app/lib/match-series-progress';
 import { isCanonicalPyramidCupMatchContract, isValidCupParticipantMatchSnapshot } from '@/app/lib/cup-participant-integrity';
 import { getGlobalSeasonInfo } from '@/app/lib/time-utils';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
@@ -168,7 +169,7 @@ export async function resolveUniversalMatchDocument(
       matchId,
       teamA: homeTeamSnapshot,
       teamB: awayTeamSnapshot,
-      bestOf: Number(match.bestOf) === 1 ? 1 : Number(match.bestOf) === 3 ? 3 : 2,
+      bestOf: resolveBestOfFormat(match.bestOf),
     });
 
     const [scoreA, scoreB] = String(simulation.seriesScore || '0-0').split('-').map(Number);
