@@ -204,3 +204,18 @@ Remaining integrations include CW Basket, tournament group and knockout fixtures
 `src/app/lib/match-fixture-identity.ts::buildMatchFixtureKey` now provides a versioned, delimiter-safe internal fixture key format (`fixture:v1:` plus a JSON-encoded component array). It validates namespace and identity components, rejects unsafe numeric components, and enforces the allocator's 500-character key limit. The helper does not allocate or expose public Match IDs. Every future caller must include a competition generation plus all coordinates needed to distinguish a rematch from a retry.
 
 Unit tests cover delimiter-collision resistance, invalid components, and key length. This helper is not yet wired into CW Basket, tournament, cup, or league writers.
+
+## CW Basket integration preparation — 2026-12-27
+
+The CW Basket action has been re-read in full before changing its transaction boundaries. Its current implementation selects a candidate, checks both managers' active friendly/association state, creates the association match with an auto-generated Firestore document ID, and updates both queue documents inside one Firestore transaction. This preserves atomic pairing today, so simply calling the allocator from inside that callback would introduce an unsupported nested transaction and is not an acceptable shortcut.
+
+Added `buildCwBasketFixtureKey` to `src/app/lib/match-fixture-identity.ts`. It canonicalizes participant ordering and incorporates both immutable queue-generation IDs. Unit tests verify order independence, generation-sensitive rematches, and invalid input rejection.
+
+This is preparation only: `cw-basket.ts` still uses its existing random document ID and does not yet allocate a numeric public Match ID. The safe integration requires a staged flow:
+1. Persist or recover an immutable generation token for the caller's active queue.
+2. Select a candidate and capture that candidate's immutable queue generation.
+3. Reserve the global ID outside the final pairing transaction using the canonical pair+generation key.
+4. In the final transaction, re-read and validate both queue generations, statuses, profiles, and active-match constraints before creating the association match with the reserved numeric ID and updating both queue records.
+5. On a race, leave the reservation unused but never recycle it; retries of the same two generations reuse it, while a new generation receives a new ID.
+
+The final transaction and its concurrency tests remain outstanding. No CW queue documents or match records were written.
