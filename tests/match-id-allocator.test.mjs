@@ -350,7 +350,7 @@ test('every active match creation domain is wired to the shared global allocator
   const trial = readFileSync(new URL('../src/app/actions/trial-match-resolver.ts', import.meta.url), 'utf8');
   assert.match(trial, /collection\(MATCH_COLLECTIONS\.trial\)\.doc\(matchId\)/);
   const friendly = readFileSync(new URL('../src/app/actions/friendly-matchmaking.ts', import.meta.url), 'utf8');
-  assert.match(friendly, /collection\(MATCH_COLLECTIONS\.friendly\)\.doc\(reservedMatchId\)/);
+  assert.match(friendly, /collection\('friendly_matches_v1'\)\.doc\(reservedMatchId\)/);
   const basket = readFileSync(new URL('../src/app/actions/cw-basket.ts', import.meta.url), 'utf8');
   assert.match(basket, /collection\(MATCH_COLLECTIONS\.association\)\.doc\(matchId\)/);
   const cup = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
