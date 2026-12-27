@@ -388,3 +388,18 @@ A regression assertion was added to `tests/match-id-allocator.test.mjs` for the 
 ### Cloud Beta audit boundary
 
 The connected GitHub tools can inspect source and CI, but this session has no Firebase/Firestore data connector or authenticated cloud database query capability. No claim is made that live Beta Firestore collections, sequence state, registry contents, or archived documents have been inspected. The cloud inventory remains a required gate before sequence initialization or any migration. No Firestore writes, Beta data changes, Production changes, or Vercel deployment were performed.
+
+
+### Global registry and sequence consistency checks
+
+The deep inventory now also reads `match_id_registry_v1` and reports:
+- non-numeric or malformed registry entries;
+- registry document IDs that do not match the SHA-256 hash of their fixture key;
+- duplicate public IDs inside the registry;
+- canonical match documents whose fixture key is missing from the registry or maps to a different public ID;
+- registry reservations that do not yet have a published canonical match document;
+- a sequence counter whose next ID is not strictly greater than every numeric registry ID.
+
+Registry reservations without a published match document are reported for triage rather than automatically treated as corruption: the allocator intentionally commits reservations before publishing match documents so interrupted publication can safely retry the same ID.
+
+The Beta project ID used by the script was cross-checked against `src/lib/firebase-admin.ts`, which pins hosted Admin access to `forge-rivals-beta`. This is a source-level consistency check only; it does not prove that the current Firebase credentials can access that project.
