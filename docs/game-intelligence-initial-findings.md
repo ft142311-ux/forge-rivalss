@@ -710,3 +710,20 @@ The current `generateSeasonCalendar` implementation satisfies these invariants b
 The targeted recovery path previously rejected valid 1-1 BO2 draws and required a non-null winner ID, while normal league settlement and standings support draws. Added `isValidBo2SeriesResult()` and applied it to both normal league settlement and targeted recovery. The helper accepts only complete two-game results (2-0, 1-1 draw, 0-2) and rejects incomplete/impossible scores or contradictory winner metadata.
 
 Regression coverage is in `tests/match-result-validation.test.mjs`. League calendar invariants are covered by `tests/league-schedule-invariants.test.mjs`. Both tests and the current CI head remain pending execution; do not treat them as green yet.
+
+
+### FR-GI-027 — Match Engine replays the full BO format when resuming an existing score
+
+- Severity: Medium.
+- Status: confirmed source-level defect; fix and regression tests added, CI pending.
+- Affected system: Match Engine, resumable simulation adapter, match reports.
+- Evidence: `runMatchEngine` forwards optional `existingScore` to `simulateMatchCore`. The old core initialized the accumulated series wins from that score but still simulated `bestOf` additional games (up to three for BO3), rather than only the games remaining in the series.
+- Impact examples:
+  - BO2 at 1-0 should simulate one remaining game; the old code simulated two and could produce an impossible 2-1 series.
+  - BO2 at 1-1 is already complete and must remain a draw; the old code simulated two more games.
+  - BO3 at 1-1 needs one deciding game; the old code could simulate two.
+  - BO1 at 1-0 is already complete; the old code simulated another game.
+- Correction: added `getRemainingSeriesGames()` in `src/app/lib/match-series-progress.ts`. It validates existing scores against the selected format and calculates only the remaining games. The simulator now seeds game numbering from the accumulated score and simulates only that remaining count.
+- Regression coverage added to `tests/match-result-validation.test.mjs`: BO1/BO2/BO3 remaining-game cases, completed draws, completed wins, invalid/negative/fractional/impossible scores, and source integration checks.
+- No stored match result was modified. This corrects the optional resume-score contract; no competition format or scoring rules were changed.
+- Validation boundary: source and test files reviewed; test suite and CI have not yet completed for the current head.
