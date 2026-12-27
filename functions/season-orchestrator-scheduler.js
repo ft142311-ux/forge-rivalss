@@ -87,6 +87,40 @@ async function invokeSeasonOrchestrator({
   };
 }
 
+async function invokeMatchResolutionSweep({
+  seasonOrchestratorUrl,
+  secret,
+  fetchImpl = globalThis.fetch,
+}) {
+  const seasonEndpoint = resolveOrchestratorUrl(seasonOrchestratorUrl);
+  const endpoint = new URL(seasonEndpoint);
+  endpoint.pathname = '/api/cron/resolve-matches';
+  if (typeof secret !== 'string' || secret.trim().length < 32) {
+    throw new Error('CRON_SECRET_MISSING_OR_INVALID');
+  }
+  if (typeof fetchImpl !== 'function') throw new Error('FETCH_UNAVAILABLE');
+  const response = await fetchImpl(endpoint.toString(), {
+    method: 'GET',
+    headers: { authorization: 'Bearer ' + secret.trim(), accept: 'application/json' },
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error('MATCH_RESOLUTION_SWEEP_HTTP_' + response.status);
+  let payload;
+  try { payload = await response.json(); }
+  catch { throw new Error('MATCH_RESOLUTION_SWEEP_INVALID_RESPONSE'); }
+  if (payload?.success !== true) {
+    const code = typeof payload?.error === 'string' && /^[A-Z0-9_:-]{1,80}$/.test(payload.error)
+      ? '_' + payload.error : '';
+    throw new Error('MATCH_RESOLUTION_SWEEP_UNSUCCESSFUL' + code);
+  }
+  return { success: true, status: response.status, timestamp: payload.timestamp || null,
+    league: payload.count ?? null, friendly: payload.friendly || null,
+    association: payload.association || null, tournaments: payload.tournaments || null,
+    pyramidCup: payload.pyramidCup || null };
+}
+
 async function invokeMarketExpirySweep({
   seasonOrchestratorUrl,
   secret,
@@ -292,6 +326,7 @@ module.exports = {
   REQUEST_TIMEOUT_MS,
   resolveOrchestratorUrl,
   invokeSeasonOrchestrator,
+  invokeMatchResolutionSweep,
   invokeMarketExpirySweep,
   invokeTournamentSweep,
   invokeDailySettlement,
