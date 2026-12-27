@@ -455,3 +455,46 @@ A fresh direct read of the current branch corrected two earlier assumptions and 
 - `associationTreasuryPaymentAction` is a distinct contribution path and must not be conflated with association creation.
 - The active autonomous league worker's salary value is explicitly `salariesPaid = 0`; it documents that salary is processed by Foundation cycle. The apparent old salary debit fragment found by broad search was not in the active daily-cycle execution path and should not be counted as a second active payroll writer without further reachability proof.
 
+
+
+
+### Economy ledger follow-up — gift claims, association treasury, and access controls — 2026-12-28
+
+A further pass traced the exact gift-claim transaction, Finance ledger reader, Firestore rules, and current association UI.
+
+#### FR-GI-022 confirmation and scope
+
+- The monetary gift cases are exactly `grant` (credits) and `shard` (crystals). The other supported gifts mutate construction time, player training/form/fatigue, or inventory and are not currency ledger entries.
+- For `grant` and `shard`, `claimFriendGiftAction` updates the profile balance, removes the gift, updates gift history, and creates `gift_claim_receipts_v1/{uid}_{giftId}` in one transaction. The receipt includes the applied `effect`, but no `economy_transactions` row is written.
+- This is therefore a narrow ledger completeness gap for two gift types, not a missing receipt or replay-protection defect.
+- The active Finance reader is deliberately scoped to the previous seven days and caps the result at 500 rows; it returns `truncated` when the cap is reached. The analytics utility aggregates credit flows and excludes crystal amounts from the credit income/expense totals. These are current presentation/query contracts, not evidence that older ledger rows are deleted.
+- Firestore rules deny all client writes to `players_v14`. There is no explicit client-write rule for `economy_transactions`; it falls through to the server/admin-only catch-all. Thus clients cannot directly repair or forge these missing ledger rows. The correction must remain in the authenticated server action's transaction.
+
+#### Gift-claim test coverage
+
+- The only gift-specific test file found in the current branch tree is `tests/social-gift-id.test.mjs`, which checks ID uniqueness and Firestore-safe formatting.
+- No dedicated test was found for `claimFriendGiftAction` applying a grant/shard, writing the receipt, rejecting malformed gift values, or replaying a claim. This is a separate regression-coverage gap from FR-GI-022.
+- Recommended coverage: test both monetary types, non-monetary effects, duplicate receipt replay, invalid amounts, and atomicity of profile/gift-history/receipt/ledger writes. Prefer a disposable Firestore Emulator integration test for transaction behavior; static source assertions alone are insufficient.
+
+#### FR-GI-023 reachability update
+
+- The current `src/app/associations/page.tsx` contains no reference to `associationTreasuryPaymentAction` or a treasury payment control. The association tournament page also does not invoke it.
+- This strengthens the earlier finding that the action has no identified in-repository UI caller. It remains an exported server action, so the duplicate-debit behavior is a real callable code-path risk, but user-facing reachability is still unproven.
+- No code change is recommended until the intended caller is identified. If the feature is not used, remove it only after checking all dynamic/external references; if it is to be exposed, add operation-scoped idempotency before wiring the UI.
+
+#### Firestore access-control result
+
+- `players_v14/{userId}` is readable only by the signed-in owner and has `allow write: if false`.
+- `associations_v4/{associationId}` is signed-in readable and denies client create/update/delete.
+- `economy_transactions` has no permissive collection-specific client rule in the reviewed rules file and is covered by the final admin-only catch-all.
+- No client-side balance mutation bypass was found in these three rule paths. This is a rules-source review, not a live Emulator rules test.
+
+#### CI status for audit head
+
+For branch head `401dc9b3cb12157d50d27bffe23208c9da4488b6`, the push-triggered workflow runs completed:
+- CodeQL Security Analysis: success.
+- Match ID Allocator Validation: success.
+- Dependency Vulnerability Audit: failure due to dependency advisories already inventoried above.
+This confirms the first two workflows completed successfully for that exact head; it does not clear the dependency vulnerabilities or substitute for local/Emulator integration tests.
+
+- No application code, financial balances, Beta data, or Production data were changed in this follow-up.
