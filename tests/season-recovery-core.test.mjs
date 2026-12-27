@@ -23,7 +23,8 @@ test('builds the complete canonical S2 schedule from the saved S1→S2 plan with
   assert.equal(built.tables.length, 15);
   assert.equal(built.slots.length, 120);
   assert.equal(built.matches.length, 840);
-  assert.equal(new Set(built.matches.map(item => item.id)).size, 840);
+  assert.equal(new Set(built.matches.map(item => item.data.fixtureKey)).size, 840);
+  assert.equal(built.matches.every(item => item.id === item.data.fixtureKey && item.data.id === item.data.fixtureKey), true);
   assert.equal(built.matches.every(item => item.data.season === 2 && item.data.isFinished === false && item.data.status === 'scheduled'), true);
   assert.equal(Math.min(...built.matches.map(item => Date.parse(item.data.startTime))), Date.parse('2026-10-08T15:00:00.000Z'));
   assert.equal(Math.max(...built.matches.map(item => Date.parse(item.data.startTime))), Date.parse('2026-10-21T15:00:00.000Z'));
@@ -46,7 +47,7 @@ test('builds a canonical S3 recovery schedule only from the validated S2→S3 pl
   assert.equal(built.tables.length, 15);
   assert.equal(built.slots.length, 120);
   assert.equal(built.matches.length, 840);
-  assert.equal(built.matches.every(item => item.data.season === 3 && item.id.includes('_S3_')), true);
+  assert.equal(built.matches.every(item => item.data.season === 3 && item.data.fixtureKey.startsWith('fixture:v1:')), true);
   assert.equal(Math.min(...built.matches.map(item => Date.parse(item.data.startTime))), Date.parse('2026-10-23T15:00:00.000Z'));
   assert.throws(() => buildSeasonRecoveryDocuments(plan, 1, 3, new Date('2026-10-23T15:00:00.000Z')), /ROLLOVER_PLAN_METADATA_INVALID/);
 });
@@ -69,8 +70,20 @@ test('builds a canonical S4 recovery schedule only from the validated S3→S4 pl
   assert.equal(built.slots.length, 120);
   assert.equal(built.matches.length, 840);
   assert.equal(new Set(built.matches.map(item => item.id)).size, 840);
-  assert.equal(built.matches.every(item => item.data.season === 4 && item.id.includes('_S4_')), true);
+  assert.equal(built.matches.every(item => item.data.season === 4 && item.data.fixtureKey.startsWith('fixture:v1:')), true);
   assert.equal(Math.min(...built.matches.map(item => Date.parse(item.data.startTime))), start.getTime());
   assert.equal(Math.max(...built.matches.map(item => Date.parse(item.data.startTime))), start.getTime() + 13 * 86400000);
   assert.equal(built.tables.every(table => Object.keys(table.data.stats).length === 8), true);
+});
+
+
+test('season recovery refuses legacy existing document IDs before allocating new IDs', async () => {
+  const { allocateSeasonRecoveryMatchIds } = await import('../src/app/actions/season-recovery-core.ts');
+  const built = buildSeasonTwoRecoveryDocuments(validS2Plan(), new Date('2026-10-08T15:00:00.000Z'));
+  const first = built.matches[0];
+  const existing = { id: 'match_v140_S2_legacy', data: () => first.data };
+  await assert.rejects(
+    () => allocateSeasonRecoveryMatchIds({}, built.matches, [existing]),
+    /SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL/,
+  );
 });
