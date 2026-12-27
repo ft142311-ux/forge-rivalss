@@ -234,7 +234,7 @@ async function main() {
   const sequenceSnap = await db.collection('system_v1').doc('match_id_sequence_v1').get();
   const sequence = sequenceSnap.exists ? sequenceSnap.data() || {} : null;
   const registryMaxId = registryEntries.reduce((max, entry) => {
-    if (!/^[0-9]+$/.test(entry.matchId)) return max;
+    if (!/^[1-9][0-9]*$/.test(entry.matchId)) return max;
     const value = BigInt(entry.matchId);
     return value > max ? value : max;
   }, 0n);
