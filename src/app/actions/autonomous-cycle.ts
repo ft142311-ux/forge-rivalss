@@ -485,7 +485,7 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
     if (String(m.type || 'league').toLowerCase() !== 'league') return false;
     if (isMatchReportFinished(m)) return false;
 
-    const rawStart = m.startTime;
+    const rawStart = m.startTime ?? m.scheduledStartAt;
     let startMs = NaN;
     if (rawStart && typeof rawStart.toMillis === 'function') {
       startMs = rawStart.toMillis();
@@ -540,6 +540,8 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
   }
 
   let count = 0;
+  let failed = 0;
+  const failures: Array<{ matchId: string; error: string }> = [];
 
   for (const matchDoc of dueDocs) {
     const processingToken = randomUUID();
@@ -879,6 +881,8 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
       });
       if (settled) count++;
     } catch (err: any) {
+      failed++;
+      failures.push({ matchId: matchDoc.id, error: String(err?.message || 'MATCH_SETTLEMENT_FAILED').slice(0, 240) });
       console.error(`[AUTONOMOUS CYCLE] Failed match ${matchDoc.id}:`, err);
       try {
         await db.runTransaction(async (tx: any) => {
@@ -906,7 +910,14 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
     return { success: false, code: standingsSync.code, diagnostics: standingsSync.diagnostics, skippedTables: standingsSync.skippedTables, count, salariesPaid };
   }
   logger.info(`Resolved ${count} matches with atomic match/player/economy settlement; rebuilt ${standingsSync.tables} league tables from ${standingsSync.finishedMatches} finished matches; salariesPaid=${salariesPaid}`);
-  return { success: true, count, salariesPaid, progress: `Resolved ${count} matches; salaries ${salariesPaid}` };
+  return {
+    success: failed === 0,
+    count,
+    failed,
+    ...(failed > 0 ? { code: 'LEAGUE_MATCH_SETTLEMENT_PARTIAL_FAILURE', failures: failures.slice(0, 50) } : {}),
+    salariesPaid,
+    progress: `Resolved ${count} matches; failed ${failed}; salaries ${salariesPaid}`,
+  };
 }
 
 
