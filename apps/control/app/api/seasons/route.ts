@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
       .filter(isCanonicalLeagueFixture);
     const finishedMatches = leagueMatches.filter(isFinished).length;
     const ids = leagueMatches.map(match => String(match.id));
-    const numericIds = ids.filter(id => /^[0-9]+$/.test(id));
+    const numericIds = ids.filter(id => /^[1-9][0-9]*$/.test(id));
     const invalidNumericIds = ids.length - numericIds.length;
     const duplicateIds = numericIds.length - new Set(numericIds).size;
     const registryEntries: Array<{ id: string; fixtureKey: unknown; matchId: unknown }> = registrySnap.docs.map(doc => {
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
       return { id: doc.id, fixtureKey: data.fixtureKey, matchId: data.matchId };
     });
     const registryIds = registryEntries.map(entry => String(entry.matchId ?? ''));
-    const validRegistryIds = registryIds.filter(id => /^[0-9]+$/.test(id));
+    const validRegistryIds = registryIds.filter(id => /^[1-9][0-9]*$/.test(id));
     const invalidRegistryIds = registryIds.length - validRegistryIds.length;
     const duplicateGlobalIds = validRegistryIds.length - new Set(validRegistryIds).size;
     const registryHashMismatches = registryEntries.filter(entry =>
