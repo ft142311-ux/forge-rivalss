@@ -628,3 +628,20 @@ Remediation:
 - Added `tests/legacy-youth-scouting-path-removed.test.mjs` to assert the legacy export stays absent and the current Youth Academy route remains wired.
 
 This does not change current Youth Academy pricing or behavior; the active scouting flow was already free and remains unchanged. No current UI feature was removed. Source-level tests have been added but are not yet executed in this environment. No balances or game data were changed.
+
+
+
+### Narrow remediation — monetary friend gifts now enter the Finance ledger — 2026-12-28
+
+The earlier FR-GI-022 gap is now addressed in the claim transaction.
+
+- Gift types `grant` and `shard` create a typed monetary ledger payload containing currency, amount, balance before and after.
+- The ledger document ID is deterministic and scoped to recipient UID plus gift ID: `friend_gift_{uid}_{giftId}`.
+- The ledger row uses type `FRIEND_GIFT`, records the gift reference and sender UID, and is created in the same Firestore transaction as the profile balance mutation, gift removal/history update, and `gift_claim_receipts_v1` claim receipt.
+- Non-monetary gifts do not create an economy ledger row.
+- The existing gift receipt remains the idempotency authority. A replay returns before attempting a second credit/crystal grant or ledger write.
+- `tx.create` on the deterministic ledger path also fails closed if a contradictory orphan ledger record exists without its claim receipt.
+
+Added `tests/friend-gift-finance-ledger.test.mjs` to assert both currency branches, deterministic ledger identity, balance metadata and co-location with the receipt transaction. This is source-level regression coverage only; Emulator transaction/replay tests have not yet been run.
+
+No existing gift amounts, gift rules, or balances were changed. No Beta/Production data was accessed or mutated.
