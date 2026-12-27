@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { clampNumber } from '@/app/lib/numeric-utils';
 import { isPlayerSkillKey } from '@/game/player-skills';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
+import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveMatchInjury } from '@/app/lib/player-injury-rules';
@@ -364,12 +365,10 @@ export async function recoverStuckSeason1MatchAction(cronToken: string) {
     const parts = String(simulation.seriesScore || '').split('-');
     const scoreA = Number(parts[0]);
     const scoreB = Number(parts[1]);
-    if (!Number.isFinite(scoreA) || !Number.isFinite(scoreB) ||
-        scoreA < 0 || scoreB < 0 || scoreA === scoreB) {
+    if (!isValidBo2SeriesResult({ homeScore: scoreA, awayScore: scoreB, winnerSide: simulation.winnerSide })) {
       throw new Error('SIMULATION_RESULT_INVALID');
     }
     const winnerId = getMatchWinnerId(simulation.winnerSide, String(m.homeId), String(m.awayId));
-    if (!winnerId) throw new Error('SIMULATION_WINNER_MISSING');
 
     const commit = await db.runTransaction(async (tx: any) => {
       const latestSnap = await tx.get(matchRef);
@@ -674,7 +673,7 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
         const teamB = buildMatchTeamSnapshot(awayPlayerData, m.awayName || 'Away', awayId || undefined, String(m.type || 'league'));
         const simulation = runMatchEngine({ mode: String(m.matchType || m.type || 'league'), matchId: matchDoc.id, teamA, teamB, bestOf: 2 });
         const [scoreA, scoreB] = String(simulation.seriesScore).split('-').map(Number);
-        if (!Number.isInteger(scoreA) || !Number.isInteger(scoreB) || scoreA < 0 || scoreB < 0 || scoreA > 2 || scoreB > 2) {
+        if (!isValidBo2SeriesResult({ homeScore: scoreA, awayScore: scoreB, winnerSide: simulation.winnerSide })) {
           throw new Error('SIMULATION_RESULT_INVALID');
         }
         const winnerId = getMatchWinnerId(simulation.winnerSide, homeId || null, awayId || null);
