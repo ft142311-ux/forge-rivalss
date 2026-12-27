@@ -2,7 +2,7 @@ import { evaluateCanonicalDocuments } from './season-canonical.ts';
 import { expectedRolloverGroups, validateRolloverPlan } from './season-rollover-plan.ts';
 import { getTableId, generateSeasonCalendar, TOTAL_GROUPS, TEAMS_PER_GROUP } from '../lib/leagues-data.ts';
 import { buildMatchFixtureKey } from '../lib/match-fixture-identity.ts';
-import { allocateNumericMatchIds, assertNumericMatchId } from '../lib/match-id-allocator.ts';
+import { allocateNumericMatchIds, assertNumericMatchId, assertNumericMatchIdReservation } from '../lib/match-id-allocator.ts';
 
 const LEAGUE_ID = 'ALPHA';
 const CALENDAR_REVISION = 4;
@@ -142,30 +142,38 @@ export async function allocateSeasonRecoveryMatchIds(db: any, documents: SeasonR
     existingByFixture.set(key, doc);
   }
 
-  for (const item of documents) {
-    const existing = existingByFixture.get(String(item.data.fixtureKey || ''));
-    if (existing && !/^[0-9]+$/.test(String(existing.id))) {
-      throw new Error('SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
-    }
+  const missingDocuments = documents.filter((item) => !existingByFixture.has(String(item.data.fixtureKey || '')));
+  const existingEntries = documents
+    .map((item) => ({ fixtureKey: String(item.data.fixtureKey || ''), existing: existingByFixture.get(String(item.data.fixtureKey || '')) }))
+    .filter((entry) => entry.existing);
+  for (let offset = 0; offset < existingEntries.length; offset += 100) {
+    await Promise.all(existingEntries.slice(offset, offset + 100).map(async ({ fixtureKey, existing }) => {
+      if (!/^[0-9]+$/.test(String(existing.id))) {
+        throw new Error('SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
+      }
+      try {
+        await assertNumericMatchIdReservation(db, fixtureKey, String(existing.id));
+      } catch (error: any) {
+        if (error?.message === 'MATCH_ID_REGISTRY_ENTRY_MISSING' || error?.message === 'MATCH_ID_REGISTRY_MAPPING_CONFLICT') {
+          throw new Error('SEASON_RECOVERY_EXISTING_MATCH_REGISTRY_CONFLICT');
+        }
+        throw error;
+      }
+    }));
   }
 
   const allocations = new Map<string, string>();
-  for (let offset = 0; offset < documents.length; offset += 400) {
-    const chunk = documents.slice(offset, offset + 400);
+  for (let offset = 0; offset < missingDocuments.length; offset += 400) {
+    const chunk = missingDocuments.slice(offset, offset + 400);
     const result = await allocateNumericMatchIds(db, chunk.map((item) => ({ fixtureKey: item.data.fixtureKey })));
     for (const item of result) allocations.set(item.fixtureKey, item.matchId);
   }
 
   return documents.map((item) => {
     const fixtureKey = String(item.data.fixtureKey || '');
-    const matchId = allocations.get(fixtureKey);
-    assertNumericMatchId(matchId);
     const existing = existingByFixture.get(fixtureKey);
-    if (existing && existing.id !== matchId) {
-      throw new Error(/^[0-9]+$/.test(String(existing.id))
-        ? 'SEASON_RECOVERY_EXISTING_MATCH_REGISTRY_CONFLICT'
-        : 'SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
-    }
+    const matchId = existing ? String(existing.id) : allocations.get(fixtureKey);
+    assertNumericMatchId(matchId);
     return {
       id: matchId,
       data: { ...item.data, id: matchId, matchId, fixtureKey },
