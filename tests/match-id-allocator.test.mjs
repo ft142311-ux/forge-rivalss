@@ -71,12 +71,32 @@ function createFakeDb(initialNextId = '1') {
 }
 
 test('numeric match IDs accept only ASCII digits', () => {
-  for (const id of ['1', '00042', '9007199254740993123456789']) {
+  for (const id of ['1', '42', '9007199254740993123456789']) {
     assert.doesNotThrow(() => assertNumericMatchId(id));
   }
-  for (const id of ['', ' 1', '1 ', 'match_1', '١٢٣', 123, null]) {
+  for (const id of ['', '0', '00042', '01', ' 1', '1 ', 'match_1', '١٢٣', 123, null]) {
     assert.throws(() => assertNumericMatchId(id), { message: 'INVALID_NUMERIC_MATCH_ID' });
   }
+});
+
+
+test('allocator rejects non-canonical sequence strings with leading zeroes', async () => {
+  for (const sequence of ['0', '01', '00042']) {
+    const { db } = createFakeDb(sequence);
+    await assert.rejects(
+      allocateNumericMatchIds(db, [{ fixtureKey: 'league:noncanonical-sequence' }]),
+      { message: 'MATCH_ID_SEQUENCE_INVALID' },
+    );
+  }
+});
+
+test('reservation validation rejects leading-zero aliases before comparing IDs', async () => {
+  const { db } = createFakeDb('901');
+  const { assertNumericMatchIdReservations } = await import('../src/app/lib/match-id-allocator.ts');
+  await assert.rejects(
+    assertNumericMatchIdReservations(db, [{ fixtureKey: 'league:legacy:42', matchId: '00042' }]),
+    { message: 'INVALID_NUMERIC_MATCH_ID' },
+  );
 });
 
 test('allocator assigns numeric IDs and keeps fixture identity stable on retry', async () => {
