@@ -7,6 +7,8 @@ import { pruneSeasonHistoryAfterActivation } from './season-history-prune';
 import { prepareSeasonRollover } from './season-rollover';
 import { generatePyramidCup, preparePyramidCupForSeason } from './cup-engine';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
+import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 import { acquireSeasonCalendarBuildLock, assertSeasonCalendarBuildLock, commitSeasonCalendarPublication, commitSeasonCalendarWrites, releaseSeasonCalendarBuildLock } from './season-rollover-lock';
 import { buildCarryForwardGroups, buildPromotionRelegationGroups, compareRecoveryRolloverPlans, resolveRecoveryPlacementSource, validateRolloverPlan } from './season-rollover-plan';
 import { getRecoveryRolloverPlanSignature } from './season-rollover-plan-signature';
@@ -1038,16 +1040,49 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       .where('groupId', '==', group)
       .where('version', '==', 140)
       .get();
-    const existingById = new Map<string, Record<string, any>>(existingMatches.docs.map((doc: any) => [doc.id, doc.data() as Record<string, any>]));
+    const existingByFixtureKey = new Map<string, { id: string; data: Record<string, any> }>();
+    for (const doc of existingMatches.docs) {
+      const data = doc.data() as Record<string, any>;
+      const fixtureKey = buildMatchFixtureKey('league', [
+        seasonNumber, LEAGUE_ID, tier, group,
+        Number(data.tour), Number(data.homeRank), Number(data.awayRank),
+      ]);
+      existingByFixtureKey.set(fixtureKey, { id: doc.id, data });
+    }
+
+    const missingFixtures = calendar.filter((match: any) => {
+      const fixtureKey = buildMatchFixtureKey('league', [
+        seasonNumber, LEAGUE_ID, tier, group,
+        Number(match.tour), Number(match.homeRank), Number(match.awayRank),
+      ]);
+      return !existingByFixtureKey.has(fixtureKey);
+    });
+    const missingFixtureKeys = missingFixtures.map((match: any) => buildMatchFixtureKey('league', [
+      seasonNumber, LEAGUE_ID, tier, group,
+      Number(match.tour), Number(match.homeRank), Number(match.awayRank),
+    ]));
+    const allocations = missingFixtureKeys.length
+      ? await allocateNumericMatchIds(db, missingFixtureKeys.map((fixtureKey: string) => ({ fixtureKey })))
+      : [];
+    const allocationByFixtureKey = new Map(allocations.map((allocation: any) => [allocation.fixtureKey, allocation.matchId]));
 
     for (const match of calendar) {
-      const matchId = `match_v140_S${seasonNumber}_L${LEAGUE_ID}_V${tier}_G${group}_T${match.tour}_R${match.homeRank}_vs_R${match.awayRank}`;
+      const fixtureKey = buildMatchFixtureKey('league', [
+        seasonNumber, LEAGUE_ID, tier, group,
+        Number(match.tour), Number(match.homeRank), Number(match.awayRank),
+      ]);
+      const existing = existingByFixtureKey.get(fixtureKey);
+      const matchId = existing?.id || allocationByFixtureKey.get(fixtureKey);
+      if (typeof matchId !== 'string' || !/^[0-9]+$/.test(matchId) && !existing) {
+        throw new Error('LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING');
+      }
       const ref = db.collection('matches_v2').doc(matchId);
-      const existing = existingById.get(matchId);
 
       const payload = {
         ...match,
         id: matchId,
+        matchId,
+        fixtureKey,
         leagueId: LEAGUE_ID,
         level: tier,
         groupId: group,
