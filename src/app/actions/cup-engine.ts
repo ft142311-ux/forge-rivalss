@@ -959,7 +959,7 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
     return amount;
   });
 }
-async function finishTechnically(
+async function leaveCupMatchUnresolved(
   _db: any,
   _season: number,
   _round: number,
@@ -1276,7 +1276,7 @@ export async function runPyramidCupCycle() {
     const fresh = await matchRef.get();
     match = fresh.data() || {};
     if ((!isMatchReportFinished(match) || !match.winnerId) && now >= nextRoundDeadline) {
-      await finishTechnically(db, season, round, pairing, matchCollection);
+      await leaveCupMatchUnresolved(db, season, round, pairing, matchCollection);
       const technical = await matchRef.get();
       match = technical.data() || {};
     }
