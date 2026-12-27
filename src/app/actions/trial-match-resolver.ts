@@ -310,8 +310,23 @@ async function resolveDueTrialMatchesForUid(uid: string) {
 
 /** Authenticated compatibility wrapper for the player's own trial queue. */
 export async function resolveDueTrialMatchesForUserAction(idToken: string) {
-  const { uid } = await requireServerActor(idToken);
-  return resolveDueTrialMatchesForUid(uid);
+  try {
+    const { uid } = await requireServerActor(idToken);
+    return await resolveDueTrialMatchesForUid(uid);
+  } catch (error: any) {
+    if (error?.message === 'AUTH_TOKEN_REVOKED' || error?.message === 'AUTH_TOKEN_INVALID') {
+      return {
+        success: false,
+        resolved: 0,
+        skipped: 0,
+        expired: 0,
+        failed: 0,
+        errors: [],
+        error: 'AUTH_SESSION_EXPIRED',
+      };
+    }
+    throw error;
+  }
 }
 
 /**
