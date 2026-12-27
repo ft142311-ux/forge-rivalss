@@ -329,7 +329,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
   const pageSize = 200;
   let scanned = 0;
   let undated = 0;
-  let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  let cursor: any;
   const dueUids = new Set<string>();
 
   while (scanned < scanLimit) {
@@ -372,7 +372,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
   }
 
   return {
-    success: failed === 0 && undated === 0,
+    success: failed === 0 && undated === 0 && scanned < scanLimit,
     scanned, clubsVisited: dueUids.size, resolved, skipped, expired,
     failed: failed + undated,
     undated,
