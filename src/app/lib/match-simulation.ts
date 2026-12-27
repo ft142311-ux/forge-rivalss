@@ -184,7 +184,12 @@ function calculateTeamModel(team:MatchTeamSnapshot):TeamModel{
     const existingIds = new Set(players.map((p:any) => String(p?.id ?? p?.name ?? '')));
     for (const bot of emergency) {
       if (players.length >= 5) break;
-      if (!existingIds.has(String(bot.id))) players.push({ ...bot, currentRole: ROLES[players.length] });
+      if (!existingIds.has(String(bot.id))) players.push({
+        ...bot,
+        currentRole: ROLES[players.length],
+        isEmergencySubstitute: true,
+        substitutionReason: 'incomplete-roster',
+      });
     }
   }
   const t=tacticsOf(team);const roles:any[]=[];let total=0,totalOvr=0;const cat={farm:0,map:0,teamwork:0,reflexes:0,objective:0,fighting:0};
@@ -370,7 +375,7 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
   // the simulation; the end-of-game decision remains based on the final state.
   const winnerName=winner==='home'?home.snapshot.name:away.snapshot.name;
   addFinishTimeline(events,duration,winnerName,state);
-  const board=[...players[0].map(p=>({...p,team:home.snapshot.name})),...players[1].map(p=>({...p,team:away.snapshot.name}))].map(p=>({...p,id:p.player?.id,name:p.player?.name||p.role,role:p.role,image:p.player?.image||'',kills:p.kills,deaths:p.deaths,assists:p.assists,cs:p.cs,damage:Math.round(p.damage),gold:Math.round(p.gold),xp:Math.round(p.xp),visionScore:p.visionScore,wardsPlaced:p.wardsPlaced,jungleCamps:p.jungleCamps,matchRating:Number(clampNumber(p.rating+p.impact/100,4.5,10).toFixed(1)),kdaRatio:((p.kills+p.assists)/Math.max(1,p.deaths)).toFixed(2),isPro:Boolean(p.player?.isPro),heroId:p.player?.selectedHero?.id||null,heroName:p.player?.selectedHero?.name||null,heroMastery:num(p.player?.selectedHero?.mastery,0)}));
+  const board=[...players[0].map(p=>({...p,team:home.snapshot.name})),...players[1].map(p=>({...p,team:away.snapshot.name}))].map(p=>({...p,id:p.player?.id,name:p.player?.name||p.role,role:p.role,image:p.player?.image||'',kills:p.kills,deaths:p.deaths,assists:p.assists,cs:p.cs,damage:Math.round(p.damage),gold:Math.round(p.gold),xp:Math.round(p.xp),visionScore:p.visionScore,wardsPlaced:p.wardsPlaced,jungleCamps:p.jungleCamps,matchRating:Number(clampNumber(p.rating+p.impact/100,4.5,10).toFixed(1)),kdaRatio:((p.kills+p.assists)/Math.max(1,p.deaths)).toFixed(2),isPro:Boolean(p.player?.isPro),heroId:p.player?.selectedHero?.id||null,heroName:p.player?.selectedHero?.name||null,heroMastery:num(p.player?.selectedHero?.mastery,0),isEmergencySubstitute:p.player?.isEmergencySubstitute===true,substitutionReason:p.player?.substitutionReason||null}));
   const mvp=[...board].sort((a,b)=>b.matchRating-a.matchRating)[0]?.name||'';const score={home:state.kills[0],away:state.kills[1]};
   return{gameNumber,homeScore:winner==='home'?1:0,awayScore:winner==='away'?1:0,winner,duration:`${duration}:00`,mvp,matchSummary:`${winnerName} получает победу за счёт совокупного преимущества в ресурсах, контроле карты и ключевых столкновениях.`,towersA:state.towers[0],towersB:state.towers[1],objectivesA:state.objectives[0],objectivesB:state.objectives[1],killScore:score,gold:{home:Math.round(state.gold[0]),away:Math.round(state.gold[1])},visionScore:{home:state.vision[0],away:state.vision[1]},jungleCamps:{home:state.jungleCamps[0],away:state.jungleCamps[1]},timeline:events,scoreboard:board,teamComparison:{farm:[Math.round(home.farm),Math.round(away.farm)],tactics:[Math.round(home.tactics),Math.round(away.tactics)],teamwork:[Math.round(home.teamwork),Math.round(away.teamwork)],reflexes:[Math.round(home.reflexes),Math.round(away.reflexes)],control:[Math.round(home.mapControl),Math.round(away.mapControl)],objectives:[Math.round(home.objective),Math.round(away.objective)]}};
 }
