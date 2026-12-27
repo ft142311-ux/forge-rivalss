@@ -48,7 +48,10 @@ test('interrupted cup initialization recreates only missing fixtures and preserv
   assert.match(recovery, /snapshots\[index\]\.legacy\.exists \? snapshots\[index\]\.legacy\.data\(\) \|\| \{\} : null/);
   assert.match(recovery, /isCupRoundFixtureCompatible\(existing, entry\.expectedFixture\)/);
   assert.match(recovery, /tx\.create\(entry\.dedicatedRef/);
-  assert.match(recovery, /pairing\.matchId !== expectedId/);
+  assert.match(recovery, /!\/\^\[0-9\]\+\$\/\.test\(pairing\.matchId\)/);
+  assert.match(recovery, /pairing\.fixtureKey !== 'string'/);
+  assert.match(recovery, /CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL/);
+  assert.match(recovery, /const expectedId = pairing\.matchId/);
 });
 
 test('Pyramid Cup cycle repairs fixtures before attempting to resolve the current round', () => {
