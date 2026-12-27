@@ -335,6 +335,7 @@ async function commitCupRoundTransition(
     .filter(pairing => pairing.home && pairing.away)
     .map(pairing => buildMatchFixtureKey('pyramid-cup', [
       cupId(season), season, nextRound, Number(pairing.index),
+      String(pairing.home.id), String(pairing.away.id),
     ]));
   const allocations = await allocateNumericMatchIds(db, fixtureKeys.map(fixtureKey => ({ fixtureKey })));
   let allocationIndex = 0;
@@ -641,6 +642,7 @@ export async function generatePyramidCup(
   const firstRoundFixtures = first.filter(pairing => pairing.home && pairing.away);
   const firstRoundKeys = firstRoundFixtures.map(pairing => buildMatchFixtureKey('pyramid-cup', [
     id, season, 1, Number(pairing.index),
+    String(pairing.home.id), String(pairing.away.id),
   ]));
   const firstRoundAllocations = await allocateNumericMatchIds(db, firstRoundKeys.map(fixtureKey => ({ fixtureKey })));
   firstRoundFixtures.forEach((pairing, index) => {
