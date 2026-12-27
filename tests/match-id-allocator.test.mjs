@@ -257,6 +257,14 @@ test('tournament group, knockout and report projections use the global numeric M
   assert.match(compatibility, /'matchId', 'fixtureKey'/);
 });
 
+test('tournament knockout draws cannot be converted into strength-based winners', () => {
+  const action = readFileSync(new URL('../src/app/actions/tournament-system.ts', import.meta.url), 'utf8');
+  assert.match(action, /TOURNAMENT_KNOCKOUT_RESULT_UNRESOLVED/);
+  assert.doesNotMatch(action, /simulation\.homeStrength\s*>=\s*simulation\.awayStrength/);
+  assert.match(action, /String\(fixture\.homeId\), String\(fixture\.awayId\)/);
+  assert.match(action, /String\(item\.data\.homeId\), String\(item\.data\.awayId\)/);
+});
+
 test('tournament public ID allocation remains outside the stage commit transaction', () => {
   const action = readFileSync(new URL('../src/app/actions/tournament-system.ts', import.meta.url), 'utf8');
   const allocation = action.indexOf('assignTournamentPublicMatchIds(db, tournament.id, nextStage, fixtures)');
