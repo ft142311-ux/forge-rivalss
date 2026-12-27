@@ -64,7 +64,10 @@ export async function GET(request: NextRequest) {
     const numericIds = ids.filter(id => /^[0-9]+$/.test(id));
     const invalidNumericIds = ids.length - numericIds.length;
     const duplicateIds = numericIds.length - new Set(numericIds).size;
-    const registryEntries = registrySnap.docs.map(doc => ({ id: doc.id, ...(doc.data() || {}) }));
+    const registryEntries: Array<{ id: string; fixtureKey: unknown; matchId: unknown }> = registrySnap.docs.map(doc => {
+      const data = doc.data() as Record<string, unknown>;
+      return { id: doc.id, fixtureKey: data.fixtureKey, matchId: data.matchId };
+    });
     const registryIds = registryEntries.map(entry => String(entry.matchId ?? ''));
     const validRegistryIds = registryIds.filter(id => /^[0-9]+$/.test(id));
     const invalidRegistryIds = registryIds.length - validRegistryIds.length;
@@ -75,7 +78,10 @@ export async function GET(request: NextRequest) {
     ).length;
     const sequence = sequenceSnap.exists ? sequenceSnap.data() || {} : {};
     const nextIdText = typeof sequence.nextId === 'string' && /^[0-9]+$/.test(sequence.nextId) ? sequence.nextId : '';
-    const maxRegistryId = validRegistryIds.reduce((max, id) => BigInt(id) > max ? BigInt(id) : max, 0n);
+    const maxRegistryId = validRegistryIds.reduce((max, id) => {
+      const value = BigInt(id);
+      return value > max ? value : max;
+    }, BigInt(0));
     const sequenceHealthy = sequence.initialized === true && Boolean(nextIdText) && BigInt(nextIdText || '0') > maxRegistryId;
     const tables = tablesSnap.size;
     const slots = slotsSnap.size;
