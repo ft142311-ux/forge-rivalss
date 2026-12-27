@@ -1223,6 +1223,7 @@ export async function runPyramidCupCycle() {
   const deadlineDay = ROUND_DAYS[round] ?? (ROUND_DAYS[ROUND_COUNT - 1] + 1);
   const nextRoundDeadline = roundDate(seasonStart, deadlineDay).getTime();
   let resolved = 0;
+  let overdueUnfinished = 0;
 
   for (const pairing of pairings) {
     if (!pairing?.matchId) throw new Error('CUP_MATCH_ID_MISSING');
@@ -1256,7 +1257,8 @@ export async function runPyramidCupCycle() {
       }
       continue;
     }
-    const startMs = match.startTime?.toMillis?.() ?? Date.parse(String(match.startTime || match.scheduledAt || ''));
+    const startValue = match.startTime ?? match.scheduledStartAt ?? match.scheduledAt;
+    const startMs = startValue?.toMillis?.() ?? Date.parse(String(startValue || ''));
     if (Number.isFinite(startMs) && startMs > now) continue;
     if (!isMatchReportFinished(match)) {
       try {
@@ -1280,6 +1282,9 @@ export async function runPyramidCupCycle() {
       const technical = await matchRef.get();
       match = technical.data() || {};
     }
+    if ((!isMatchReportFinished(match) || !match.winnerId) && Number.isFinite(startMs) && startMs <= now) {
+      overdueUnfinished++;
+    }
     if (isMatchReportFinished(match) && match.winnerId) {
       if (!isValidPyramidCupWinner(match, homeId, awayId)) {
         throw new Error('CUP_MATCH_WINNER_INVALID');
@@ -1294,7 +1299,15 @@ export async function runPyramidCupCycle() {
 
   if (pairings.some(p => p?.home && p?.away && p.status === 'scheduled')) {
     const committed = await commitCupRoundState(db, cup.ref, round, pairings);
-    return { generated: false, resolved, advanced: 0, waitingForMatches: true, stale: !committed };
+    return {
+      success: overdueUnfinished === 0,
+      generated: false,
+      resolved,
+      advanced: 0,
+      overdueUnfinished,
+      waitingForMatches: true,
+      stale: !committed,
+    };
   }
   if (round >= ROUND_COUNT) {
     const finalPair = pairings.length === 1 ? pairings[0] : null;
