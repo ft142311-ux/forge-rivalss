@@ -6,7 +6,7 @@ import { getControlAuth } from '../lib/firebase-client';
 
 type CupControl = { success?: boolean; exists?: boolean; error?: string; season?: number; cupId?: string; name?: string; status?: string; currentRound?: number; totalRounds?: number; participants?: number; totalMatches?: number; actualPairings?: number; finishedMatches?: number; scheduledMatches?: number; fixtureDocuments?: number; dedicatedFixtureDocuments?: number; legacyFixtureDocuments?: number; winner?: { id: string; name: string } | null; healthy?: boolean; issues?: string[]; rounds?: Array<{ round: number; expectedMatches: number; pairingCount: number; finished: number; scheduled: number; missingFixtures: number; resultMismatches: number; matches: Array<{ id: string; index: number; matchId: string | null; status: string; home: { id: string; name: string } | null; away: { id: string; name: string } | null; scoreA: number | null; scoreB: number | null; winnerId: string | null; technicalDecision: boolean; fixtureStatus: string; startAt: string | null; storage: string | null; reportStatus: string | null }> }> };
 
-type SeasonControl = { success?: boolean; error?: string; season?: number; phase?: string; worldReady?: boolean; schedulerPaused?: boolean; healthy?: boolean; updatedAt?: string; league?: { expectedMatches: number; actualMatches: number; finishedMatches: number; unfinishedMatches: number; missingMatches: number; tables: number; expectedTables: number; slots: number; expectedSlots: number; invalidNumericIds: number; duplicateIds: number } };
+type SeasonControl = { success?: boolean; error?: string; season?: number; phase?: string; worldReady?: boolean; schedulerPaused?: boolean; healthy?: boolean; updatedAt?: string; globalMatchIds?: { registryEntries: number; invalidRegistryIds: number; duplicateGlobalIds: number; registryHashMismatches: number; sequenceHealthy: boolean; nextId: string | null }; league?: { expectedMatches: number; actualMatches: number; finishedMatches: number; unfinishedMatches: number; missingMatches: number; tables: number; expectedTables: number; slots: number; expectedSlots: number; invalidNumericIds: number; duplicateIds: number } };
 
 type Overview = {
   success?: boolean; network?: string; error?: string; playersTotal?: number; registeredHumans?: number; playersOnline?: number;
@@ -167,7 +167,17 @@ export default function ControlHome() {
           <article style={panel}><div style={muted}>Таблицы</div><h2>{seasonControl.league.tables} / {seasonControl.league.expectedTables}</h2></article>
           <article style={panel}><div style={muted}>Слоты</div><h2>{seasonControl.league.slots} / {seasonControl.league.expectedSlots}</h2></article>
         </div>}
-        {seasonControl.league && (seasonControl.league.invalidNumericIds > 0 || seasonControl.league.duplicateIds > 0) && <p role="alert" style={{ color: '#fca5a5' }}>Проблемы Match ID: нечисловых {seasonControl.league.invalidNumericIds}, повторов {seasonControl.league.duplicateIds}.</p>}
+        {seasonControl.globalMatchIds && <div style={{ ...panel, marginTop: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <strong>Глобальный реестр Match ID</strong>
+            <strong style={{ color: seasonControl.globalMatchIds.sequenceHealthy && seasonControl.globalMatchIds.invalidRegistryIds === 0 && seasonControl.globalMatchIds.duplicateGlobalIds === 0 && seasonControl.globalMatchIds.registryHashMismatches === 0 ? '#34d399' : '#fca5a5' }}>
+              {seasonControl.globalMatchIds.sequenceHealthy && seasonControl.globalMatchIds.invalidRegistryIds === 0 && seasonControl.globalMatchIds.duplicateGlobalIds === 0 && seasonControl.globalMatchIds.registryHashMismatches === 0 ? 'Проверка пройдена' : 'Требуется проверка'}
+            </strong>
+          </div>
+          <p style={muted}>Записей: {seasonControl.globalMatchIds.registryEntries} · следующий ID: {seasonControl.globalMatchIds.nextId || 'не настроен'}</p>
+          <p style={muted}>Нечисловые: {seasonControl.globalMatchIds.invalidRegistryIds} · глобальные повторы: {seasonControl.globalMatchIds.duplicateGlobalIds} · ошибки fixture hash: {seasonControl.globalMatchIds.registryHashMismatches} · последовательность: {seasonControl.globalMatchIds.sequenceHealthy ? 'корректна' : 'ошибка'}</p>
+        </div>}
+        {seasonControl.league && (seasonControl.league.invalidNumericIds > 0 || seasonControl.league.duplicateIds > 0) && <p role="alert" style={{ color: '#fca5a5' }}>Проблемы ID матчей лиги: нечисловых {seasonControl.league.invalidNumericIds}, повторов {seasonControl.league.duplicateIds}.</p>}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
           {seasonControl.schedulerPaused
             ? <button onClick={() => void setSeasonScheduler('resume')} disabled={busy} style={primaryStyle}>Возобновить сезонный цикл</button>
