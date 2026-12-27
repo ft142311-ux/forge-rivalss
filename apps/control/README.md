@@ -27,4 +27,4 @@ Enable Email/Password sign-in in Firebase Authentication for the **Beta** projec
 ## Local
 `npm install`, `npm run dev`. Set environment values in `.env.local`.
 
-The initial panel is read-only: network/world health, aggregate player counts and season/Cup summary. Destructive controls are deliberately not exposed until audit logging, per-action authorization and explicit confirmation are implemented.
+The panel provides network/world health, aggregate player counts, season/Cup diagnostics, and audited pause/resume controls for the automatic season orchestrator. Every control request requires a verified admin token; pause/resume writes the season config and an audit record in one Firestore transaction. The pause applies to subsequent scheduler runs and does not interrupt an already-running tick. Season creation, rollover, manual day advancement, result editing, and destructive reset are not exposed yet; they require separate lifecycle gates and per-action audit coverage.
