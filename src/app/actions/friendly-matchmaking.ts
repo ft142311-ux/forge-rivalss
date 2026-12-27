@@ -345,7 +345,7 @@ export async function respondFriendlyChallengeAction(
   return result;
 }
 
-async function resolveFriendlyMatchDocument(matchId: string, collectionName: 'friendly_matches_v1' | 'association_matches_v1' = MATCH_COLLECTIONS.friendly) {
+async function resolveFriendlyMatchDocument(matchId: string, collectionName: 'friendly_matches_v1' | 'association_matches_v1' = MATCH_COLLECTIONS.friendly, options: { recoverStaleProcessing?: boolean } = {}) {
   const db = getAdminDb();
   const matchRef = db.collection(collectionName).doc(matchId);
   const now = Timestamp.now();
@@ -370,11 +370,15 @@ async function resolveFriendlyMatchDocument(matchId: string, collectionName: 'fr
       return { success: true, finished: true, alreadyResolved: true, matchId };
     }
 
-    if (match.status !== 'scheduled') {
-      return { success: true, finished: false, status: match.status, matchId };
-    }
-
     const scheduledAtMs = timestampToMillis(match.scheduledStartAt);
+    if (match.status !== 'scheduled') {
+      const processingAtMs = timestampToMillis(match.processingStartedAt);
+      const staleProcessing = options.recoverStaleProcessing === true && match.status === 'processing' &&
+        Number.isFinite(scheduledAtMs) && scheduledAtMs > 0 && scheduledAtMs <= now.toMillis() &&
+        ((Number.isFinite(processingAtMs) && processingAtMs > 0 && now.toMillis() - processingAtMs >= 10 * 60 * 1000) ||
+          (!Number.isFinite(processingAtMs) && now.toMillis() - scheduledAtMs >= 2 * 60 * 60 * 1000));
+      if (!staleProcessing) return { success: true, finished: false, status: match.status, matchId };
+    }
     if (!scheduledAtMs || scheduledAtMs > now.toMillis()) {
       return { success: true, finished: false, status: 'scheduled', scheduledStartAtMs: scheduledAtMs, matchId };
     }
@@ -661,7 +665,7 @@ export async function resolveDueFriendlyMatches(cronSecret: string) {
   // normalize scheduledStartAt in code because older documents may use mixed
   // Timestamp/string/number representations that cannot share one range query.
   while (true) {
-    let query = matches.where('status', '==', 'scheduled')
+    let query = matches.where('status', 'in', ['scheduled', 'processing'])
       .orderBy(FieldPath.documentId())
       .limit(pageSize);
     if (cursor) query = query.startAfter(cursor);
@@ -679,7 +683,7 @@ export async function resolveDueFriendlyMatches(cronSecret: string) {
       }
       if (scheduledAtMs > nowMs) continue;
       try {
-        const result = await resolveFriendlyMatchDocument(docSnap.id);
+        const result = await resolveFriendlyMatchDocument(docSnap.id, MATCH_COLLECTIONS.friendly, { recoverStaleProcessing: true });
         if (result?.finished) resolved++;
         else errors.push({ matchId: docSnap.id, error: `DUE_MATCH_NOT_FINISHED:${String(result?.status || 'UNKNOWN')}` });
       } catch (error: any) {
@@ -711,7 +715,7 @@ export async function resolveDueAssociationMatches(cronSecret: string) {
   const errors: Array<{ matchId: string; error: string }> = [];
 
   while (true) {
-    let query = matches.where('status', '==', 'scheduled')
+    let query = matches.where('status', 'in', ['scheduled', 'processing'])
       .orderBy(FieldPath.documentId())
       .limit(pageSize);
     if (cursor) query = query.startAfter(cursor);
@@ -728,7 +732,7 @@ export async function resolveDueAssociationMatches(cronSecret: string) {
       }
       if (scheduledAtMs > nowMs) continue;
       try {
-        const result = await resolveFriendlyMatchDocument(docSnap.id, MATCH_COLLECTIONS.association);
+        const result = await resolveFriendlyMatchDocument(docSnap.id, MATCH_COLLECTIONS.association, { recoverStaleProcessing: true });
         if (result?.finished) resolved++;
         else errors.push({ matchId: docSnap.id, error: `DUE_MATCH_NOT_FINISHED:${String(result?.status || 'UNKNOWN')}` });
       } catch (error: any) {
