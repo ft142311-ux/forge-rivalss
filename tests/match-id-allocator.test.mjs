@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { allocateNumericMatchIds, assertNumericMatchId } from '../src/app/lib/match-id-allocator.ts';
+
+function createFakeDb(initialNextId = '1') {
+  const documents = new Map();
+  if (initialNextId !== null) {
+    documents.set('system_v1/match_id_sequence_v1', {
+      initialized: true,
+      nextId: initialNextId,
+    });
+  }
+
+  const ref = (collection, id) => ({
+    path: `${collection}/${id}`,
+    collection,
+    id,
+  });
+
+  const db = {
+    collection(name) {
+      return {
+        doc(id) { return ref(name, id); },
+      };
+    },
+    async runTransaction(callback) {
+      const writes = [];
+      const tx = {
+        async get(documentRef) {
+          const value = documents.get(documentRef.path);
+          return {
+            exists: value !== undefined,
+            data: () => value === undefined ? undefined : structuredClone(value),
+          };
+        },
+        create(documentRef, value) {
+          writes.push({ kind: 'create', ref: documentRef, value });
+        },
+        set(documentRef, value, options) {
+          writes.push({ kind: 'set', ref: documentRef, value, options });
+        },
+      };
+      const result = await callback(tx);
+      for (const write of writes) {
+        if (write.kind === 'create' && documents.has(write.ref.path)) {
+          throw new Error('ALREADY_EXISTS');
+        }
+        const previous = documents.get(write.ref.path) || {};
+        documents.set(write.ref.path, { ...previous, ...write.value });
+      }
+      return result;
+    },
+  };
+  return { db, documents };
+}
+
+test('numeric match IDs accept only ASCII digits', () => {
+  for (const id of ['1', '00042', '9007199254740993123456789']) {
+    assert.doesNotThrow(() => assertNumericMatchId(id));
+  }
+  for (const id of ['', ' 1', '1 ', 'match_1', '١٢٣', 123, null]) {
+    assert.throws(() => assertNumericMatchId(id), { message: 'INVALID_NUMERIC_MATCH_ID' });
+  }
+});
+
+test('allocator assigns numeric IDs and keeps fixture identity stable on retry', async () => {
+  const { db, documents } = createFakeDb('700');
+  const first = await allocateNumericMatchIds(db, [
+    { fixtureKey: 'league:season-1:division-1:group-1:round-1:pair-1' },
+    { fixtureKey: 'cup:season-1:round-1:pair-1' },
+  ]);
+  assert.deepEqual(first.map((entry) => entry.matchId), ['700', '701']);
+
+  const retry = await allocateNumericMatchIds(db, [
+    { fixtureKey: 'league:season-1:division-1:group-1:round-1:pair-1' },
+    { fixtureKey: 'cup:season-1:round-1:pair-1' },
+  ]);
+  assert.deepEqual(retry, first);
+  assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '702');
+});
+
+test('allocator shares one sequence across competition types and preserves large integer precision', async () => {
+  const { db, documents } = createFakeDb('900719925474099312345');
+  const league = await allocateNumericMatchIds(db, [{ fixtureKey: 'league:s2:g1:m1' }]);
+  const cup = await allocateNumericMatchIds(db, [{ fixtureKey: 'cup:s2:r1:m1' }]);
+  assert.equal(league[0].matchId, '900719925474099312345');
+  assert.equal(cup[0].matchId, '900719925474099312346');
+  assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '900719925474099312347');
+});
+
+test('allocator fails closed when the global sequence is not initialized', async () => {
+  const { db } = createFakeDb(null);
+  await assert.rejects(
+    allocateNumericMatchIds(db, [{ fixtureKey: 'league:s1:g1:m1' }]),
+    { message: 'MATCH_ID_SEQUENCE_NOT_INITIALIZED' },
+  );
+});
+
+test('allocator rejects duplicate or malformed fixture identities before transaction', async () => {
+  const { db } = createFakeDb('1');
+  await assert.rejects(
+    allocateNumericMatchIds(db, [{ fixtureKey: 'same' }, { fixtureKey: 'same' }]),
+    { message: 'MATCH_FIXTURE_KEY_DUPLICATE' },
+  );
+  await assert.rejects(
+    allocateNumericMatchIds(db, [{ fixtureKey: '  ' }]),
+    { message: 'MATCH_FIXTURE_KEY_INVALID' },
+  );
+});
