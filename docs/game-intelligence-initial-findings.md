@@ -288,3 +288,12 @@ The dependency-audit job logs for run 52175128409 were read directly. The previo
 - No confirmed defect was found in the reviewed daily-reward, player-care, generic financial-debit, construction-start or capacity-expansion transaction paths.
 - This was a source review only. The relevant Emulator tests were not run here, and the ledger was not reconciled against a disposable database snapshot. Do not treat this as proof that every economy writer is correct.
 - Remaining audit targets: staff payroll and player salaries, match revenue and bonuses, season rewards, sponsor income, club bankruptcy/negative-balance policy, all remaining direct balance writers, and full ledger-to-profile reconciliation under concurrent retries.
+
+
+### Additional economy controls verified — payroll/rewards and infrastructure
+
+- The season-award path in `src/app/actions/season-rollover.ts` uses deterministic ledger IDs scoped by source season and user, checks the rollover lock and profile/ledger state in one transaction, detects accounting conflicts, and records the balance transition and season award atomically. Missing profiles are not silently credited.
+- The autonomous league settlement path uses a deterministic match-revenue ledger key per match/home club and reads the existing receipt in the same transaction as the match and profile writes. This supports replay-safe revenue settlement.
+- Infrastructure construction and capacity expansion use a server-computed quote and transactionally block starting a second project while any construction remains active or due-but-not-finalized. A retry during the active window is rejected before a second debit.
+- The daily settlement Cloud Function is configured with bounded retries. Its comments rely on payroll and match settlement being idempotent, but the salary implementation was not fully traced in this pass; this remains an explicit audit target rather than a verified conclusion.
+- The source review did not execute concurrent Firestore transactions, reconcile historical ledger rows, or validate economy totals against real Beta profiles. No Beta or Production data was read or changed.
