@@ -940,80 +940,18 @@ async function payCupPrize(db: any, season: number, team: Team | null, place: 'c
     return amount;
   });
 }
-async function finishTechnically(db: any, season: number, round: number, pairing: Pairing, collectionName: 'cup_matches' | 'matches_v2' = 'cup_matches') {
-  if (!pairing.home || !pairing.away || !pairing.matchId) return false;
-  const ref = db.collection(collectionName).doc(String(pairing.matchId));
-  // The fallback races the Universal Match Core worker. Read and write in one
-  // transaction so whichever result commits first becomes authoritative.
-  return db.runTransaction(async (tx: any) => {
-    const resetConfigSnap = await tx.get(db.collection('system_v1').doc('season_config'));
-    const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
-    if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
-      throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
-    }
-    const snap = await tx.get(ref);
-    if (!snap.exists) return false;
-    const existing: any = snap.data() || {};
-    const terminal = isMatchReportFinished(existing);
-    if (terminal && existing.winnerId) {
-      // Repair report/processing metadata without touching the authoritative result.
-      tx.set(ref, {
-        isFinished: true,
-        status: 'finished',
-        isProcessing: false,
-        processingToken: FieldValue.delete(),
-        processingAt: FieldValue.delete(),
-        reportStatus: existing.reportStatus === 'viewed' ? 'viewed' : 'new',
-        seen: existing.seen === true,
-        updatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
-      return true;
-    }
-
-    // A completed knockout draw still needs a bracket winner. Preserve its real
-    // score/report and apply only the deterministic seed tie-break when no winner exists.
-    if (terminal) {
-      const stronger = pairing.home!.seed < pairing.away!.seed ? pairing.home! : pairing.away!;
-      tx.set(ref, {
-        winnerId: stronger.id,
-        winner: stronger.id === pairing.home!.id ? pairing.home!.name : pairing.away!.name,
-        isFinished: true,
-        status: 'finished',
-        technicalDecision: true,
-        technicalDecisionReason: 'Completed cup knockout draw resolved by deterministic seed tie-break',
-        isProcessing: false,
-        processingToken: FieldValue.delete(),
-        processingAt: FieldValue.delete(),
-        reportStatus: existing.reportStatus === 'viewed' ? 'viewed' : 'new',
-        seen: existing.seen === true,
-        finishedAt: existing.finishedAt || FieldValue.serverTimestamp(),
-        resolvedAt: existing.resolvedAt || FieldValue.serverTimestamp(),
-        playedAt: existing.playedAt || FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
-      return true;
-    }
-
-    // Deadline fallback only: the stronger seeded team advances if Match Core could not finish in time.
-    const stronger = pairing.home!.seed < pairing.away!.seed ? pairing.home! : pairing.away!;
-    const winnerId = stronger.id;
-    const homeWon = winnerId === pairing.home!.id;
-    const bestOf = round === ROUND_COUNT ? 3 : 1;
-    const scoreA = bestOf === 3 ? (homeWon ? 2 : 0) : (homeWon ? 1 : 0);
-    const scoreB = bestOf === 3 ? (homeWon ? 0 : 2) : (homeWon ? 0 : 1);
-    tx.set(ref, {
-      id: String(pairing.matchId), type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: cupId(season), cupRound: round,
-      homeId: pairing.home!.id, awayId: pairing.away!.id, homeName: pairing.home!.name, awayName: pairing.away!.name,
-      bestOf, matchFormat: `BO${bestOf}`, scoreA, scoreB, homeScore: scoreA, awayScore: scoreB,
-      seriesScore: `${scoreA}-${scoreB}`, score: `${scoreA}-${scoreB}`, winner: homeWon ? pairing.home!.name : pairing.away!.name,
-      winnerId, isFinished: true, status: 'finished', isProcessing: false,
-      processingToken: FieldValue.delete(), processingAt: FieldValue.delete(),
-      reportStatus: 'new', seen: false, technicalDecision: true,
-      technicalDecisionReason: 'Cup round deadline reached before match core completed',
-      resolvedAt: Timestamp.now(), playedAt: Timestamp.now(), updatedAt: FieldValue.serverTimestamp(), affectsLeagueStandings: false,
-    }, { merge: true });
-    return true;
-  });
+async function finishTechnically(
+  _db: any,
+  _season: number,
+  _round: number,
+  _pairing: Pairing,
+  _collectionName: 'cup_matches' | 'matches_v2' = 'cup_matches',
+) {
+  // A deadline is an operational alert, not a sporting result. Never invent
+  // a score, winner, playedAt timestamp, or seed-based technical decision.
+  // The pairing remains scheduled and the round cannot advance until the
+  // Universal Match Core persists a real, valid result.
+  return false;
 }
 
 /**
