@@ -319,6 +319,7 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
         updatedAt: FieldValue.serverTimestamp(),
       };
       let effect: Record<string, any> = {};
+      let monetaryLedgerEntry: Record<string, any> | null = null;
 
       switch (gift.type) {
         case 'grant': {
@@ -326,6 +327,12 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
           const credits = Number(profile.credits);
           if (!Number.isSafeInteger(credits) || credits < 0 || credits + amount > Number.MAX_SAFE_INTEGER) throw new Error('INVALID_CREDITS_BALANCE');
           patch.credits = credits + amount;
+          monetaryLedgerEntry = {
+            amount,
+            currency: 'credits',
+            balanceBefore: credits,
+            balanceAfter: credits + amount,
+          };
           effect = { currency: 'credits', amount };
           break;
         }
@@ -334,6 +341,12 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
           const crystals = Number(profile.crystals);
           if (!Number.isSafeInteger(crystals) || crystals < 0 || crystals + amount > Number.MAX_SAFE_INTEGER) throw new Error('INVALID_CRYSTALS_BALANCE');
           patch.crystals = crystals + amount;
+          monetaryLedgerEntry = {
+            amount,
+            currency: 'crystals',
+            balanceBefore: crystals,
+            balanceAfter: crystals + amount,
+          };
           effect = { currency: 'crystals', amount };
           break;
         }
@@ -430,6 +443,21 @@ export async function claimFriendGiftAction(idToken: string, giftId: string, lan
       }
 
       tx.update(profileRef, patch);
+      if (monetaryLedgerEntry) {
+        const ledgerRef = db.collection('economy_transactions').doc(`friend_gift_${uid}_${cleanGiftId}`);
+        tx.create(ledgerRef, {
+          userId: uid,
+          amount: monetaryLedgerEntry.amount,
+          currency: monetaryLedgerEntry.currency,
+          type: 'FRIEND_GIFT',
+          referenceId: cleanGiftId,
+          description: `Friend gift: ${String(gift.label || gift.type || 'Gift').slice(0, 120)}`,
+          balanceBefore: monetaryLedgerEntry.balanceBefore,
+          balanceAfter: monetaryLedgerEntry.balanceAfter,
+          senderId: senderUid || null,
+          timestamp: FieldValue.serverTimestamp(),
+        });
+      }
       if (senderRef && senderSnap?.exists) {
         const senderProfile = senderSnap.data() || {};
         const senderHistory = Array.isArray(senderProfile.giftHistory) ? senderProfile.giftHistory : [];
