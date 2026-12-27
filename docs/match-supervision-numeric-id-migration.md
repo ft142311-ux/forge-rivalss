@@ -375,7 +375,7 @@ The validation workflow now runs `node --check` against the new script. This con
 
 The first CI run after adding the nested inventory script failed at its syntax-check step: the generated template literal contained escaped backticks. The script was corrected, and its archive identity handling now follows the actual reader contract in `season-calendar.ts`: archived match IDs are read from the archive document path and assigned as `matchId: doc.id`. The reference-key matcher also recognizes `canonicalMatchId` fields.
 
-The deep inventory script is still deliberately hard-fenced to the local Firestore Emulator. It is not a cloud Beta inventory and must not be described as one.
+The deep inventory script now supports two explicit read-only targets: the local Emulator (`FORGE_RIVALS_AUDIT_TARGET=emulator`, hard-fenced to `demo-forge-rivals` and `127.0.0.1:8080`) or the isolated hosted Beta project (`FORGE_RIVALS_AUDIT_TARGET=beta`, hard-pinned to `forge-rivals-beta`, refusing any emulator host, and requiring matching service-account credentials or explicit ADC). It never accepts a Production project ID. The cloud mode has not yet been executed because this session has no authenticated Firebase credentials or Firestore connector.
 
 ### Tournament knockout result integrity
 
