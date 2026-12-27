@@ -17,6 +17,7 @@ import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } 
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { buildTrialMatchId, getTrialMatchClubGeneration, isTrialMatchFromCurrentClub } from '@/app/lib/trial-match-request';
+import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
 
 function startTimeMs(match: any): number {
   const raw = match?.startTime || match?.scheduledStartAt || match?.scheduledAt;
@@ -57,8 +58,9 @@ function isTrialMatchProcessingLeaseStale(match: any, nowMs: number): boolean {
 export async function createTrialMatchAction(idToken: string, requestId: string) {
   try {
     const { uid } = await requireServerActor(idToken);
-    const matchId = buildTrialMatchId(uid, requestId);
+    const fixtureKey = `trial:${buildTrialMatchId(uid, requestId)}`;
     const db = getAdminDb();
+    const [{ matchId }] = await allocateNumericMatchIds(db, [{ fixtureKey }]);
     const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
     const profileRef = db.collection('players_v14').doc(uid);
     const profileSnap = await profileRef.get();
