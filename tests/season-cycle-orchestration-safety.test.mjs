@@ -198,3 +198,20 @@ test('season cron treats missing prepared-season Pyramid Cup as a blocked lifecy
   assert.equal(isSeasonOrchestratorSuccessful(result), false);
   assert.equal(cronResultStatus(result), 409);
 });
+
+test('administrator pause blocks season mutations before calendar generation', () => {
+  const pause = source.indexOf("if (resetConfig.adminControl?.schedulerPaused === true)");
+  const calendar = source.indexOf('await ensureSeasonCalendar()', pause);
+  assert.ok(pause >= 0 && calendar > pause);
+  const guard = source.slice(pause, calendar);
+  assert.match(guard, /action: 'ADMIN_PAUSED'/);
+  assert.match(guard, /writesStarted: false/);
+  assert.match(guard, /success: true/);
+});
+
+test('administrator pause is a successful no-write cron outcome', () => {
+  const cron = readFileSync(resolve(import.meta.dirname, '../src/app/api/cron/cron-result.ts'), 'utf8');
+  assert.match(cron, /action === 'ADMIN_PAUSED'/);
+  assert.match(cron, /result\?\.schedulerPaused === true/);
+  assert.match(cron, /result\?\.writesStarted === false/);
+});
