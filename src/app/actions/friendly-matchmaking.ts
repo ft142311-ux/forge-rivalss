@@ -673,7 +673,11 @@ export async function resolveDueFriendlyMatches(cronSecret: string) {
     for (const docSnap of page.docs) {
       const data = docSnap.data() || {};
       const scheduledAtMs = timestampToMillis(data.scheduledStartAt);
-      if (!Number.isFinite(scheduledAtMs) || scheduledAtMs > nowMs) continue;
+      if (!Number.isFinite(scheduledAtMs) || scheduledAtMs <= 0) {
+        errors.push({ matchId: docSnap.id, error: 'SCHEDULED_MATCH_MISSING_VALID_START_TIME' });
+        continue;
+      }
+      if (scheduledAtMs > nowMs) continue;
       try {
         const result = await resolveFriendlyMatchDocument(docSnap.id);
         if (result?.finished) resolved++;
@@ -718,7 +722,11 @@ export async function resolveDueAssociationMatches(cronSecret: string) {
     for (const docSnap of page.docs) {
       const data = docSnap.data() || {};
       const scheduledAtMs = timestampToMillis(data.scheduledStartAt);
-      if (!Number.isFinite(scheduledAtMs) || scheduledAtMs > nowMs) continue;
+      if (!Number.isFinite(scheduledAtMs) || scheduledAtMs <= 0) {
+        errors.push({ matchId: docSnap.id, error: 'SCHEDULED_MATCH_MISSING_VALID_START_TIME' });
+        continue;
+      }
+      if (scheduledAtMs > nowMs) continue;
       try {
         const result = await resolveFriendlyMatchDocument(docSnap.id, MATCH_COLLECTIONS.association);
         if (result?.finished) resolved++;
