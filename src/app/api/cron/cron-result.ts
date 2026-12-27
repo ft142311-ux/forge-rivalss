@@ -19,6 +19,8 @@ const BLOCKED_ACTIONS = new Set([
 
 export function isSeasonOrchestratorSuccessful(result: any) {
   const action = String(result?.action || '');
+  // An administrator pause is an intentional no-write outcome, not a failed cron run.
+  if (action === 'ADMIN_PAUSED' && result?.success === true && result?.schedulerPaused === true && result?.writesStarted === false) return true;
   // A competing scheduler tick is intentionally skipped, not a failed cycle.
   if (action === 'ORCHESTRATOR_LOCKED' && result?.skipped === true) return true;
   return result?.success !== false
