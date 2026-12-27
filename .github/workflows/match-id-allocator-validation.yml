@@ -1,0 +1,37 @@
+name: Match ID allocator validation
+
+on:
+  push:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  pull_request:
+    branches:
+      - feature/beta-fresh-season-one
+      - feature/beta-match-supervision-numeric-ids
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: match-id-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  allocator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run global Match ID allocator tests
+        run: npm run test:match-ids
+      - name: TypeScript validation
+        run: npm run typecheck
