@@ -97,3 +97,11 @@ test('global trial worker scans a larger ordered per-club backlog than the legac
   assert.ok(source.includes(".orderBy(FieldPath.documentId())"));
   assert.ok(source.includes(".limit(500)"));
 });
+
+
+test('global trial cursor passes exact due fixture IDs to the per-club resolver', () => {
+  assert.ok(source.includes('candidateMatchIds?: string[]'));
+  assert.ok(source.includes('candidateMatchIds.map(id => db.collection(MATCH_COLLECTIONS.trial).doc(id).get())'));
+  assert.ok(source.includes('const dueMatchesByUid = new Map<string, string[]>()'));
+  assert.ok(source.includes('resolveDueTrialMatchesForUid(uid, matchIds)'));
+});
