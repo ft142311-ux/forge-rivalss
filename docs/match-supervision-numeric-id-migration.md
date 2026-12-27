@@ -181,3 +181,21 @@ node --conditions=react-server --import tsx --test tests/match-id-allocator.test
 ```
 
 The general `npm test` script currently uses `tsx --test tests/*.test.mjs` without that condition. Do not claim the allocator test is part of a passing general test run until the runner configuration is corrected or the dedicated test is wired into a compatible CI command.
+
+## Branch progress update — 2026-12-27
+
+The isolated feature branch now contains the first allocator implementation and two consumer integrations:
+
+- `src/app/actions/trial-match-resolver.ts::createTrialMatchAction` reserves a global numeric string ID after validating the profile and five-player starting lineup. The trial report uses that ID as its document key and payload identity. A retry for the same authenticated user and request key reuses the registry reservation and returns an existing committed report when its club generation still matches.
+- `src/app/actions/friendly-matchmaking.ts::respondFriendlyChallengeAction` reserves an ID for an accepted challenge using the host, challenger, and challenge timestamp as the stable fixture identity. The acceptance transaction revalidates that the challenge generation is unchanged before publishing the match.
+- `src/app/lib/match-id-allocator.ts` now rejects duplicate public IDs found across the requested registry entries and rejects an existing registry ID that is greater than or equal to the sequence's next value. These checks fail closed rather than attempting an implicit repair.
+- `tests/match-id-allocator.test.mjs` includes unit cases for registry duplicate-ID corruption and sequence drift. Its fake Firestore mutex is a deterministic unit-test model only; it is not a Firestore Emulator concurrency test.
+
+Validation status at this update:
+- Allocator unit tests passed in GitHub Actions run [52132797975](https://github.com/ft142311-ux/forge-rivalss/actions/runs/52132797975).
+- TypeScript validation was still running when this update was authored. Do not treat the workflow as fully green until the job concludes successfully.
+- An earlier run was cancelled during dependency installation; it did not report a test or TypeScript failure.
+- No Firestore Emulator integration test has been completed for this branch.
+- The global sequence has not been initialized and no live Beta or Production Firestore writes have been made.
+
+Remaining integrations include CW Basket, tournament group and knockout fixtures, Pyramid Cup, league calendar publication and repair, and all report/reference projections. The cup `finishTechnically` seed/deadline fallback remains an unresolved contract violation and must not be mistaken for an implemented supervision fix.
