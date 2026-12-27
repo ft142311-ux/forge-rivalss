@@ -45,6 +45,8 @@ jobs:
         run: node --conditions=react-server --import tsx --test tests/trial-match-terminal.test.mjs
       - name: Run Friendly and Association supervision tests
         run: node --conditions=react-server --import tsx --test tests/friendly-match-terminal.test.mjs
+      - name: Run Match Engine result and league schedule invariants
+        run: node --conditions=react-server --import tsx --test tests/match-result-validation.test.mjs tests/league-schedule-invariants.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
 
