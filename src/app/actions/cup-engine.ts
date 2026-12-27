@@ -12,6 +12,8 @@ import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
 import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState, type CupFinalSettlementExpectation } from '@/app/lib/cup-prize-ledger';
 import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
+import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 
 const LEAGUE_ID = 'ALPHA';
 const CUP_COLLECTION = 'cup_pyramid_v1';
@@ -28,7 +30,7 @@ const ROUND_DAYS = [2, 3, 4, 5, 6, 7, 8]; // preliminary round follows league To
 const CUP_START_HOUR_UTC = 4; // 07:00 Moscow time
 
 type Team = { id: string; name: string; level: number; group: number; rank: number; isBot: boolean; seed: number; clubCreatedAtMs?: number | null; matchSnapshot?: MatchTeamSnapshot };
-type Pairing = { id: string; index: number; home: Team; away: Team; status: 'scheduled' | 'finished'; matchId?: string | null; winnerId?: string | null; scoreA?: number | null; scoreB?: number | null; technicalDecision?: boolean };
+type Pairing = { id: string; index: number; home: Team; away: Team; status: 'scheduled' | 'finished'; matchId?: string | null; fixtureKey?: string | null; winnerId?: string | null; scoreA?: number | null; scoreB?: number | null; technicalDecision?: boolean };
 
 function resolveCupDate(value: any): Date {
   if (value === null || value === undefined || value === '') throw new Error('CUP_SEASON_START_INVALID');
@@ -260,7 +262,8 @@ function buildRoundPairings(round: number, input: Team[]): Pairing[] {
 function buildCupRoundMatchData(season: number, round: number, pairing: Pairing, scheduledAt: any) {
   const isFinal = round === ROUND_COUNT;
   return {
-    id: pairing.matchId, type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: cupId(season), cupRound: round,
+    id: pairing.matchId, matchId: pairing.matchId, fixtureKey: pairing.fixtureKey || null,
+    type: 'cup', matchType: 'cup', source: 'pyramid-cup', cupId: cupId(season), cupRound: round,
     cupRoundLabel: isFinal ? 'final' : round === 1 ? 'preliminary' : `round_${round}`,
     season, leagueId: LEAGUE_ID, homeId: pairing.home!.id, awayId: pairing.away!.id,
     homeName: pairing.home!.name, awayName: pairing.away!.name,
@@ -329,6 +332,19 @@ async function commitCupRoundTransition(
   nextRound: number,
   nextPairings: Pairing[],
 ) {
+  const fixtureKeys = nextPairings
+    .filter(pairing => pairing.home && pairing.away)
+    .map(pairing => buildMatchFixtureKey('pyramid-cup', [
+      cupId(season), season, nextRound, Number(pairing.index),
+    ]));
+  const allocations = await allocateNumericMatchIds(db, fixtureKeys.map(fixtureKey => ({ fixtureKey })));
+  let allocationIndex = 0;
+  for (const pairing of nextPairings) {
+    if (!pairing.home || !pairing.away) continue;
+    const allocation = allocations[allocationIndex++];
+    pairing.matchId = allocation.matchId;
+    pairing.fixtureKey = allocation.fixtureKey;
+  }
   return db.runTransaction(async (tx: any) => {
     const resetConfigSnap = await tx.get(db.collection('system_v1').doc('season_config'));
     const resetState = resetConfigSnap.exists ? resetConfigSnap.data() || {} : {};
@@ -437,17 +453,15 @@ async function commitCupRoundTransition(
     const entries = nextPairings
       .filter(pairing => pairing.home && pairing.away)
       .map(pairing => {
-        const expectedId = matchId(season, nextRound, Number(pairing.index));
-        if (pairing.matchId && pairing.matchId !== expectedId) {
-          throw new Error('CUP_STAGE_FIXTURE_ID_CONFLICT');
+        if (!pairing.matchId || !/^[0-9]+$/.test(pairing.matchId) || !pairing.fixtureKey) {
+          throw new Error('CUP_STAGE_PUBLIC_MATCH_ID_INVALID');
         }
-        pairing.matchId = expectedId;
         const expectedFixture = buildCupRoundMatchData(season, nextRound, pairing, scheduledAt);
         return {
           pairing,
           expectedFixture,
-          dedicatedRef: db.collection(MATCH_COLLECTIONS.cup).doc(expectedId),
-          legacyRef: db.collection('matches_v2').doc(expectedId),
+          dedicatedRef: db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId)),
+          legacyRef: db.collection('matches_v2').doc(String(pairing.matchId)),
         };
       });
 
@@ -625,14 +639,19 @@ export async function generatePyramidCup(
       createdAt: FieldValue.serverTimestamp(),
     },
   }));
-  const fixtureWrites = first.flatMap(pairing => {
-    if (!pairing.home || !pairing.away) return [];
-    pairing.matchId = matchId(season, 1, pairing.index);
-    return [{
-      ref: db.collection(MATCH_COLLECTIONS.cup).doc(pairing.matchId),
-      data: buildCupRoundMatchData(season, 1, pairing, scheduledAt),
-    }];
+  const firstRoundFixtures = first.filter(pairing => pairing.home && pairing.away);
+  const firstRoundKeys = firstRoundFixtures.map(pairing => buildMatchFixtureKey('pyramid-cup', [
+    id, season, 1, Number(pairing.index),
+  ]));
+  const firstRoundAllocations = await allocateNumericMatchIds(db, firstRoundKeys.map(fixtureKey => ({ fixtureKey })));
+  firstRoundFixtures.forEach((pairing, index) => {
+    pairing.matchId = firstRoundAllocations[index].matchId;
+    pairing.fixtureKey = firstRoundAllocations[index].fixtureKey;
   });
+  const fixtureWrites = firstRoundFixtures.map(pairing => ({
+    ref: db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId)),
+    data: buildCupRoundMatchData(season, 1, pairing, scheduledAt),
+  }));
   const openingRoundRestTeams = teams.filter(team => team.level === 1);
   if (openingRoundRestTeams.length !== TEAMS_PER_GROUP) throw new Error('CUP_D1_OPENING_ROUND_REST_COUNT_INVALID');
   const rounds: Record<string, any[]> = { [roundKey(1)]: first.map(publicPairing) };
