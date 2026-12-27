@@ -228,3 +228,35 @@ The push workflow for commit `8730a54927a7b034fbe62aac0831232baf9be691` complete
 The dedicated test command is configured as `node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs`, avoiding the default `server-only` export-condition failure. The general `npm test` command has not been changed.
 
 The feature branch comparison currently reports 27 commits ahead of `feature/beta-fresh-season-one` and 0 behind. The branch remains isolated; no merge, deployment, sequence initialization, migration, or Firestore writes were performed.
+
+
+## CW Basket and Tournament numeric ID integration — 2026-12-27
+
+### CW Basket
+
+The CW Basket writer now uses a staged flow:
+- A queue generation UUID is persisted and retained while the same search remains active.
+- Candidate discovery occurs outside the final pairing transaction.
+- A canonical pair key includes both user IDs and both queue generation IDs.
+- The global allocator reserves the numeric public ID before the final transaction.
+- The final transaction re-reads both queue documents and profiles, verifies both generations/status/expiry, rechecks active friendly state, then creates the association match and updates both queue documents.
+- The match document stores numeric `id` and `matchId`, plus `fixtureKey`. Queue records share the same numeric `matchId`.
+- A losing concurrent worker may leave an unused reservation; it cannot publish a duplicate pair. A retry of the same pair generations resolves to the same reserved ID.
+
+The CW Basket source-level tests cover allocator integration, generation revalidation, and allocation outside the final transaction. Actual Firestore Emulator concurrency tests remain outstanding.
+
+### Tournaments
+
+Tournament group-stage fixture creation now reserves public IDs through the global allocator using the tournament ID/generation and group/round/index coordinates. Nested `tournaments_v1/{tournamentId}/matches/{internalFixtureId}` document paths remain internal storage keys; their public `id` and `matchId` fields are numeric strings. The internal path is retained separately as `internalFixtureId`.
+
+Knockout stage fixture creation (round of 16/quarterfinal/semi/final transitions) also reserves IDs through the same allocator, using tournament generation, stage, round, and index. The stage commit transaction still fences the expected stage and validates fixture compatibility. Compatibility now includes public `matchId` and `fixtureKey`, so a retry cannot silently accept a fixture whose public identity differs.
+
+Tournament Match Engine invocation uses the numeric public Match ID. The `tournament_matches_v1` report projection is written under the same numeric document ID and carries the same `id`/`matchId`; the internal nested fixture path is retained as `internalFixtureId`.
+
+### Remaining gaps and safety
+
+- Pyramid Cup still uses textual IDs and has not been integrated with the global allocator.
+- League calendar creation and repair still generate textual IDs and have not been integrated.
+- Existing match inventory/backfill and global registry initialization are not performed.
+- No Firestore data writes, sequence initialization, migration, deployment, merge, or Production operations were performed.
+- The allocator workflow triggered by the latest code commits was pending at the last status check; no PASS is claimed for those commits yet.
