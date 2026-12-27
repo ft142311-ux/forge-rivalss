@@ -186,16 +186,18 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
  * The client never simulates or writes a result; transaction claims and final
  * writes prevent concurrent browser tabs from resolving the same match twice.
  */
-async function resolveDueTrialMatchesForUid(uid: string) {
+async function resolveDueTrialMatchesForUid(uid: string, candidateMatchIds?: string[]) {
   const db = getAdminDb();
   const profileRef = db.collection('players_v14').doc(uid);
-  const snapshot = await db.collection(MATCH_COLLECTIONS.trial)
-    .where('homeId', '==', uid)
-    .where('isTrial', '==', true)
-    .where('isFinished', '==', false)
-    .orderBy(FieldPath.documentId())
-    .limit(500)
-    .get();
+  const snapshotDocs = candidateMatchIds
+    ? await Promise.all(candidateMatchIds.map(id => db.collection(MATCH_COLLECTIONS.trial).doc(id).get()))
+    : (await db.collection(MATCH_COLLECTIONS.trial)
+      .where('homeId', '==', uid)
+      .where('isTrial', '==', true)
+      .where('isFinished', '==', false)
+      .orderBy(FieldPath.documentId())
+      .limit(500)
+      .get()).docs;
 
   let resolved = 0;
   let skipped = 0;
@@ -203,7 +205,7 @@ async function resolveDueTrialMatchesForUid(uid: string) {
   let failed = 0;
   const errors: Array<{ matchId: string; error: string }> = [];
 
-  for (const matchDoc of snapshot.docs) {
+  for (const matchDoc of snapshotDocs) {
     const matchId = matchDoc.id;
     const match = matchDoc.data() as any;
     const dueAt = startTimeMs(match);
@@ -349,7 +351,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
   let scanned = 0;
   let undated = 0;
   let endReached = false;
-  const dueUids = new Set<string>();
+  const dueMatchesByUid = new Map<string, string[]>();
 
   while (scanned < scanLimit && !endReached) {
     const batchSize = Math.min(pageSize, scanLimit - scanned);
@@ -373,7 +375,9 @@ export async function resolveDueTrialMatches(cronSecret: string) {
       if (!Number.isFinite(dueAt)) { undated++; continue; }
       if (dueAt > nowMs) continue;
       if (match?.isTrial !== true || typeof match?.homeId !== 'string' || !match.homeId) continue;
-      dueUids.add(match.homeId);
+      const matchIds = dueMatchesByUid.get(match.homeId) || [];
+      matchIds.push(doc.id);
+      dueMatchesByUid.set(match.homeId, matchIds);
     }
     cursorId = page.docs[page.docs.length - 1].id;
     endReached = page.size < batchSize;
@@ -389,9 +393,9 @@ export async function resolveDueTrialMatches(cronSecret: string) {
 
   let resolved = 0, skipped = 0, expired = 0, failed = 0;
   const errors: Array<{ uid: string; error: string }> = [];
-  for (const uid of dueUids) {
+  for (const [uid, matchIds] of dueMatchesByUid) {
     try {
-      const result = await resolveDueTrialMatchesForUid(uid);
+      const result = await resolveDueTrialMatchesForUid(uid, matchIds);
       resolved += result.resolved;
       skipped += result.skipped;
       expired += result.expired;
@@ -405,7 +409,7 @@ export async function resolveDueTrialMatches(cronSecret: string) {
 
   return {
     success: failed === 0 && undated === 0,
-    scanned, clubsVisited: dueUids.size, resolved, skipped, expired,
+    scanned, clubsVisited: dueMatchesByUid.size, candidateMatches: [...dueMatchesByUid.values()].reduce((total, ids) => total + ids.length, 0), resolved, skipped, expired,
     failed: failed + undated,
     undated,
     errors: errors.slice(0, 50),
