@@ -2,7 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { isEligibleRegistrationSlot, validateRegistrationSchedule, generateStartingSquad, buildRegistrationMatchPlan, transferBotStandingToUser, DEFAULT_ARENA_CAPACITY } = require('./registration-core');
 const { recordUserActivityUnlessRetiring } = require('./club-activity-fence');
-const { invokeSeasonOrchestrator, invokeMarketExpirySweep, invokeTournamentSweep, invokeDailySettlement, isFreshDailySettlementEvent } = require('./season-orchestrator-scheduler');
+const { invokeSeasonOrchestrator, invokeMatchResolutionSweep, invokeMarketExpirySweep, invokeTournamentSweep, invokeDailySettlement, isFreshDailySettlementEvent } = require('./season-orchestrator-scheduler');
 
 /**
  * @fileOverview Р•РґРёРЅРѕРµ СЃРµСЂРІРµСЂРЅРѕРµ СЏРґСЂРѕ СЂРµРіРёСЃС‚СЂР°С†РёРё v165.
@@ -442,6 +442,22 @@ exports.runSeasonOrchestrator = functions
     return result;
   });
 
+
+// Dispatch due matches every minute. This is separate from the slower season
+// lifecycle orchestrator: match start times must not wait for a five-minute tick.
+exports.runMatchResolutionSweep = functions
+  .region('us-central1')
+  .runWith({ timeoutSeconds: 540, memory: '512MB', maxInstances: 1, secrets: ['CRON_SECRET'] })
+  .pubsub.schedule('every 1 minutes')
+  .timeZone('UTC')
+  .onRun(async () => {
+    const result = await invokeMatchResolutionSweep({
+      seasonOrchestratorUrl: process.env.SEASON_ORCHESTRATOR_URL,
+      secret: process.env.CRON_SECRET,
+    });
+    console.log('[MATCH RESOLUTION SWEEP]', JSON.stringify(result));
+    return result;
+  });
 
 // Finalizes expired transfer listings and auctions on the same five-minute
 // cadence as the season scheduler. The protected route reports partial failures
