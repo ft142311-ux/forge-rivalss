@@ -1,7 +1,7 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { buildMatchTeamSnapshot, createDeterministicBotSquad } from '@/app/lib/match-simulation';
@@ -18,6 +18,7 @@ import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { buildTrialMatchId, getTrialMatchClubGeneration, isTrialMatchFromCurrentClub } from '@/app/lib/trial-match-request';
 import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { assertCronSecret } from '@/lib/server-cron-auth';
 
 function startTimeMs(match: any): number {
   const raw = match?.startTime || match?.scheduledStartAt || match?.scheduledAt;
@@ -318,29 +319,36 @@ export async function resolveDueTrialMatchesForUserAction(idToken: string) {
  * The bounded scan prevents a large legacy collection from exhausting a route.
  */
 export async function resolveDueTrialMatches(cronSecret: string) {
-  const configuredSecret = process.env.CRON_SECRET;
-  if (!configuredSecret || typeof cronSecret !== 'string' || cronSecret !== configuredSecret) {
-    throw new Error('UNAUTHORIZED_TRIAL_MATCH_SWEEP');
-  }
+  assertCronSecret(cronSecret);
 
   const db = getAdminDb();
   const nowMs = Date.now();
   const scanLimit = 2000;
   const pageSize = 200;
+  const cursorRef = db.collection('system_v1').doc('match_supervision_trial_cursor');
+  const cursorSnap = await cursorRef.get();
+  let cursorId = typeof cursorSnap.data()?.lastDocumentId === 'string'
+    ? cursorSnap.data()!.lastDocumentId as string
+    : null;
   let scanned = 0;
   let undated = 0;
-  let cursor: any;
+  let endReached = false;
   const dueUids = new Set<string>();
 
-  while (scanned < scanLimit) {
+  while (scanned < scanLimit && !endReached) {
+    const batchSize = Math.min(pageSize, scanLimit - scanned);
     let query = db.collection(MATCH_COLLECTIONS.trial)
       .where('isTrial', '==', true)
       .where('isFinished', '==', false)
-      .orderBy('__name__')
-      .limit(Math.min(pageSize, scanLimit - scanned));
-    if (cursor) query = query.startAfter(cursor) as typeof query;
+      .orderBy(FieldPath.documentId())
+      .limit(batchSize);
+    if (cursorId) query = query.startAfter(cursorId) as typeof query;
     const page = await query.get();
-    if (page.empty) break;
+    if (page.empty) {
+      endReached = true;
+      cursorId = null;
+      break;
+    }
     for (const doc of page.docs) {
       const match = doc.data() as any;
       scanned++;
@@ -351,9 +359,17 @@ export async function resolveDueTrialMatches(cronSecret: string) {
       if (match?.isTrial !== true || typeof match?.homeId !== 'string' || !match.homeId) continue;
       dueUids.add(match.homeId);
     }
-    cursor = page.docs[page.docs.length - 1];
-    if (page.size < Math.min(pageSize, scanLimit - (scanned - page.size))) break;
+    cursorId = page.docs[page.docs.length - 1].id;
+    endReached = page.size < batchSize;
   }
+
+  // Persist the scan position so large collections are covered fairly across
+  // minute ticks instead of restarting at the first page forever.
+  await cursorRef.set({
+    lastDocumentId: endReached ? null : cursorId,
+    updatedAt: FieldValue.serverTimestamp(),
+    lastScanCount: scanned,
+  }, { merge: true });
 
   let resolved = 0, skipped = 0, expired = 0, failed = 0;
   const errors: Array<{ uid: string; error: string }> = [];
@@ -372,11 +388,12 @@ export async function resolveDueTrialMatches(cronSecret: string) {
   }
 
   return {
-    success: failed === 0 && undated === 0 && scanned < scanLimit,
+    success: failed === 0 && undated === 0,
     scanned, clubsVisited: dueUids.size, resolved, skipped, expired,
     failed: failed + undated,
     undated,
     errors: errors.slice(0, 50),
-    scanLimitReached: scanned >= scanLimit,
+    scanLimitReached: scanned >= scanLimit && !endReached,
+    cursorAdvanced: scanned > 0,
   };
 }
