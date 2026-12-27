@@ -1,6 +1,8 @@
 import { evaluateCanonicalDocuments } from './season-canonical.ts';
 import { expectedRolloverGroups, validateRolloverPlan } from './season-rollover-plan.ts';
 import { getTableId, generateSeasonCalendar, TOTAL_GROUPS, TEAMS_PER_GROUP } from '../lib/leagues-data.ts';
+import { buildMatchFixtureKey } from '../lib/match-fixture-identity.ts';
+import { allocateNumericMatchIds, assertNumericMatchId } from '../lib/match-id-allocator.ts';
 
 const LEAGUE_ID = 'ALPHA';
 const CALENDAR_REVISION = 4;
@@ -91,10 +93,11 @@ export function buildSeasonRecoveryDocuments(plan: any, sourceSeason: number, ta
 
     const calendar = generateSeasonCalendar(teams, targetSeason, LEAGUE_ID, seasonStart);
     for (const fixture of calendar) {
-      const id = `match_v140_S${targetSeason}_L${LEAGUE_ID}_V${level}_G${group}_T${fixture.tour}_R${fixture.homeRank}_vs_R${fixture.awayRank}`;
-      matches.push({ id, data: {
+      const fixtureKey = buildMatchFixtureKey('league', [targetSeason, LEAGUE_ID, level, group, Number(fixture.tour), Number(fixture.homeRank), Number(fixture.awayRank)]);
+      matches.push({ id: fixtureKey, data: {
         ...fixture,
-        id,
+        id: fixtureKey,
+        fixtureKey,
         level,
         groupId: group,
         leagueId: LEAGUE_ID,
@@ -113,6 +116,54 @@ export function buildSeasonRecoveryDocuments(plan: any, sourceSeason: number, ta
   const readiness = evaluateCanonicalDocuments({ tables: tables.map(x => x.data), slots: slots.map(x => x.data), matches: matches.map(x => x.data) });
   if (!readiness.ready) throw new Error(`SEASON_RECOVERY_CALENDAR_INVALID:${targetSeason}:${readiness.reasons.join(',')}`);
   return { tables, slots, matches, readiness };
+}
+
+/**
+ * Resolve recovery fixtures to the global numeric ID registry before any
+ * recovery write. Existing legacy document IDs are never silently replaced:
+ * they require a separately reviewed backfill with reference preservation.
+ */
+export async function allocateSeasonRecoveryMatchIds(db: any, documents: SeasonRecoveryDocument[], existingDocs: any[] = []) {
+  if (!Array.isArray(documents) || documents.length !== 840) {
+    throw new Error('SEASON_RECOVERY_MATCH_SET_INVALID');
+  }
+  const existingByFixture = new Map<string, any>();
+  for (const doc of existingDocs) {
+    const data = typeof doc.data === 'function' ? doc.data() || {} : doc.data || {};
+    const season = Number(data.season);
+    const level = Number(data.level || data.division);
+    const group = Number(data.groupId || data.group);
+    const tour = Number(data.tour || data.day);
+    const homeRank = Number(data.homeRank);
+    const awayRank = Number(data.awayRank);
+    if (![season, level, group, tour, homeRank, awayRank].every(Number.isSafeInteger)) continue;
+    const key = buildMatchFixtureKey('league', [season, LEAGUE_ID, level, group, tour, homeRank, awayRank]);
+    if (existingByFixture.has(key)) throw new Error('SEASON_RECOVERY_DUPLICATE_EXISTING_FIXTURE');
+    existingByFixture.set(key, doc);
+  }
+
+  const allocations = new Map<string, string>();
+  for (let offset = 0; offset < documents.length; offset += 400) {
+    const chunk = documents.slice(offset, offset + 400);
+    const result = await allocateNumericMatchIds(db, chunk.map((item) => ({ fixtureKey: item.data.fixtureKey })));
+    for (const item of result) allocations.set(item.fixtureKey, item.matchId);
+  }
+
+  return documents.map((item) => {
+    const fixtureKey = String(item.data.fixtureKey || '');
+    const matchId = allocations.get(fixtureKey);
+    assertNumericMatchId(matchId);
+    const existing = existingByFixture.get(fixtureKey);
+    if (existing && existing.id !== matchId) {
+      throw new Error(/^[0-9]+$/.test(String(existing.id))
+        ? 'SEASON_RECOVERY_EXISTING_MATCH_REGISTRY_CONFLICT'
+        : 'SEASON_RECOVERY_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
+    }
+    return {
+      id: matchId,
+      data: { ...item.data, id: matchId, matchId, fixtureKey },
+    };
+  });
 }
 
 /** Compatibility wrapper for the original S1→S2 recovery tests/callers. */
