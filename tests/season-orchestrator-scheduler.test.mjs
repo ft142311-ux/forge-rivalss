@@ -317,7 +317,7 @@ test('Firebase match dispatcher is provisioned every minute and includes League,
   assert.notEqual(start, -1);
   const block = functions.slice(start);
   assert.match(block, /\\.schedule\\('every 1 minutes'\\)/);
-  assert.match(block, /invokeMatchResolutionSweep\\(/);
+  assert.ok(block.includes('invokeMatchResolutionSweep('));
   assert.match(block, /maxInstances:\\s*1/);
   assert.match(schedulerSource, /endpoint\\.pathname = '\\/api\\/cron\\/resolve-matches'/);
   for (const stage of ['resolveDailyMatches', 'resolveDueFriendlyMatches', 'resolveDueAssociationMatches', 'runTournamentCycle', 'runPyramidCupCycle']) {
