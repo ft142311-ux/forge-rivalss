@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isValidBo2SeriesResult } from '../src/app/lib/match-result-validation.ts';
+import { getRemainingSeriesGames } from '../src/app/lib/match-series-progress.ts';
 
 test('BO2 accepts a valid 1-1 draw and both decisive series outcomes', () => {
   assert.equal(isValidBo2SeriesResult({ homeScore: 1, awayScore: 1, winnerSide: 'draw' }), true);
@@ -27,4 +28,39 @@ test('both normal league settlement and targeted recovery use the same BO2 resul
   assert.equal(source.split('isValidBo2SeriesResult(').length - 1, 2);
   assert.doesNotMatch(source, /scoreA === scoreB/);
   assert.doesNotMatch(source, /SIMULATION_WINNER_MISSING/);
+});
+
+test('existing BO1/BO2/BO3 scores simulate only the games still required', () => {
+  assert.equal(getRemainingSeriesGames(1, { a: 0, b: 0 }), 1);
+  assert.equal(getRemainingSeriesGames(1, { a: 1, b: 0 }), 0);
+  assert.equal(getRemainingSeriesGames(2, { a: 0, b: 0 }), 2);
+  assert.equal(getRemainingSeriesGames(2, { a: 1, b: 0 }), 1);
+  assert.equal(getRemainingSeriesGames(2, { a: 1, b: 1 }), 0);
+  assert.equal(getRemainingSeriesGames(2, { a: 2, b: 0 }), 0);
+  assert.equal(getRemainingSeriesGames(3, { a: 0, b: 0 }), 3);
+  assert.equal(getRemainingSeriesGames(3, { a: 1, b: 1 }), 1);
+  assert.equal(getRemainingSeriesGames(3, { a: 2, b: 0 }), 0);
+  assert.equal(getRemainingSeriesGames(3, { a: 0, b: 2 }), 0);
+});
+
+test('existing series scores outside their format are rejected', () => {
+  for (const [bestOf, score] of [
+    [1, { a: 2, b: 0 }],
+    [1, { a: 1, b: 1 }],
+    [2, { a: 2, b: 1 }],
+    [2, { a: 1, b: 2 }],
+    [3, { a: 2, b: 2 }],
+    [3, { a: 3, b: 0 }],
+    [3, { a: 1, b: 3 }],
+    [3, { a: -1, b: 0 }],
+    [3, { a: 0.5, b: 1 }],
+  ]) assert.throws(() => getRemainingSeriesGames(bestOf, score), /MATCH_SERIES_SCORE_INVALID/);
+});
+
+test('Match Engine uses the remaining-game contract instead of replaying the full format', () => {
+  const source = readFileSync(new URL('../src/app/lib/match-simulation.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes("import { getRemainingSeriesGames } from './match-series-progress';"));
+  assert.ok(source.includes('const remainingGames=getRemainingSeriesGames(bestOf,{a:winsA,b:winsB});'));
+  assert.ok(source.includes('for(let i=0;i<remainingGames;i++)'));
+  assert.ok(source.includes('const gameNumber=winsA+winsB+i+1;'));
 });
