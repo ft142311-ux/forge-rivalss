@@ -148,3 +148,20 @@ test('same fixture allocated concurrently resolves to one stable public ID', asy
     1,
   );
 });
+
+
+test('allocation survives a crash before fixture publication and reuses the reserved ID', async () => {
+  const { db, documents } = createFakeDb('12000');
+  const fixture = { fixtureKey: 'friendly:lobby:host-1:challenger-2:challenged-at:1766851200000' };
+
+  // First worker commits the registry/counter transaction, then crashes before
+  // writing the match document.
+  const first = await allocateNumericMatchIds(db, [fixture]);
+  assert.equal(first[0].matchId, '12000');
+  assert.equal(documents.has('friendly_matches_v1/12000'), false);
+
+  // Recovery must retrieve the durable reservation, not consume another ID.
+  const recovered = await allocateNumericMatchIds(db, [fixture]);
+  assert.deepEqual(recovered, first);
+  assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '12001');
+});
