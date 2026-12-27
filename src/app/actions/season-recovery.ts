@@ -5,7 +5,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { acquireSeasonRolloverLock, assertSeasonRolloverLock, commitSeasonRolloverWrites, releaseSeasonRolloverLock } from './season-rollover-lock';
 import { isCompletedSeasonArchive, isRecoveredSeasonArchive, isSeasonArchiveReadyToComplete, validateSeasonArchiveSnapshot } from './season-archive';
 import { validateRolloverPlan } from './season-rollover-plan';
-import { buildSeasonRecoveryDocuments, buildSeasonTwoRecoveryDocuments, isValidSeasonTwoRecoveryResult, runWithConcurrency, type SeasonRecoveryDocument, type SeasonTwoRecoveryDocument } from './season-recovery-core';
+import { allocateSeasonRecoveryMatchIds, buildSeasonRecoveryDocuments, buildSeasonTwoRecoveryDocuments, isValidSeasonTwoRecoveryResult, runWithConcurrency, type SeasonRecoveryDocument, type SeasonTwoRecoveryDocument } from './season-recovery-core';
 import { evaluateCanonicalDocuments } from './season-canonical';
 import { resolveUniversalMatchDocument } from './universal-match-resolver';
 import { rebuildLeagueTablesFromFinishedMatches } from './autonomous-cycle';
@@ -250,6 +250,7 @@ export async function completeRecoveredSeasonTwo() {
     ]);
     const plan = freshS2PlanData;
     const built = buildSeasonTwoRecoveryDocuments(plan, seasonStart);
+    built.matches = await allocateSeasonRecoveryMatchIds(db, built.matches, matchesSnap.docs);
     const expectedMatchIds = new Set(built.matches.map(item => item.id));
     const matchById = new Map(matchesSnap.docs.map((doc: any) => [doc.id, doc]));
     const missingProfiles = profileSnaps.filter((snap: any) => !snap.exists).map((snap: any) => snap.id);
@@ -520,6 +521,7 @@ async function reconstructAndCloseActiveSeasonThree() {
     return String(data.type || data.matchType || 'league').toLowerCase() === 'league';
   });
   const built = buildSeasonRecoveryDocuments(s3Plan, 2, 3, new Date(S3_START_ISO));
+  built.matches = await allocateSeasonRecoveryMatchIds(db, built.matches, existingLeagueMatches);
   const expectedTables = new Map(built.tables.map(item => [item.id, item]));
   const expectedSlots = new Map(built.slots.map(item => [item.id, item]));
   const expectedMatches = new Map(built.matches.map(item => [item.id, item]));
@@ -727,6 +729,7 @@ export async function reconstructMissingSeasonTwoAndPrepareSeasonThree() {
   }
 
   const built = buildSeasonTwoRecoveryDocuments(s2Plan, new Date(FIRST_SEASON_NEXT_START_ISO));
+  built.matches = await allocateSeasonRecoveryMatchIds(db, built.matches, s2Matches.docs);
   const expectedTableById = new Map(built.tables.map((item: any) => [item.id, item]));
   const expectedSlotById = new Map(built.slots.map((item: any) => [item.id, item]));
   const expectedMatchById = new Map(built.matches.map((item: any) => [item.id, item]));
