@@ -235,3 +235,29 @@ The dependency-audit job logs for run 52175128409 were read directly. The previo
 - Control application: **15 vulnerabilities (8 moderate, 6 high, 1 critical)**. The critical group is in the declared Next.js 15.5.9 dependency line; the log also reports high findings in PostCSS, sharp/libvips and `@grpc/grpc-js`.
 - The audit workflow currently uses Node 24 and `npm ci` for the root app, but Node 22 and `npm install` for Control because Control has no committed lockfile. Control dependency resolution is therefore not reproducible yet.
 - Do not use blanket `npm audit fix --force`. Next remediation step is to capture exact resolved package paths and compatible patched versions, then update each app in an isolated branch with lockfile changes and build/typecheck/test validation.
+
+
+## Match settlement test coverage review — 2026-12-28
+
+### FR-GI-016 — Universal resolver has no dedicated concurrent Emulator regression in the reviewed test set
+
+- Status: Test coverage gap; no confirmed runtime defect.
+- Existing `tests/match-settlement-emulator.integration.test.mjs` exercises the autonomous daily league worker against a disposable Firestore Emulator. It verifies generation-change quarantine, recovery, atomic match/player/economy writes, standings update, and replay without duplicate rewards.
+- Existing `tests/match-settlement-integrity.test.mjs` statically checks the autonomous worker's processing-token fencing and terminal-state guards.
+- Existing `tests/match-economy-emulator.integration.test.mjs` verifies concurrent duplicate calls to the dedicated match-economy action, but does not execute both match resolvers concurrently.
+- `resolveUniversalMatchDocument()` runs a Firestore transaction, checks `isMatchReportFinished()`, simulates, optionally updates manager XP, and writes the canonical match report. It does not claim the autonomous worker's `processingToken`; correctness against a competing resolver therefore relies on Firestore transaction conflict/retry and the terminal-state check.
+- This design may be safe under Firestore transaction semantics, but the reviewed test set does not prove the cross-resolver race case.
+- Required Emulator test: seed one isolated match and valid club profiles; launch `resolveDailyMatches()` and `resolveUniversalMatchDocument(matchId)` concurrently; then assert one canonical terminal result, one manager XP award per eligible manager, one player progression effect per participant, one home revenue receipt, and one standings contribution. Repeat with forced retry/transaction contention and with a simulated worker failure.
+- Keep this as a test gap until the Emulator scenario is added and executed. Do not change resolver semantics solely to satisfy a static suspicion.
+
+### Match roster policy — refinement of FR-GI-014
+
+- `buildMatchTeamSnapshot()` has existing tests for duplicate roster identities, duplicate lineup slots, injured players and invalid lineup references.
+- The runtime simulator's emergency bot padding remains a separate behavior: the reviewed tests do not establish whether incomplete registered human clubs should be allowed to play with synthetic emergency players.
+- Product policy is still required. Bot-owned/system-controlled teams may legitimately need generated players; registered human clubs should not silently receive the same treatment unless an explicit emergency-substitute rule is intended and reported in Match Overview.
+
+### Existing evidence that narrows the risk
+
+- `tests/match-engine-routing.test.mjs` verifies authoritative match handlers route through the single shared Match Engine and that supplied snapshots remain deterministic.
+- `tests/match-settlement-emulator.integration.test.mjs` verifies the autonomous league settlement path end-to-end in Emulator when executed with the required environment. The source was reviewed here; the test was not run during this audit turn.
+- `tests/match-economy-idempotency.test.mjs` and `tests/match-economy-emulator.integration.test.mjs` cover receipt identity, replay, balance validation and concurrent duplicate revenue calls for the dedicated helper.
