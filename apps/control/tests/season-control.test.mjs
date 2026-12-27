@@ -27,6 +27,11 @@ test('season health endpoint reports canonical league fixture and numeric ID int
   assert.match(route, /unfinishedMatches/);
   assert.match(route, /expectedTables: 15/);
   assert.match(route, /expectedSlots: 120/);
+  assert.match(route, /match_id_registry_v1/);
+  assert.match(route, /duplicateGlobalIds/);
+  assert.match(route, /registryHashMismatches/);
+  assert.match(route, /sequenceHealthy/);
+  assert.match(page, /Глобальный реестр Match ID/);
 });
 
 test('control dashboard exposes explicit confirmation and explains pause is not an interrupt', () => {
