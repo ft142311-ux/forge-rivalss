@@ -1,6 +1,8 @@
 'use server';
 
 import { FieldValue } from 'firebase-admin/firestore';
+import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { TEAMS_PER_GROUP, TOTAL_GROUPS, getBotId, getBotName, getTableId, generateSeasonCalendar } from '@/app/lib/leagues-data';
 import { requireAdminActor, requireServerActor } from '@/lib/server-auth';
@@ -70,11 +72,24 @@ async function repairGroup(db:any, season:number, level:number, group:number, se
   for(const t of teams) fullStats[t.id]={id:t.id,name:t.name,rank:t.rank,matchesPlayed:Number(byRank.get(t.rank)?.matchesPlayed||0),wins:Number(byRank.get(t.rank)?.wins||0),draws:Number(byRank.get(t.rank)?.draws||0),losses:Number(byRank.get(t.rank)?.losses||0),points:Number(byRank.get(t.rank)?.points||0),diff:Number(byRank.get(t.rank)?.diff||0),isBot:byRank.get(t.rank)?.isBot !== false};
   const writes:any[]=[];
   writes.push({ref:tableRef,data:{id:getTableId(season,LEAGUE_ID,level,group),leagueId:LEAGUE_ID,level,group,season,stats:fullStats,version:VERSION,scheduleRevision:CALENDAR_REVISION,updatedAt:FieldValue.serverTimestamp()},options:{merge:true}});
-  const ids=new Set(existing.docs.map((d:any)=>d.id));
+  const fixtures=calendar(teams,season,level,group,seasonStart);
+  const existingByFixtureKey=new Map<string,any>();
+  for(const doc of existing.docs) {
+    const data=doc.data()||{};
+    const key=buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(data.tour),Number(data.homeRank),Number(data.awayRank)]);
+    existingByFixtureKey.set(key,{id:doc.id,data});
+  }
+  const missing=fixtures.filter((m:any)=>!existingByFixtureKey.has(buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(m.tour),Number(m.homeRank),Number(m.awayRank)])));
+  const keys=missing.map((m:any)=>buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(m.tour),Number(m.homeRank),Number(m.awayRank)]));
+  const allocations=keys.length?await allocateNumericMatchIds(db,keys.map(fixtureKey=>({fixtureKey}))):[];
+  const allocated=new Map(allocations.map((item:any)=>[item.fixtureKey,item.matchId]));
   let created=0;
-  for(const m of calendar(teams,season,level,group,seasonStart)) {
-    const id=`match_v140_S${season}_L${LEAGUE_ID}_V${level}_G${group}_T${m.tour}_R${m.homeRank}_vs_R${m.awayRank}`;
-    if(!ids.has(id)) { writes.push({ref:db.collection('matches_v2').doc(id),data:{...m,id},options:{merge:true}}); created++; }
+  for(const m of fixtures) {
+    const fixtureKey=buildMatchFixtureKey('league',[season,LEAGUE_ID,level,group,Number(m.tour),Number(m.homeRank),Number(m.awayRank)]);
+    const existingMatch=existingByFixtureKey.get(fixtureKey);
+    const id=existingMatch?.id||allocated.get(fixtureKey);
+    if(typeof id!=='string'||(!/^[0-9]+$/.test(id)&&!existingMatch)) throw new Error('LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING');
+    if(!existingMatch) { writes.push({ref:db.collection('matches_v2').doc(id),data:{...m,id,matchId:id,fixtureKey},options:{merge:true}}); created++; }
   }
   await lease.commit(writes);
   return {level,group,created};
