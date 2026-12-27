@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { resolveDailyMatches } from '@/app/actions/autonomous-cycle';
 import { resolveDueAssociationMatches, resolveDueFriendlyMatches } from '@/app/actions/friendly-matchmaking';
 import { runTournamentCycle } from '@/app/actions/tournament-system';
+import { runPyramidCupCycle } from '@/app/actions/cup-engine';
 import { ensureSeasonCalendar } from '@/app/actions/season-calendar';
 import { calendarBlockedResult, isCalendarReady } from '@/app/actions/season-calendar-gate';
 import { isCronAuthorized } from '../cron-auth';
@@ -42,17 +43,20 @@ export async function GET(request: Request) {
     // League settlement is gated by the canonical season calendar, but social
     // and tournament matches have isolated collections and must keep resolving
     // when calendar maintenance is temporarily blocked.
-    const [result, friendlyResult, associationResult, tournamentResult] = await Promise.all([
+    const [result, friendlyResult, associationResult, tournamentResult, pyramidCupResult] = await Promise.all([
       runTimedStage('resolveDailyMatches', leagueStage),
       runTimedStage('resolveDueFriendlyMatches', () => resolveDueFriendlyMatches(cronSecret)),
       runTimedStage('resolveDueAssociationMatches', () => resolveDueAssociationMatches(cronSecret)),
       runTimedStage('runTournamentCycle', () => runTournamentCycle(cronSecret)),
+      runTimedStage('runPyramidCupCycle', () => runPyramidCupCycle()),
     ]);
 
     const totalMs = Date.now() - requestStartedAt;
     console.info(`[CRON TIMING] resolve-matches completed in ${totalMs}ms`);
     const success = result?.success !== false && friendlyResult?.success !== false &&
-      associationResult?.success !== false && tournamentResult?.success !== false;
+      associationResult?.success !== false && tournamentResult?.success !== false &&
+      pyramidCupResult?.success !== false && pyramidCupResult?.integrityFailed !== true &&
+      pyramidCupResult?.incompatibleFormat !== true;
     return NextResponse.json({
       ...result,
       success,
@@ -60,6 +64,7 @@ export async function GET(request: Request) {
       friendly: friendlyResult,
       association: associationResult,
       tournaments: tournamentResult,
+      pyramidCup: pyramidCupResult,
       calendar: calendarReady ? calendar : calendarBlockedResult(calendar),
       calendarReady,
       diagnostics: { totalMs },
