@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { controlDb, requireControlAdmin } from '../../../lib/firebase-admin';
 
@@ -47,10 +48,12 @@ export async function GET(request: NextRequest) {
       return json(503, { success: false, error: 'ACTIVE_SEASON_INVALID' });
     }
 
-    const [tablesSnap, slotsSnap, matchesSnap] = await Promise.all([
+    const [tablesSnap, slotsSnap, matchesSnap, registrySnap, sequenceSnap] = await Promise.all([
       db.collection('league_tables_v2').where('season', '==', season).where('version', '==', 140).get(),
       db.collection('league_slots_v1').where('season', '==', season).where('leagueId', '==', 'ALPHA').get(),
       db.collection('matches_v2').where('season', '==', season).where('version', '==', 140).get(),
+      db.collection('match_id_registry_v1').get(),
+      db.collection('system_v1').doc('match_id_sequence_v1').get(),
     ]);
 
     const leagueMatches = matchesSnap.docs
@@ -61,6 +64,19 @@ export async function GET(request: NextRequest) {
     const numericIds = ids.filter(id => /^[0-9]+$/.test(id));
     const invalidNumericIds = ids.length - numericIds.length;
     const duplicateIds = numericIds.length - new Set(numericIds).size;
+    const registryEntries = registrySnap.docs.map(doc => ({ id: doc.id, ...(doc.data() || {}) }));
+    const registryIds = registryEntries.map(entry => String(entry.matchId ?? ''));
+    const validRegistryIds = registryIds.filter(id => /^[0-9]+$/.test(id));
+    const invalidRegistryIds = registryIds.length - validRegistryIds.length;
+    const duplicateGlobalIds = validRegistryIds.length - new Set(validRegistryIds).size;
+    const registryHashMismatches = registryEntries.filter(entry =>
+      typeof entry.fixtureKey !== 'string' ||
+      createHash('sha256').update(entry.fixtureKey, 'utf8').digest('hex') !== entry.id
+    ).length;
+    const sequence = sequenceSnap.exists ? sequenceSnap.data() || {} : {};
+    const nextIdText = typeof sequence.nextId === 'string' && /^[0-9]+$/.test(sequence.nextId) ? sequence.nextId : '';
+    const maxRegistryId = validRegistryIds.reduce((max, id) => BigInt(id) > max ? BigInt(id) : max, 0n);
+    const sequenceHealthy = sequence.initialized === true && Boolean(nextIdText) && BigInt(nextIdText || '0') > maxRegistryId;
     const tables = tablesSnap.size;
     const slots = slotsSnap.size;
     const missingMatches = Math.max(0, EXPECTED_LEAGUE_MATCHES - leagueMatches.length);
@@ -74,6 +90,14 @@ export async function GET(request: NextRequest) {
       worldReady: config.worldReady === true,
       schedulerPaused,
       pauseUpdatedAt: config.adminControl?.updatedAt?.toDate?.()?.toISOString?.() || null,
+      globalMatchIds: {
+        registryEntries: registryEntries.length,
+        invalidRegistryIds,
+        duplicateGlobalIds,
+        registryHashMismatches,
+        sequenceHealthy,
+        nextId: nextIdText || null,
+      },
       league: {
         expectedMatches: EXPECTED_LEAGUE_MATCHES,
         actualMatches: leagueMatches.length,
@@ -88,7 +112,8 @@ export async function GET(request: NextRequest) {
         duplicateIds,
       },
       healthy: config.worldReady === true && tables === 15 && slots === 120 &&
-        leagueMatches.length === EXPECTED_LEAGUE_MATCHES && invalidNumericIds === 0 && duplicateIds === 0,
+        leagueMatches.length === EXPECTED_LEAGUE_MATCHES && invalidNumericIds === 0 && duplicateIds === 0 &&
+        invalidRegistryIds === 0 && duplicateGlobalIds === 0 && registryHashMismatches === 0 && sequenceHealthy,
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
