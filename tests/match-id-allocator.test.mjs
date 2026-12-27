@@ -304,3 +304,18 @@ test('season rollover cannot finalize while any canonical league fixture is unfi
   assert.match(rollover, /reason: 'SEASON_RESULTS_INCOMPLETE'/);
   assert.match(rollover, /if \(canonicalMatches\.length !== EXPECTED_MATCHES \|\| freshTablesSnap\.size !== TOTAL_GROUPS \|\| unfinished > 0/);
 });
+
+
+test('canonical League calendar and repair writers allocate numeric IDs for new fixtures', () => {
+  const calendar = readFileSync(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
+  const repair = readFileSync(new URL('../src/app/actions/repair-league-calendar.ts', import.meta.url), 'utf8');
+  for (const source of [calendar, repair]) {
+    assert.match(source, /allocateNumericMatchIds/);
+    assert.match(source, /buildMatchFixtureKey\('league'/);
+    assert.match(source, /LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING/);
+    assert.match(source, /matchId,/);
+    assert.match(source, /fixtureKey,/);
+  }
+  assert.doesNotMatch(calendar, /const matchId = `match_v140_S/);
+  assert.doesNotMatch(repair, /const id=`match_v140_S/);
+});
