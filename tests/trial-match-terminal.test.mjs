@@ -114,3 +114,10 @@ test('global trial supervisor persists failed and undated match IDs for retry on
   assert.ok(source.includes('failedMatchIds.add(entry.matchId)'));
   assert.ok(source.includes('pendingRetryMatchIds,'));
 });
+
+
+test('global Trial supervisor requeues due matches that remain unfinished after a resolver pass', () => {
+  assert.ok(source.includes('postResolveDocs'));
+  assert.ok(source.includes('!isTrialMatchTerminal(doc.data())'));
+  assert.ok(source.includes('failedMatchIds.add(doc.id)'));
+});
