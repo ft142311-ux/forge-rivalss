@@ -610,3 +610,21 @@ Remediation applied on `feature/beta-match-supervision-numeric-ids`:
 - Added `tests/legacy-premium-path-removed.test.mjs` to prevent the old provider/action path from returning and to assert the receipt-backed Shop action remains present.
 
 This is a narrow removal of a duplicate legacy API, not a change to VIP price, duration, entitlement behavior, balances, or the Shop UX. Static repository search found no remaining import/reference to the removed action. Test execution and CI for the new head are still pending; no claim of runtime validation is made.
+
+
+
+### Narrow remediation — obsolete paid youth scouting action removed — 2026-12-28
+
+The earlier `YOUTH_SCOUTING` retry concern was rechecked against the current Youth Academy UI and action routing.
+
+- The active scouting page calls the GameState `scoutCandidates()` method.
+- GameState routes that method to `scoutYouthCandidatesAction` in `src/app/actions/youth-academy.ts`, which delegates to `scoutYouthCandidatesWithDb` in `src/app/lib/youth-academy.ts`.
+- The active domain action generates a set of youth candidates, updates `scoutingCandidates` and `scoutingRevision` transactionally, and does not charge 25,000 credits.
+- The old `scoutYouthPlayerAction` in `p2-management.ts` was an obsolete paid action. Repository-wide search found no caller. It charged 25,000 credits, appended one candidate and wrote a random-ID `YOUTH_SCOUTING` row without an operation receipt.
+
+Remediation:
+- Removed the obsolete exported `scoutYouthPlayerAction` function.
+- Removed its now-unused `generateScoutedPlayer` import from `p2-management.ts`.
+- Added `tests/legacy-youth-scouting-path-removed.test.mjs` to assert the legacy export stays absent and the current Youth Academy route remains wired.
+
+This does not change current Youth Academy pricing or behavior; the active scouting flow was already free and remains unchanged. No current UI feature was removed. Source-level tests have been added but are not yet executed in this environment. No balances or game data were changed.
