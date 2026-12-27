@@ -618,3 +618,23 @@ test('post-activation archive and rollover pruning never bypass the cleanup leas
   assert.match(cleanup, /finally\s*\{\s*await releaseSeasonCalendarBuildLock/);
   assert.doesNotMatch(cleanup, /batch\.commit\(\)|\.ref\.delete\(\)|\.ref\.set\(/);
 });
+
+
+test('season rollover requires the complete Pyramid Cup bracket and authoritative finished match documents', async () => {
+  const source = await (await import('node:fs/promises')).readFile(
+    new URL('../src/app/actions/season-rollover.ts', import.meta.url), 'utf8',
+  );
+  assert.match(source, /async function readPyramidCupRolloverGate\(/);
+  assert.match(source, /PYRAMID_CUP_MISSING/);
+  assert.match(source, /PYRAMID_CUP_NOT_COMPLETED/);
+  assert.match(source, /PYRAMID_CUP_MATCH_COUNT_INVALID/);
+  assert.match(source, /PYRAMID_CUP_RESULTS_INCOMPLETE/);
+  assert.match(source, /expectedMatches: 119/);
+  assert.match(source, /readPyramidCupRolloverGate\(db, sourceSeason\)/);
+  const commit = source.slice(source.indexOf('commit: async (_lockedPreflight, lock)'));
+  assert.ok(
+    commit.indexOf('readPyramidCupRolloverGate(db, sourceSeason)') <
+      commit.indexOf('const archiveRef'),
+    'Cup gate must be rechecked under the rollover lock before any archive write',
+  );
+});
