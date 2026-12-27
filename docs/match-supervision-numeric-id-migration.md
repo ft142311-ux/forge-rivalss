@@ -107,3 +107,25 @@ Existing textual IDs are embedded in bracket pairings and may be referenced by r
 - The match attempt log must distinguish resolver failure, validation failure, lease expiry, missing report, and persistence conflict.
 - A bracket transition must consume a validated immutable result receipt, not just `pairing.status === 'finished'` or a non-empty `winnerId`.
 - League standings settlement must be idempotent and keyed by canonical numeric match ID. Replays must detect an existing settlement receipt before changing standings or player/economy effects.
+
+
+## Expanded scope: every match type uses the same global identity
+
+The numeric-ID contract applies to **every match type**, not only official league and Pyramid Cup fixtures. This includes, without limitation:
+
+- League matches.
+- Cup and tournament matches, including every tournament format.
+- Friendly matches.
+- Trial, test, scrimmage, and sandbox matches.
+- Bot-vs-bot and other internal simulation matches if they are represented as match records.
+- Future match types added later.
+
+No match type may create a match record without first obtaining a canonical numeric-only Match ID from the same global allocator. No match type may maintain a private counter, textual ID namespace, or fallback ID generator.
+
+The allocator registry key must include the match domain/type and stable fixture identity so that two distinct matches cannot accidentally share a registry entry. The public Match ID itself must not encode type, season, competition, or any letters: it remains digits only.
+
+The global uniqueness inventory and migration must therefore cover **all match collections**, not only `matches_v2` and `cup_matches`. This includes friendly/trial collections, tournament-specific collections, simulation queues, archived matches, and any collection that stores an independently addressable match record. If multiple collections are merely projections of one canonical match, they must retain the same canonical ID rather than allocate their own.
+
+Any test/sandbox match that is intentionally ephemeral still receives a globally unique ID. Deleting or expiring that match does not release its ID for reuse. If a test fixture is generated repeatedly, its stable fixture key must reuse the same ID only when it represents the same logical match; a genuinely new test match receives a new ID.
+
+The allocator rollout is blocked until every match creation entry point has been inventoried and routed through the shared allocator. A missed match type is a contract violation.
