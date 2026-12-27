@@ -309,7 +309,7 @@ test('minute match dispatcher derives the protected resolve-matches route and re
   }), /MATCH_RESOLUTION_SWEEP_UNSUCCESSFUL_MATCH_RESOLUTION_FAILED/);
 });
 
-test('Firebase match dispatcher is provisioned every minute and includes League, Friendly, Association, Tournament and Pyramid Cup', () => {
+test('Firebase match dispatcher is provisioned every minute and includes League, Friendly, Association, Tournament, Pyramid Cup and Trial', () => {
   const functions = readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
   const schedulerSource = readFileSync(new URL('../functions/season-orchestrator-scheduler.js', import.meta.url), 'utf8');
   const route = readFileSync(new URL('../src/app/api/cron/resolve-matches/route.ts', import.meta.url), 'utf8');
