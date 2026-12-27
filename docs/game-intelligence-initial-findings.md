@@ -131,12 +131,9 @@ A source patch is not a verified fix until the relevant test suite and build pas
 - Recommendation: Retire the legacy action or route it through the same receipt-backed idempotent implementation. Remove the unused provider method/import only after confirming no external consumers rely on it. Add a retry test proving two calls with the same operation ID debit crystals only once.
 - No code change made yet: keep this as a contained compatibility cleanup, not a reason to alter the current Shop flow.
 
-### FR-GI-010 — Several shop mutations lack durable idempotency
+### FR-GI-010 — Rename and country-change retry risk reviewed and rejected
 
-- Severity: Medium
-- Status: Confirmed in source; call-site/retry behavior varies by action
-- Files: `src/app/actions/shop.ts`
-- Evidence: `purchaseLicenseAction`, `purchasePremiumShopAction`, `purchaseDiamondPackAction`, `exchangeCrystalsForCreditsAction`, and `createShopPlayerAction` use operation receipts. In contrast, `changeClubNameAction` and `changeClubCountryAction` deduct crystals and write ledger entries with random document IDs but accept no operation ID or receipt.
-- Impact: Repeated requests after a client timeout can potentially charge more than once for the same rename/country-change intent. Repeated same-name/same-country requests are partly guarded by the unchanged-value check, but concurrent or changed-value retries can still create duplicate charges or confusing state transitions.
-- Recommendation: Introduce operation IDs and transaction receipts for both mutations, with request fingerprint validation. Preserve the existing no-op checks. Add concurrent retry tests for same operation ID and distinct operation IDs.
-- No code change made yet; UI call sites and intended pricing semantics need review before changing the action contract.
+- Status: Not a confirmed defect; false positive withdrawn
+- Files: `src/app/actions/shop.ts` (`changeClubNameAction`, `changeClubCountryAction`)
+- Correction: Both actions read the current player document inside a Firestore transaction and return an unchanged/no-charge result when the requested normalized club name or country code is already active. Concurrent retries serialize through Firestore transaction retry behavior, so the first successful mutation causes a repeated identical request to take the no-op path.
+- Conclusion: An operation receipt could still improve request tracing, but the available evidence does not justify classifying these actions as duplicate-charge vulnerabilities. No fix is required for this finding.
