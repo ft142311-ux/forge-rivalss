@@ -137,3 +137,23 @@ A source patch is not a verified fix until the relevant test suite and build pas
 - Files: `src/app/actions/shop.ts` (`changeClubNameAction`, `changeClubCountryAction`)
 - Correction: Both actions read the current player document inside a Firestore transaction and return an unchanged/no-charge result when the requested normalized club name or country code is already active. Concurrent retries serialize through Firestore transaction retry behavior, so the first successful mutation causes a repeated identical request to take the no-op path.
 - Conclusion: An operation receipt could still improve request tracing, but the available evidence does not justify classifying these actions as duplicate-charge vulnerabilities. No fix is required for this finding.
+
+
+## Latest verification refresh — 2026-12-28
+
+- Audited commit: `536f08b6550cca1e1dfd9a70bc397a1ec61e0e5a`.
+- Match ID allocator validation: **success** (workflow run `52174519085`).
+- CodeQL security analysis: **success** (workflow run `52174519086`). This means the configured CodeQL scan completed successfully; it does not mean the repository is vulnerability-free.
+- Dependency vulnerability audit: **failure** (workflow run `52174519099`; both jobs completed their dependency installation and failed at `npm audit --audit-level=high`).
+- Root app audit: **15 vulnerabilities (8 moderate, 6 high, 1 critical)** in the logged dependency graph. The log identifies Next.js, PostCSS, sharp/libvips and Firebase Admin / Google Cloud transitive dependency chains. The root job successfully ran `npm ci`, so its lockfile installation is reproducible in CI.
+- Control app audit: **77 vulnerabilities (68 moderate, 9 high)**. The Control job successfully installed dependencies, then failed the audit threshold. Control still has no committed lockfile and currently declares Next.js `15.5.9`, Firebase `^11.9.1`, and Firebase Admin `^12.0.0`.
+- This refresh supersedes the earlier note that CodeQL was still in progress. No claim is made that the dependency findings are all remotely exploitable; exposure depends on the affected code paths and runtime configuration.
+- No dependency upgrades, emulator runs, hosted database reads, deployments, resets, or live game-data writes were performed during this refresh.
+
+### FR-GI-011 — Dependency audit remains a release-blocking security backlog
+
+- Severity: High
+- Status: Confirmed by the latest completed CI run
+- Evidence: On commit `536f08b6550cca1e1dfd9a70bc397a1ec61e0e5a`, both dependency audit jobs installed dependencies successfully and then failed on the configured high-severity threshold. Root reports 1 critical and 6 high; Control reports 9 high.
+- Impact: The repository cannot currently demonstrate a clean dependency security baseline. The root graph includes advisories in the Next.js / PostCSS / sharp and Firebase Admin transitive chains; Control also retains an older Next.js/Firebase dependency set.
+- Recommendation: Treat this as a dedicated dependency remediation workstream. Align Control and root dependency versions, add a Control lockfile, upgrade in small compatibility-tested groups, then run typecheck, builds, unit tests and disposable Emulator integration tests. Do not weaken the CI threshold to make the pipeline green and do not apply a blanket force-upgrade.
