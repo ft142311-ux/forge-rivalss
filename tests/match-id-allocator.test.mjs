@@ -438,6 +438,8 @@ test('read-only match ID inventory covers all canonical collections and refuses 
   assert.match(audit, /READ_ONLY_GLOBAL_MATCH_ID_INVENTORY/);
   assert.match(audit, /FIRESTORE_EMULATOR_HOST/);
   assert.match(audit, /duplicateDocumentIdsAcrossCollections/);
+  assert.match(audit, /\^\[1-9\]\[0-9\]\*\$/);
+  assert.match(audit, /nextIdValid/);
   assert.match(audit, /match_id_sequence_v1/);
   assert.match(audit, /match_id_registry_v1/);
 });
