@@ -367,3 +367,24 @@ A source-path audit found two additional canonical match locations that the firs
 Added `scripts/audit-nested-match-references.cjs`, a read-only recursive Firestore Emulator inventory. It is hard-fenced to project `demo-forge-rivals` and emulator host `127.0.0.1:8080`; it traverses top-level collections and all nested subcollections, inventories canonical match records, extracts match-ID reference fields without printing full document payloads, and distinguishes same-fixture projections from cross-fixture public-ID collisions.
 
 The validation workflow now runs `node --check` against the new script. This confirms syntax only; it does not claim that the deep inventory has been executed against the local Emulator. The actual inventory output, nested archive/reference reconciliation, and a dry-run backfill remain outstanding. No Firestore data, allocator sequence, Beta, or Production records were changed.
+
+
+## Follow-up audit findings — 2026-12-27
+
+### Deep inventory script correction
+
+The first CI run after adding the nested inventory script failed at its syntax-check step: the generated template literal contained escaped backticks. The script was corrected, and its archive identity handling now follows the actual reader contract in `season-calendar.ts`: archived match IDs are read from the archive document path and assigned as `matchId: doc.id`. The reference-key matcher also recognizes `canonicalMatchId` fields.
+
+The deep inventory script is still deliberately hard-fenced to the local Firestore Emulator. It is not a cloud Beta inventory and must not be described as one.
+
+### Tournament knockout result integrity
+
+A source audit found that `resolveTournamentMatch` could manufacture a knockout winner from `simulation.homeStrength` and `simulation.awayStrength` when the match engine returned no winner. That is not a simulated result. The fallback was removed: a knockout fixture without a simulation-produced winner now fails with `TOURNAMENT_KNOCKOUT_RESULT_UNRESOLVED` and cannot publish a finished report or advance the bracket.
+
+Tournament group and knockout fixture keys now also include the ordered home/away participant IDs. This prevents a regenerated pairing at the same tournament stage/index from silently inheriting the ID of a different logical fixture.
+
+A regression assertion was added to `tests/match-id-allocator.test.mjs` for the no-fabricated-winner rule and participant-bound fixture identities.
+
+### Cloud Beta audit boundary
+
+The connected GitHub tools can inspect source and CI, but this session has no Firebase/Firestore data connector or authenticated cloud database query capability. No claim is made that live Beta Firestore collections, sequence state, registry contents, or archived documents have been inspected. The cloud inventory remains a required gate before sequence initialization or any migration. No Firestore writes, Beta data changes, Production changes, or Vercel deployment were performed.
