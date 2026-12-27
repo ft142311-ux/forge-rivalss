@@ -2,7 +2,7 @@
 
 /**
  * Read-only deep inventory of canonical matches and Match ID references.
- * HARD-FENCED to the local Forge Rivals Firestore Emulator.
+ * Explicitly targets either the local Emulator or the isolated cloud Beta project.
  *
  * Covers top-level match collections plus nested tournament fixtures and
  * league season archive snapshots. It also walks every other document to
@@ -100,11 +100,11 @@ function isCanonicalMatchDocument(doc) {
 function collectMatchReferences(value, path, output) {
   if (!value || typeof value !== 'object') return;
   if (Array.isArray(value)) {
-    value.forEach((item, index) => collectMatchReferences(item, \`\${path}[\${index}]\`, output));
+    value.forEach((item, index) => collectMatchReferences(item, `${path}[${index}]`, output));
     return;
   }
   for (const [key, child] of Object.entries(value)) {
-    const childPath = path ? \`\${path}.\${key}\` : key;
+    const childPath = path ? `${path}.${key}` : key;
     if (/(?:canonical)?match(?:_|-)?ids?$/i.test(key)) {
       const values = Array.isArray(child) ? child : [child];
       for (const item of values) {
@@ -194,7 +194,6 @@ async function main() {
 
   console.log(JSON.stringify({
     mode: 'READ_ONLY_DEEP_MATCH_AND_REFERENCE_INVENTORY',
-    project: PROJECT_ID,
     target: AUDIT_TARGET,
     project: PROJECT_ID,
     emulator: AUDIT_TARGET === 'emulator' ? EXPECTED_EMULATOR_HOST : null,
