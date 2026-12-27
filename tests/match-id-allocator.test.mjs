@@ -17,6 +17,7 @@ function createFakeDb(initialNextId = '1') {
     id,
   });
 
+  let transactionTail = Promise.resolve();
   const db = {
     collection(name) {
       return {
@@ -24,6 +25,12 @@ function createFakeDb(initialNextId = '1') {
       };
     },
     async runTransaction(callback) {
+      // Firestore serializes conflicting transactions through document-version
+      // retries. This mutex models the successful serialized commit order.
+      let release;
+      const previous = transactionTail;
+      transactionTail = new Promise((resolve) => { release = resolve; });
+      await previous;
       const writes = [];
       const tx = {
         async get(documentRef) {
@@ -40,15 +47,19 @@ function createFakeDb(initialNextId = '1') {
           writes.push({ kind: 'set', ref: documentRef, value, options });
         },
       };
-      const result = await callback(tx);
-      for (const write of writes) {
+      try {
+        const result = await callback(tx);
+        for (const write of writes) {
         if (write.kind === 'create' && documents.has(write.ref.path)) {
           throw new Error('ALREADY_EXISTS');
         }
         const previous = documents.get(write.ref.path) || {};
-        documents.set(write.ref.path, { ...previous, ...write.value });
+          documents.set(write.ref.path, { ...previous, ...write.value });
+        }
+        return result;
+      } finally {
+        release();
       }
-      return result;
     },
   };
   return { db, documents };
@@ -105,5 +116,35 @@ test('allocator rejects duplicate or malformed fixture identities before transac
   await assert.rejects(
     allocateNumericMatchIds(db, [{ fixtureKey: '  ' }]),
     { message: 'MATCH_FIXTURE_KEY_INVALID' },
+  );
+});
+
+
+test('parallel allocations serialize on one global sequence without duplicate IDs', async () => {
+  const { db, documents } = createFakeDb('5000');
+  const results = await Promise.all([
+    allocateNumericMatchIds(db, [{ fixtureKey: 'friendly:lobby:host-a:challenger-b' }]),
+    allocateNumericMatchIds(db, [{ fixtureKey: 'association:queue:user-c:user-d' }]),
+    allocateNumericMatchIds(db, [{ fixtureKey: 'trial:user-e:request-1234567890123456' }]),
+    allocateNumericMatchIds(db, [{ fixtureKey: 'tournament:daily:2026-12-27:group-a:round-1:pair-1' }]),
+  ]);
+  const ids = results.map((result) => result[0].matchId);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual([...ids].sort((a, b) => BigInt(a) < BigInt(b) ? -1 : 1), ['5000', '5001', '5002', '5003']);
+  assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '5004');
+});
+
+test('same fixture allocated concurrently resolves to one stable public ID', async () => {
+  const { db, documents } = createFakeDb('8100');
+  const fixture = { fixtureKey: 'friendly:lobby:host-a:challenger-b' };
+  const results = await Promise.all([
+    allocateNumericMatchIds(db, [fixture]),
+    allocateNumericMatchIds(db, [fixture]),
+  ]);
+  assert.equal(results[0][0].matchId, results[1][0].matchId);
+  assert.equal(documents.get('system_v1/match_id_sequence_v1').nextId, '8101');
+  assert.equal(
+    [...documents.keys()].filter((key) => key.startsWith('match_id_registry_v1/')).length,
+    1,
   );
 });
