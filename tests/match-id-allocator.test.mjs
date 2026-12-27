@@ -329,3 +329,30 @@ test('League calendar generation and repair refuse legacy document IDs pending r
   assert.match(calendar, /!\/\^\[0-9\]\+\$\/.test\(matchId\)/);
   assert.match(repair, /!\/\^\[0-9\]\+\$\/.test\(id\)/);
 });
+
+
+test('every active match creation domain is wired to the shared global allocator', () => {
+  const paths = [
+    'src/app/actions/season-calendar.ts',
+    'src/app/actions/repair-league-calendar.ts',
+    'src/app/actions/season-recovery-core.ts',
+    'src/app/actions/season-recovery.ts',
+    'src/app/actions/cup-engine.ts',
+    'src/app/actions/tournament-system.ts',
+    'src/app/actions/friendly-matchmaking.ts',
+    'src/app/actions/cw-basket.ts',
+    'src/app/actions/trial-match-resolver.ts',
+  ];
+  for (const path of paths) {
+    const source = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    assert.match(source, /allocateNumericMatchIds|allocateSeasonRecoveryMatchIds/, path);
+  }
+  const trial = readFileSync(new URL('../src/app/actions/trial-match-resolver.ts', import.meta.url), 'utf8');
+  assert.match(trial, /collection\(MATCH_COLLECTIONS\.trial\)\.doc\(matchId\)/);
+  const friendly = readFileSync(new URL('../src/app/actions/friendly-matchmaking.ts', import.meta.url), 'utf8');
+  assert.match(friendly, /collection\(MATCH_COLLECTIONS\.friendly\)\.doc\(reservedMatchId\)/);
+  const basket = readFileSync(new URL('../src/app/actions/cw-basket.ts', import.meta.url), 'utf8');
+  assert.match(basket, /collection\(MATCH_COLLECTIONS\.association\)\.doc\(matchId\)/);
+  const cup = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
+  assert.match(cup, /collection\(MATCH_COLLECTIONS\.cup\)\.doc\(String\(pairing\.matchId\)\)/);
+});
