@@ -1195,6 +1195,7 @@ export async function runTournamentCycle(cronToken: string) {
   let resolved = 0;
   let advanced = 0;
   let retryExhaustedMatches = 0;
+  let undatedUnfinishedMatches = 0;
   let tournamentsRequiringAttention = 0;
 
   for (const doc of snap.docs) {
@@ -1219,19 +1220,21 @@ export async function runTournamentCycle(cronToken: string) {
 
     const health = await reconcileTournamentOperationalHealth(db, doc.ref);
     retryExhaustedMatches += health.retryExhaustedMatchCount;
-    if (health.retryExhaustedMatchCount > 0) tournamentsRequiringAttention++;
+    undatedUnfinishedMatches += health.undatedUnfinishedMatchCount || 0;
+    if (health.retryExhaustedMatchCount > 0 || (health.undatedUnfinishedMatchCount || 0) > 0) tournamentsRequiringAttention++;
   }
 
-  const success = retryExhaustedMatches === 0;
+  const success = retryExhaustedMatches === 0 && undatedUnfinishedMatches === 0;
   return {
     success,
-    ...(success ? {} : { error: TOURNAMENT_MATCH_RETRY_EXHAUSTED }),
+    ...(success ? {} : { error: undatedUnfinishedMatches > 0 ? 'TOURNAMENT_MATCH_SCHEDULE_MISSING' : TOURNAMENT_MATCH_RETRY_EXHAUSTED }),
     generated,
     initialized,
     resolved,
     advanced,
     historiesSynced,
     retryExhaustedMatches,
+    undatedUnfinishedMatches,
     tournamentsRequiringAttention,
   };
 }
