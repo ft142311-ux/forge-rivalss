@@ -6,6 +6,8 @@ import { getControlAuth } from '../lib/firebase-client';
 
 type CupControl = { success?: boolean; exists?: boolean; error?: string; season?: number; cupId?: string; name?: string; status?: string; currentRound?: number; totalRounds?: number; participants?: number; totalMatches?: number; actualPairings?: number; finishedMatches?: number; scheduledMatches?: number; fixtureDocuments?: number; dedicatedFixtureDocuments?: number; legacyFixtureDocuments?: number; winner?: { id: string; name: string } | null; healthy?: boolean; issues?: string[]; rounds?: Array<{ round: number; expectedMatches: number; pairingCount: number; finished: number; scheduled: number; missingFixtures: number; resultMismatches: number; matches: Array<{ id: string; index: number; matchId: string | null; status: string; home: { id: string; name: string } | null; away: { id: string; name: string } | null; scoreA: number | null; scoreB: number | null; winnerId: string | null; technicalDecision: boolean; fixtureStatus: string; startAt: string | null; storage: string | null; reportStatus: string | null }> }> };
 
+type SeasonControl = { success?: boolean; error?: string; season?: number; phase?: string; worldReady?: boolean; schedulerPaused?: boolean; healthy?: boolean; updatedAt?: string; league?: { expectedMatches: number; actualMatches: number; finishedMatches: number; unfinishedMatches: number; missingMatches: number; tables: number; expectedTables: number; slots: number; expectedSlots: number; invalidNumericIds: number; duplicateIds: number } };
+
 type Overview = {
   success?: boolean; network?: string; error?: string; playersTotal?: number; registeredHumans?: number; playersOnline?: number;
   season?: { number: number; phase: string; worldReady: boolean };
@@ -25,6 +27,7 @@ export default function ControlHome() {
   const [bootstrapEnabled, setBootstrapEnabled] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [cup, setCup] = useState<CupControl | null>(null);
+  const [seasonControl, setSeasonControl] = useState<SeasonControl | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -50,20 +53,44 @@ export default function ControlHome() {
     try {
       const token = await current.getIdToken(true);
       const headers = { Authorization: `Bearer ${token}` };
-      const [res, cupRes] = await Promise.all([
+      const [res, cupRes, seasonRes] = await Promise.all([
         fetch('/api/overview', { cache: 'no-store', headers }),
         fetch('/api/cup', { cache: 'no-store', headers }),
+        fetch('/api/seasons', { cache: 'no-store', headers }),
       ]);
-      const [data, cupData] = await Promise.all([res.json(), cupRes.json()]);
+      const [data, cupData, seasonData] = await Promise.all([res.json(), cupRes.json(), seasonRes.json()]);
       if (!res.ok) throw new Error(data.error || 'CONTROL_OVERVIEW_UNAVAILABLE');
       if (!cupRes.ok) throw new Error(cupData.error || 'CUP_CONTROL_UNAVAILABLE');
+      if (!seasonRes.ok) throw new Error(seasonData.error || 'SEASON_CONTROL_UNAVAILABLE');
       setOverview(data);
       setCup(cupData);
+      setSeasonControl(seasonData);
     } catch (e) { setError((e as Error).message); setOverview(null); }
     finally { setBusy(false); }
   }, []);
 
   useEffect(() => { if (user) void refresh(user); else setOverview(null); }, [user, refresh]);
+
+  async function setSeasonScheduler(action: 'pause' | 'resume') {
+    if (!user) return;
+    const label = action === 'pause' ? 'приостановить автоматический сезонный цикл' : 'возобновить автоматический сезонный цикл';
+    if (!window.confirm(`Подтвердить действие: ${label}? Уже выполняющийся цикл не будет прерван.`)) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const token = await user.getIdToken(true);
+      const response = await fetch('/api/seasons', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'SEASON_CONTROL_UPDATE_FAILED');
+      setNotice(data.message || 'Настройки сезонного цикла обновлены.');
+      await refresh(user);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally { setBusy(false); }
+  }
 
   async function login(event: FormEvent) {
     event.preventDefault(); if (!auth) return;
@@ -127,6 +154,28 @@ export default function ControlHome() {
         <article style={panel}><div style={muted}>Сезон</div><h2>№ {overview.season?.number ?? '—'}</h2><div style={muted}>{overview.season?.phase || '—'} · {overview.season?.worldReady ? 'Мир готов' : 'Мир не готов'}</div></article>
         <article style={panel}><div style={muted}>Кубок Пирамиды</div><h2>{overview.pyramidCup?.exists ? overview.pyramidCup.status : 'Не создан'}</h2><div style={muted}>Раунд {overview.pyramidCup?.currentRound ?? 0} · матчей {overview.pyramidCup?.totalMatches ?? 0}</div></article>
       </div>}
+      {seasonControl && <section style={{ ...panel, marginTop: 24, borderColor: seasonControl.schedulerPaused ? '#92400e' : '#263449' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div><h2 style={{ margin: 0 }}>Управление сезонами</h2><p style={muted}>Сезон {seasonControl.season ?? '—'} · {seasonControl.phase || '—'} · {seasonControl.worldReady ? 'Мир готов' : 'Мир не готов'}</p></div>
+          <strong style={{ color: seasonControl.schedulerPaused ? '#fbbf24' : '#34d399' }}>{seasonControl.schedulerPaused ? 'Автоматический цикл приостановлен' : 'Автоматический цикл разрешён'}</strong>
+        </div>
+        {seasonControl.league && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: 10, marginTop: 14 }}>
+          <article style={panel}><div style={muted}>Матчи лиги</div><h2>{seasonControl.league.actualMatches} / {seasonControl.league.expectedMatches}</h2></article>
+          <article style={panel}><div style={muted}>Завершены</div><h2>{seasonControl.league.finishedMatches}</h2></article>
+          <article style={panel}><div style={muted}>Не завершены</div><h2>{seasonControl.league.unfinishedMatches}</h2></article>
+          <article style={panel}><div style={muted}>Отсутствуют</div><h2>{seasonControl.league.missingMatches}</h2></article>
+          <article style={panel}><div style={muted}>Таблицы</div><h2>{seasonControl.league.tables} / {seasonControl.league.expectedTables}</h2></article>
+          <article style={panel}><div style={muted}>Слоты</div><h2>{seasonControl.league.slots} / {seasonControl.league.expectedSlots}</h2></article>
+        </div>}
+        {seasonControl.league && (seasonControl.league.invalidNumericIds > 0 || seasonControl.league.duplicateIds > 0) && <p role="alert" style={{ color: '#fca5a5' }}>Проблемы Match ID: нечисловых {seasonControl.league.invalidNumericIds}, повторов {seasonControl.league.duplicateIds}.</p>}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+          {seasonControl.schedulerPaused
+            ? <button onClick={() => void setSeasonScheduler('resume')} disabled={busy} style={primaryStyle}>Возобновить сезонный цикл</button>
+            : <button onClick={() => void setSeasonScheduler('pause')} disabled={busy} style={{ ...buttonStyle, borderColor: '#92400e', color: '#fbbf24' }}>Приостановить сезонный цикл</button>}
+          <span style={muted}>Пауза действует на следующие запуски оркестратора. Текущий уже выполняющийся запуск не прерывается.</span>
+        </div>
+        <p style={{ ...muted, marginBottom: 0 }}>Проверка расписания охватывает канонические матчи лиги. Кубки и другие соревнования отображаются отдельно.</p>
+      </section>}
       {cup && <section style={{ marginTop: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
           <div><h2 style={{ margin: 0 }}>Кубок Пирамиды · контроль матчей</h2><p style={muted}>Сезон {cup.season ?? '—'} · {cup.cupId || 'Кубок не создан'}</p></div>
