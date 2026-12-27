@@ -70,7 +70,7 @@ async function main() {
       const kind = classifyMatch(doc.id, doc.data());
       countsByType[kind] = (countsByType[kind] || 0) + 1;
       localTypes[kind] = (localTypes[kind] || 0) + 1;
-      if (/^[0-9]+$/.test(doc.id)) {
+      if (/^[1-9][0-9]*$/.test(doc.id)) {
         numeric++;
         localNumeric++;
       } else {
@@ -134,6 +134,7 @@ async function main() {
       sequenceExists: Boolean(sequenceSnap.exists),
       initialized: sequence?.initialized === true,
       nextId: sequence?.nextId ?? null,
+      nextIdValid: typeof sequence?.nextId === 'string' && /^[1-9][0-9]*$/.test(sequence.nextId),
       registryCount,
     },
     nonNumericSamples,
