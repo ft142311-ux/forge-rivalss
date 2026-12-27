@@ -34,3 +34,32 @@ export function buildMatchFixtureKey(
   if (key.length > 500) throw new Error('MATCH_FIXTURE_KEY_TOO_LONG');
   return key;
 }
+
+/**
+ * Stable identity for one CW Basket pairing attempt. User ordering is
+ * canonicalized, while queue generations keep later rematches distinct.
+ */
+export function buildCwBasketFixtureKey(input: {
+  userA: string;
+  generationA: string;
+  userB: string;
+  generationB: string;
+}): string {
+  const values = [input?.userA, input?.generationA, input?.userB, input?.generationB];
+  if (values.some((value) => typeof value !== 'string' || !value.trim())) {
+    throw new Error('CW_BASKET_FIXTURE_GENERATION_INVALID');
+  }
+  if (input.userA === input.userB) {
+    throw new Error('CW_BASKET_FIXTURE_PARTICIPANTS_INVALID');
+  }
+
+  const participants = [
+    { userId: input.userA, generationId: input.generationA },
+    { userId: input.userB, generationId: input.generationB },
+  ].sort((left, right) => left.userId.localeCompare(right.userId));
+
+  return buildMatchFixtureKey('cw-basket', participants.flatMap((item) => [
+    item.userId,
+    item.generationId,
+  ]));
+}
