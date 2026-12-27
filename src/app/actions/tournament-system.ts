@@ -514,7 +514,7 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     const groupAllocations = await allocateNumericMatchIds(db, groupFixtureKeys.map(fixtureKey => ({ fixtureKey })));
     matchWrites.forEach((item, index) => {
       item.data.internalFixtureId = item.id;
-      item.data.id = item.id;
+      item.data.id = groupAllocations[index].matchId;
       item.data.matchId = groupAllocations[index].matchId;
       item.data.fixtureKey = groupAllocations[index].fixtureKey;
     });
@@ -1029,7 +1029,7 @@ async function commitTournamentStageTransition(
       }
     }
     fixtures.forEach((fixture, index) => {
-      if (!existingSnaps[index].exists) t.create(fixtureRefs[index], { ...fixture, id: String(fixture.id), internalFixtureId: String(fixture.id), createdAt: FieldValue.serverTimestamp() });
+      if (!existingSnaps[index].exists) t.create(fixtureRefs[index], { ...fixture, id: String(fixture.matchId), internalFixtureId: String(fixture.id), createdAt: FieldValue.serverTimestamp() });
     });
     t.update(tournamentRef, { stage: nextStage, status: 'active', updatedAt: FieldValue.serverTimestamp() });
     return true;
