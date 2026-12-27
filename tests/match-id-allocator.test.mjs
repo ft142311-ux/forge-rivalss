@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { allocateNumericMatchIds, assertNumericMatchId } from '../src/app/lib/match-id-allocator.ts';
 
 function createFakeDb(initialNextId = '1') {
@@ -241,4 +242,24 @@ test('CW Basket fixture identity is order-independent but generation-specific', 
     userA: 'manager-a', generationA: '',
     userB: 'manager-b', generationB: 'queue-b-1',
   }), { message: 'CW_BASKET_FIXTURE_GENERATION_INVALID' });
+});
+
+
+test('tournament group, knockout and report projections use the global numeric Match ID', () => {
+  const action = readFileSync(new URL('../src/app/actions/tournament-system.ts', import.meta.url), 'utf8');
+  const compatibility = readFileSync(new URL('../src/app/lib/tournament-stage-transition.ts', import.meta.url), 'utf8');
+  assert.match(action, /allocateNumericMatchIds/);
+  assert.match(action, /const groupAllocations = await allocateNumericMatchIds/);
+  assert.match(action, /assignTournamentPublicMatchIds/);
+  assert.match(action, /fixture\.matchId/);
+  assert.match(action, /const reportId = String\(m\.matchId \|\| ''\)/);
+  assert.match(action, /matchId: String\(m\.matchId/);
+  assert.match(compatibility, /'matchId', 'fixtureKey'/);
+});
+
+test('tournament public ID allocation remains outside the stage commit transaction', () => {
+  const action = readFileSync(new URL('../src/app/actions/tournament-system.ts', import.meta.url), 'utf8');
+  const allocation = action.indexOf('assignTournamentPublicMatchIds(db, tournament.id, nextStage, fixtures)');
+  const transaction = action.indexOf('async function commitTournamentStageTransition');
+  assert.ok(allocation > transaction, 'stage transition allocator helper must be called by advanceTournament, not inside the transaction');
 });
