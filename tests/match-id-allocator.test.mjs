@@ -251,7 +251,7 @@ test('tournament group, knockout and report projections use the global numeric M
   assert.match(action, /allocateNumericMatchIds/);
   assert.match(action, /const groupAllocations = await allocateNumericMatchIds/);
   assert.match(action, /assignTournamentPublicMatchIds/);
-  assert.match(action, /fixture\.matchId/);
+  assert.match(action, /matchId: allocations\[index\]\.matchId/);
   assert.match(action, /const reportId = String\(m\.matchId \|\| ''\)/);
   assert.match(action, /matchId: String\(m\.matchId/);
   assert.match(compatibility, /'matchId', 'fixtureKey'/);
