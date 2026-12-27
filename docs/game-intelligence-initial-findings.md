@@ -537,3 +537,60 @@ This pass corrected an earlier over-broad concern about paid player-care actions
 
 - The GameState provider still exposes `purchasePremium` and invokes `purchasePremiumAction` from `economy.ts`, while the current Shop has the receipt-backed `purchasePremiumShopAction`.
 - The legacy action is therefore still reachable through the provider contract even though the primary Shop path is protected. This remains FR-GI-013 and should be consolidated onto the receipt-backed Shop action after checking all provider consumers and compatibility behavior.
+
+
+
+### Economy ledger reconciliation pass — 2026-12-28
+
+This is a source-level writer/reader inventory, not a live balance reconciliation against Beta data.
+
+#### Finance reader contract and limitations
+
+- `getMyFinanceLedgerAction` authenticates the caller, scopes reads to `userId == uid`, limits the query to the previous seven days, orders newest first, and returns at most 500 records with a `truncated` indicator when exactly 500 rows are returned.
+- `buildFinanceLedgerAnalytics` validates integer amounts, supported currencies and timestamps; groups the seven-day chart by Moscow day; aggregates only `credits` into income/expenses/net-change; and returns recent transactions from both supported currencies. Crystal transactions are therefore visible in the recent transaction list but do not enter the credit cashflow chart/totals.
+- The Finance page is a seven-day operational view, not an account statement or reconciliation engine. A 500-row result can be truncated, and there is no all-time ledger export or opening/closing balance reconciliation in this reader.
+- Existing tests cover authentication/UID scoping, query window, composite index, response normalization, malformed rows, future timestamps, Moscow-day boundaries and credit-only chart arithmetic. No test establishes full ledger-to-profile balance reconciliation.
+
+#### Writer paths reviewed
+
+- Daily rewards: profile credit/crystal changes, two deterministic ledger rows with before/after balances, and reward receipt are committed in one transaction.
+- Shop license, premium, diamond test purchase, crystal exchange and player creation: transactional ledger writes; current Shop purchase paths use operation receipts for replay protection. Rename/country changes use same-value no-op guards.
+- Infrastructure construction, arena expansion and acceleration: profile debit and ledger row in the same transaction, with before/after balance metadata. Construction state guards constrain repeated projects; acceleration still needs an explicit review of duplicate-intent semantics if client retries can create a second acceleration after the first commit.
+- Match revenue: autonomous league settlement writes the home profile update, match result and deterministic match revenue ledger row in the same transaction. The dedicated match-economy helper uses the same deterministic ledger identity and a receipt-existence check.
+- Foundation payroll: daily Foundation worker updates credits and creates a per-date cycle marker plus `DAILY_SALARY` economy ledger row atomically. The ledger row includes paid/unpaid amounts and balance before/after. Unpaid remainder is recorded for the period but is not carried as debt into the next day's payroll calculation; product policy remains open as previously documented.
+- Season awards and Pyramid Cup prizes: balance update and deterministic per-season/per-place ledger row are committed transactionally, with rollover/cup state and reset guards.
+- Transfer market: buyer debit and seller net credit are represented by separate ledger rows with before/after balances, alongside player transfer and history in the settlement transaction.
+- Player care current UI: operation-keyed receipt and deterministic ledger row; legacy P2 exported actions still use random ledger IDs and state guards, with no identified active UI caller.
+- Association creation: crystal debit and deterministic ledger row with before/after values.
+- Friend monetary gifts: credits/crystals are granted with a gift claim receipt but no `economy_transactions` row. FR-GI-022 remains confirmed as a reporting completeness gap, not an idempotency defect.
+- Association treasury payment: credit debit and ledger row with before/after values, but no caller operation ID or receipt. FR-GI-023 remains a confirmed retry-safety gap in the exported action; no current UI caller found.
+- Youth scouting: credit debit and random-ID `YOUTH_SCOUTING` ledger row in the same transaction, but no caller operation ID or receipt. Repeating the exported action can generate and charge for another candidate. No current UI caller found. This is a confirmed retry-safety gap if exposed to a UI or invoked with ambiguous retries.
+
+#### Remaining writer gaps and classification
+
+- FR-GI-013 legacy VIP purchase remains reachable through the GameState provider and can charge repeatedly because it lacks an operation receipt. The Shop premium action is separately protected.
+- FR-GI-022 gift grant/shard entries are missing from the unified ledger, so Finance recent activity and analytics cannot show these currency changes.
+- FR-GI-023 association treasury payment lacks idempotency receipt. No caller found in the current repository.
+- Youth scouting action lacks idempotency. No caller found in the current repository.
+- Legacy staff hiring has no operation receipt, but the same transaction checks that the role is empty before debit and assignment. A retry after successful hire fails `STAFF_ROLE_OCCUPIED`; no confirmed double charge under current preconditions.
+- Legacy player-care mutations have no operation receipt, but fatigue/form/injury state preconditions are evaluated inside the profile transaction. The current UI uses receipt-backed `player-care.ts` instead.
+- No direct client write bypass was found in the reviewed Firestore rules for player profiles or economy ledger. This remains a source review, not an Emulator rules test.
+
+#### Reconciliation conclusion
+
+The current architecture has many strong transaction boundaries and deterministic receipts, but the ledger is not yet a complete accounting source for every balance mutation. The missing gift ledger rows, legacy VIP action, youth scouting and association treasury retry gaps prevent claiming that every credit/crystal change can be reconstructed from `economy_transactions`.
+
+A safe next implementation phase should be narrow and tested:
+1. consolidate legacy VIP purchase onto the Shop receipt-backed action;
+2. add a stable operation ID and receipt to youth scouting before wiring/reusing it;
+3. add an operation ID and receipt to association treasury payment if the feature is retained;
+4. add a deterministic ledger row for monetary gift claims in the same transaction;
+5. add a disposable Emulator reconciliation test that checks profile balance deltas against ledger rows for each covered operation.
+
+No Beta/Production balances were read or changed for this source-level pass.
+
+#### CI status for audit head `c32eae4f670a0cc2f15591f9e619fb74176bca6c`
+
+- Match ID allocator validation: success.
+- CodeQL security analysis: success.
+- Dependency vulnerability audit: failure due to known dependency advisories.
