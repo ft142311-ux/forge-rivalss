@@ -55,10 +55,10 @@ export async function GET(request: Request) {
 
     const totalMs = Date.now() - requestStartedAt;
     console.info(`[CRON TIMING] resolve-matches completed in ${totalMs}ms`);
-    const success = result?.success !== false && friendlyResult?.success !== false &&
-      associationResult?.success !== false && tournamentResult?.success !== false &&
-      (pyramidCupResult as any)?.success !== false && pyramidCupResult?.integrityFailed !== true &&
-      trialResult?.success !== false &&
+    const success = result?.success === true && friendlyResult?.success === true &&
+      associationResult?.success === true && tournamentResult?.success === true &&
+      (pyramidCupResult as any)?.success === true && pyramidCupResult?.integrityFailed !== true &&
+      trialResult?.success === true &&
       pyramidCupResult?.incompatibleFormat !== true;
     return NextResponse.json({
       ...result,
