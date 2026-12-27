@@ -7,8 +7,8 @@ const economy = readFileSync(new URL('../src/app/actions/economy.ts', import.met
 const shop = readFileSync(new URL('../src/app/actions/shop.ts', import.meta.url), 'utf8');
 
 test('GameState does not expose the legacy non-idempotent premium purchase path', () => {
-  assert.doesNotMatch(store, /purchasePremiumAction|purchasePremium\\s*:/);
-  assert.doesNotMatch(store, /const\\s+purchasePremium\\s*=/);
+  assert.doesNotMatch(store, /purchasePremiumAction|purchasePremium\s*:/);
+  assert.doesNotMatch(store, /const\s+purchasePremium\s*=/);
   assert.doesNotMatch(economy, /export async function purchasePremiumAction/);
 });
 
@@ -17,5 +17,5 @@ test('premium purchases remain available only through the receipt-backed Shop ac
   assert.match(shop, /shop_operation_receipts/);
   assert.match(shop, /operationId/);
   assert.match(shop, /IDEMPOTENCY_KEY_REUSED/);
-  assert.match(shop, /t\\.create\\(receiptRef/);
+  assert.match(shop, /t\.create\(receiptRef/);
 });
