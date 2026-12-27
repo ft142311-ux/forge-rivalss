@@ -31,6 +31,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Validate read-only deep inventory script syntax
+        run: node --check scripts/audit-nested-match-references.cjs
       - name: Run global Match ID allocator tests
         run: npm run test:match-ids
       - name: Run minute match scheduler tests
