@@ -514,7 +514,7 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     const groupAllocations = await allocateNumericMatchIds(db, groupFixtureKeys.map(fixtureKey => ({ fixtureKey })));
     matchWrites.forEach((item, index) => {
       item.data.internalFixtureId = item.id;
-      item.data.id = groupAllocations[index].matchId;
+      item.data.id = item.id;
       item.data.matchId = groupAllocations[index].matchId;
       item.data.fixtureKey = groupAllocations[index].fixtureKey;
     });
@@ -657,7 +657,7 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
 
     const simulation = runMatchEngine({
       mode: 'tournament',
-      matchId: `${tournamentId}:${matchId}`,
+      matchId: String(m.matchId || `${tournamentId}:${matchId}`),
       teamA: buildMatchTeamSnapshot(home, home.name, home.id),
       teamB: buildMatchTeamSnapshot(away, away.name, away.id),
       bestOf: 2,
@@ -984,6 +984,24 @@ async function syncCompletedTournamentHistory(db: any, tournament: any) {
  * source stage. Deterministic IDs make retries safe; stale workers cannot
  * overwrite fixtures after a newer stage has already advanced.
  */
+async function assignTournamentPublicMatchIds(
+  db: any,
+  tournamentId: string,
+  stage: string,
+  fixtures: Array<Record<string, any>>,
+) {
+  const generationId = String(tournamentId);
+  const fixtureKeys = fixtures.map(fixture => buildMatchFixtureKey('tournament', [
+    tournamentId, generationId, stage, Number(fixture.round || 1), Number(fixture.index),
+  ]));
+  const allocations = await allocateNumericMatchIds(db, fixtureKeys.map(fixtureKey => ({ fixtureKey })));
+  return fixtures.map((fixture, index) => ({
+    ...fixture,
+    matchId: allocations[index].matchId,
+    fixtureKey: allocations[index].fixtureKey,
+  }));
+}
+
 async function commitTournamentStageTransition(
   db: any, tournamentId: string, expectedStage: string, nextStage: string,
   fixtures: Array<Record<string, any>>,
@@ -1011,7 +1029,7 @@ async function commitTournamentStageTransition(
       }
     }
     fixtures.forEach((fixture, index) => {
-      if (!existingSnaps[index].exists) t.create(fixtureRefs[index], { ...fixture, createdAt: FieldValue.serverTimestamp() });
+      if (!existingSnaps[index].exists) t.create(fixtureRefs[index], { ...fixture, id: String(fixture.id), internalFixtureId: String(fixture.id), createdAt: FieldValue.serverTimestamp() });
     });
     t.update(tournamentRef, { stage: nextStage, status: 'active', updatedAt: FieldValue.serverTimestamp() });
     return true;
@@ -1054,7 +1072,8 @@ async function advanceTournament(db: any, tournament: any, now: number) {
         bestOf: 2, scheduledAt: addMinutes(Number(tournament.startAt), stageStartOffset(Number(tournament.maxParticipants), nextStage)), status: 'scheduled',
       };
     });
-    return commitTournamentStageTransition(db, tournament.id, stage, nextStage, fixtures);
+    const identifiedFixtures = await assignTournamentPublicMatchIds(db, tournament.id, nextStage, fixtures);
+    return commitTournamentStageTransition(db, tournament.id, stage, nextStage, identifiedFixtures);
   }
 
   if (['round_of_16', 'quarterfinal', 'semifinal'].includes(stage)) {
@@ -1076,7 +1095,8 @@ async function advanceTournament(db: any, tournament: any, now: number) {
         bestOf: 2, scheduledAt: addMinutes(Number(tournament.startAt), stageStartOffset(Number(tournament.maxParticipants), nextStage)), status: 'scheduled',
       });
     }
-    return commitTournamentStageTransition(db, tournament.id, stage, nextStage, fixtures);
+    const identifiedFixtures = await assignTournamentPublicMatchIds(db, tournament.id, nextStage, fixtures);
+    return commitTournamentStageTransition(db, tournament.id, stage, nextStage, identifiedFixtures);
   }
 
   if (stage === 'final') {
