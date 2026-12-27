@@ -43,3 +43,30 @@ test('CW Basket queue is client-readable only by its owner and never client-writ
   assert.match(match[1], /allow read: if signedIn\(\) && request\.auth\.uid == userId/);
   assert.match(match[1], /allow write: if false/);
 });
+
+
+test('CW Basket reserves one global numeric ID using both immutable queue generations', () => {
+  assert.match(action, /allocateNumericMatchIds/);
+  assert.match(action, /buildCwBasketFixtureKey/);
+  assert.match(action, /queueGenerationId/);
+  assert.match(action, /const fixtureKey = buildCwBasketFixtureKey/);
+  assert.match(action, /const \[allocation\] = await allocateNumericMatchIds/);
+  assert.match(action, /\.doc\(matchId\)/);
+  assert.match(action, /id: matchId/);
+  assert.match(action, /matchId,/);
+  assert.match(action, /fixtureKey,/);
+});
+
+test('CW Basket performs candidate selection before final transaction and revalidates generations', () => {
+  assert.match(action, /Phase 2: discover an eligible candidate/);
+  assert.match(action, /Phase 3: atomic final validation \+ publication/);
+  assert.match(action, /freshOwn\.queueGenerationId !== ownGeneration/);
+  assert.match(action, /freshCandidate\.queueGenerationId !== selected!\.entry\.queueGenerationId/);
+  assert.match(action, /CW_QUEUE_PAIR_CHANGED/);
+});
+
+test('CW Basket match IDs are not allocated inside a Firestore transaction callback', () => {
+  const allocationAt = action.indexOf('allocateNumericMatchIds(db');
+  const finalTransactionAt = action.indexOf('const result = await db.runTransaction');
+  assert.ok(allocationAt > 0 && finalTransactionAt > allocationAt);
+});
