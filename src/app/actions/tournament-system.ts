@@ -510,6 +510,7 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
     const groupFixtureKeys = matchWrites.map(item => buildMatchFixtureKey('tournament', [
       tournamentId, tournamentGenerationId, 'groups', String(item.data.groupId),
       Number(item.data.round), Number(item.data.index),
+      String(item.data.homeId), String(item.data.awayId),
     ]));
     const groupAllocations = await allocateNumericMatchIds(db, groupFixtureKeys.map(fixtureKey => ({ fixtureKey })));
     matchWrites.forEach((item, index) => {
@@ -1002,6 +1003,7 @@ async function assignTournamentPublicMatchIds(
   const generationId = String(tournamentId);
   const fixtureKeys = fixtures.map(fixture => buildMatchFixtureKey('tournament', [
     tournamentId, generationId, stage, Number(fixture.round || 1), Number(fixture.index),
+    String(fixture.homeId), String(fixture.awayId),
   ]));
   const allocations = await allocateNumericMatchIds(db, fixtureKeys.map(fixtureKey => ({ fixtureKey })));
   return fixtures.map((fixture, index) => ({
