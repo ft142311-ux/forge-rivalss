@@ -767,3 +767,5 @@ The automatic five-player fallback remains in place pending a product decision a
 - Added `tests/match-emergency-substitution-report.test.mjs` covering a two-player roster, a complete roster, and persisted scoreboard provenance.
 - This is additive report metadata. It does not change match outcomes, roster eligibility, player ownership, or the current fallback policy.
 - Runtime test/CI execution remains pending.
+
+- Follow-up hardening: the universal match resolver also previously coerced stored `bestOf` values into BO2 before calling the engine. It now calls `resolveBestOfFormat(match.bestOf)`, preserving the legacy default only when the field is absent and rejecting malformed explicit values. Regression coverage asserts this resolver path.
