@@ -617,7 +617,9 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
       isTournamentMatchLeaseExpired(m.processingAt, now, TOURNAMENT_MATCH_LEASE_MS);
 
     if (status === 'processing' && !staleProcessing) return false;
-    if (!['scheduled', 'error', 'processing'].includes(status) || Number(m.scheduledAt) > now) return false;
+    const scheduledAt = Number(m.scheduledAt);
+    if (!['scheduled', 'error', 'processing'].includes(status) ||
+        !Number.isFinite(scheduledAt) || scheduledAt <= 0 || scheduledAt > now) return false;
 
     // A crashed third attempt is made visibly retry-exhausted instead of
     // remaining in processing forever and blocking tournament progression.
