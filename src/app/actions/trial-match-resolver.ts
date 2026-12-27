@@ -63,9 +63,6 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
     const profileRef = db.collection('players_v14').doc(uid);
     const profileSnap = await profileRef.get();
     if (!profileSnap.exists) throw new Error('PLAYER_NOT_FOUND');
-    const [{ matchId }] = await allocateNumericMatchIds(db, [{ fixtureKey }]);
-    const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
-
     const profile: any = profileSnap.data() || {};
     const clubCreatedAtMs = getTrialMatchClubGeneration(profile);
     const ownedPlayers: any[] = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
@@ -76,6 +73,10 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
     const starters = starterIds.map((id) => ownedPlayers.find((player) => String(player?.id) === id)).filter(Boolean);
     if (starters.length !== 5) throw new Error('STARTER_NOT_OWNED');
 
+    // Reserve only after validating the profile and complete starting lineup.
+    // The durable fixture key makes retries reuse this same public ID.
+    const [{ matchId }] = await allocateNumericMatchIds(db, [{ fixtureKey }]);
+    const matchRef = db.collection(MATCH_COLLECTIONS.trial).doc(matchId);
     const homeName = String(profile.clubName || profile.displayName || 'My Club');
     const botOverall = 23 + (hash32(`${matchId}:bot-ovr`) % 5);
     const botId = `trial_bot_${hash32(`${matchId}:bot-id`)}`;
