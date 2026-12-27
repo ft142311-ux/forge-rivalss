@@ -50,10 +50,10 @@ function createFakeDb(initialNextId = '1') {
       try {
         const result = await callback(tx);
         for (const write of writes) {
-        if (write.kind === 'create' && documents.has(write.ref.path)) {
-          throw new Error('ALREADY_EXISTS');
-        }
-        const previous = documents.get(write.ref.path) || {};
+          if (write.kind === 'create' && documents.has(write.ref.path)) {
+            throw new Error('ALREADY_EXISTS');
+          }
+          const previous = documents.get(write.ref.path) || {};
           documents.set(write.ref.path, { ...previous, ...write.value });
         }
         return result;
