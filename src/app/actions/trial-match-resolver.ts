@@ -360,7 +360,6 @@ export async function resolveDueTrialMatches(cronSecret: string) {
     const batchSize = Math.min(pageSize, scanLimit - scanned);
     let query = db.collection(MATCH_COLLECTIONS.trial)
       .where('isTrial', '==', true)
-      .where('isFinished', '==', false)
       .orderBy(FieldPath.documentId())
       .limit(batchSize);
     if (cursorId) query = query.startAfter(cursorId) as typeof query;
@@ -415,6 +414,12 @@ export async function resolveDueTrialMatches(cronSecret: string) {
       for (const entry of result.errors) {
         errors.push({ uid, matchId: entry.matchId, error: entry.error });
         failedMatchIds.add(entry.matchId);
+      }
+      // A lock contention or stale in-flight claim is not a terminal result.
+      // Keep every still-unfinished candidate on the immediate retry queue.
+      const postResolveDocs = await Promise.all(matchIds.map((id: string) => db.collection(MATCH_COLLECTIONS.trial).doc(id).get()));
+      for (const doc of postResolveDocs) {
+        if (doc.exists && !isTrialMatchTerminal(doc.data())) failedMatchIds.add(doc.id);
       }
     } catch (error: any) {
       failed++;
