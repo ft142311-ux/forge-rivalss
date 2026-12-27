@@ -35,6 +35,8 @@ jobs:
         run: npm run test:match-ids
       - name: Run minute match scheduler tests
         run: node --test tests/season-orchestrator-scheduler.test.mjs tests/tournament-cron-result.test.mjs tests/tournament-cycle-health.test.mjs
+      - name: Run season recovery and archive integrity tests
+        run: node --conditions=react-server --import tsx --test tests/season-recovery-core.test.mjs tests/season-archive-recovery.test.mjs tests/season-recovery-route-safety.test.mjs tests/season-one-recovery-policy.test.mjs tests/cup-initialization-recovery.test.mjs
       - name: Run trial match supervision tests
         run: node --conditions=react-server --import tsx --test tests/trial-match-terminal.test.mjs
       - name: Run Friendly and Association supervision tests
