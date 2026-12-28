@@ -15,6 +15,24 @@ const EXPECTED_SLOTS = 120;
 const EXPECTED_MATCHES = 840;
 const EXPECTED_TABLES = 15;
 
+/** Reject stale/contradictory winner metadata before a rollover can archive a result. */
+export function isCanonicalFinishedLeagueMatchResult(match: Record<string, any>): boolean {
+  const status = String(match.status || '').trim().toLowerCase();
+  const finished = match.isFinished === true || status === 'finished' || status === 'completed';
+  if (!finished) return false;
+  const scoreA = Number(match.teamA?.score ?? match.homeScore ?? match.scoreA);
+  const scoreB = Number(match.teamB?.score ?? match.awayScore ?? match.scoreB);
+  const winnerSide = scoreA === scoreB ? 'draw' : scoreA > scoreB ? 'home' : 'away';
+  if (!isValidBo2SeriesResult({ homeScore: scoreA, awayScore: scoreB, winnerSide })) return false;
+
+  const winnerId = String(match.winnerId || '').trim();
+  if (!winnerId) return true;
+  const homeId = String(match.homeId || match.teamA?.id || '').trim();
+  const awayId = String(match.awayId || match.teamB?.id || '').trim();
+  if (winnerSide === 'draw') return false;
+  return winnerSide === 'home' ? winnerId === homeId && Boolean(homeId) : winnerId === awayId && Boolean(awayId);
+}
+
 function isoOrNull(value: unknown): string | null {
   if (typeof value !== 'string' && !(value instanceof Date)) return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -66,15 +84,7 @@ export async function inspectSeason2RolloverPreflight(db: any) {
     matchKeys.add(key);
     if (!groups.has(groupKey)) groups.set(groupKey, new Set());
     groups.get(groupKey)!.add(`${homeRank}>${awayRank}`);
-    const finished = m.isFinished === true || m.status === 'FINISHED' || m.status === 'COMPLETED';
-    const scoreA = Number(m.teamA?.score ?? m.homeScore ?? m.scoreA);
-    const scoreB = Number(m.teamB?.score ?? m.awayScore ?? m.scoreB);
-    const validBo2Result = isValidBo2SeriesResult({
-      homeScore: scoreA,
-      awayScore: scoreB,
-      winnerSide: scoreA === scoreB ? 'draw' : scoreA > scoreB ? 'home' : 'away',
-    });
-    if (!finished || !validBo2Result) invalidMatches.push(match.id);
+    if (!isCanonicalFinishedLeagueMatchResult(m)) invalidMatches.push(match.id);
   }
 
   const groupAudit = Array.from({ length: EXPECTED_GROUPS }, (_, index) => {
