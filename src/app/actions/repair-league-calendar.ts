@@ -15,6 +15,14 @@ const VERSION = 140;
 const CALENDAR_REVISION = 3;
 const FIRST_SEASON_START = '2026-09-21T15:00:00.000Z';
 
+function clubGenerationMillis(value:any):number {
+  if(value && typeof value.toMillis==='function') return Number(value.toMillis());
+  if(value instanceof Date) return value.getTime();
+  if(typeof value==='number') return value;
+  if(typeof value==='string' && value.trim()) return Date.parse(value);
+  return Number.NaN;
+}
+
 function coords(index:number) {
   let level=1, rest=index;
   while (rest > Math.pow(2, level-1)) { rest -= Math.pow(2, level-1); level++; }
@@ -70,6 +78,13 @@ async function repairGroup(db:any, season:number, level:number, group:number, se
   });
   const fullStats:any={};
   for(const t of teams) fullStats[t.id]={id:t.id,name:t.name,rank:t.rank,matchesPlayed:Number(byRank.get(t.rank)?.matchesPlayed||0),wins:Number(byRank.get(t.rank)?.wins||0),draws:Number(byRank.get(t.rank)?.draws||0),losses:Number(byRank.get(t.rank)?.losses||0),points:Number(byRank.get(t.rank)?.points||0),diff:Number(byRank.get(t.rank)?.diff||0),isBot:byRank.get(t.rank)?.isBot !== false};
+  const profileSnaps=await Promise.all(teams.map(t=>db.collection('players_v14').doc(String(t.id)).get()));
+  const generationById=new Map<string,number>();
+  teams.forEach((team:any,index:number)=>{
+    const snap=profileSnaps[index];
+    const generation=snap.exists?clubGenerationMillis(snap.data()?.createdAt):Number.NaN;
+    if(Number.isSafeInteger(generation)&&generation>0) generationById.set(String(team.id),generation);
+  });
   const writes:any[]=[];
   writes.push({ref:tableRef,data:{id:getTableId(season,LEAGUE_ID,level,group),leagueId:LEAGUE_ID,level,group,season,stats:fullStats,version:VERSION,scheduleRevision:CALENDAR_REVISION,updatedAt:FieldValue.serverTimestamp()},options:{merge:true}});
   const fixtures=calendar(teams,season,level,group,seasonStart);
@@ -92,7 +107,19 @@ async function repairGroup(db:any, season:number, level:number, group:number, se
     const id=existingMatch?.id||allocated.get(fixtureKey);
     if(existingMatch&&!/^[1-9][0-9]*$/.test(existingMatch.id)) throw new Error('LEAGUE_EXISTING_MATCH_ID_REQUIRES_BACKFILL');
     if(typeof id!=='string'||!/^[1-9][0-9]*$/.test(id)) throw new Error('LEAGUE_MATCH_NUMERIC_ID_ALLOCATION_MISSING');
-    if(!existingMatch) { writes.push({ref:db.collection('matches_v2').doc(id),data:{...m,id,matchId:id,fixtureKey},options:{merge:true}}); created++; }
+    if(!existingMatch) {
+      const homeGeneration=generationById.get(String(m.homeId));
+      const awayGeneration=generationById.get(String(m.awayId));
+      writes.push({ref:db.collection('matches_v2').doc(id),data:{
+        ...m,id,matchId:id,fixtureKey,
+        ...(homeGeneration && awayGeneration ? {
+          participantGenerationVersion:1,
+          homeClubCreatedAtMs:homeGeneration,
+          awayClubCreatedAtMs:awayGeneration,
+        } : {}),
+      },options:{merge:true}});
+      created++;
+    }
   }
   await lease.commit(writes);
   return {level,group,created};
