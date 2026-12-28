@@ -1279,3 +1279,12 @@ The automatic five-player fallback remains in place pending a product decision a
 - Assertions cover 10 unique scoreboard participants per match, finite player statistics/ratings, valid BO1 result, finite team strengths, non-empty timeline, and deterministic replay of one fixture per group.
 - Dedicated job match-engine-season-matrix added to isolated-emulator-acceptance.yml with a 25-minute timeout.
 - This is CPU-only simulation coverage; it does not mutate Firebase or prove live service throughput.
+
+
+### FR-GI-065 — full-season Match Engine matrix passed
+
+- Validation update: GitHub Actions run 52347896823 completed successfully.
+- Dedicated job `match-engine-season-matrix` passed: 840/840 fixtures simulated, 1 test passed, 0 failed, 0 skipped.
+- Measured test duration: approximately 1.19 seconds (Node test duration 1.37 seconds including harness).
+- The same workflow run also passed match settlement Emulator, season rollover Emulator, Cup lifecycle, pristine Season 1 bootstrap, and missing-Cup fail-closed acceptance jobs.
+- This is verified CI evidence for deterministic simulation and the isolated acceptance suites. It is not a production load test and does not establish real-time multiplayer capacity.
