@@ -357,9 +357,20 @@ test('daily league settlement recovers a generation-quarantined fixture and atom
 
     // Once the original generation is restored, the quarantined fixture can settle exactly once.
     await awayProfileRef.update({ createdAt: Timestamp.fromMillis(awayCreatedAtMs) });
-    const recovered = await resolveDailyMatches();
-    assert.equal(recovered.success, true, JSON.stringify(recovered));
-    assert.equal(recovered.count, 1);
+
+    // Two independent worker invocations race to settle the same due fixture.
+    // The global worker lease and per-match processing token must allow exactly
+    // one committed sporting/economy/progression result.
+    const concurrentRecoveries = await Promise.all([
+      resolveDailyMatches(),
+      resolveDailyMatches(),
+    ]);
+    assert.ok(concurrentRecoveries.every(result => result.success === true), JSON.stringify(concurrentRecoveries));
+    assert.equal(
+      concurrentRecoveries.reduce((sum, result) => sum + Number(result.count || 0), 0),
+      1,
+      JSON.stringify(concurrentRecoveries),
+    );
 
     const [finishedMatch, homeAfterSettlement, awayAfterSettlement, homeEffect, awayEffect, economyReceipt, tableAfterSettlement] = await Promise.all([
       matchRef.get(),
