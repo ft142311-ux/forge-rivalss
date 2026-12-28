@@ -265,3 +265,36 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - The four core systems (Match Engine, League, Pyramid Cup, Tables & Schedule) remain in parallel validation.
 - Four additional domains (Team/Roster, Infrastructure, Staff, Youth Academy) are now active audit workstreams.
 - Source-level safeguards are improving, but no full season, cup, staff or youth lifecycle Emulator run is claimed until an isolated loopback Emulator run is observed.
+
+
+## Second parallel expansion — transfers, associations, chats and managers
+
+### Transfers
+- Reviewed standard listing creation and special PRO/Youth market bid paths, shared bid-limit resolver, escrow validation/refunds, expiry settlement and system-lot rotation.
+- Confirmed safeguards: seller/player ownership locks, one active listing lock per player, transactional bid escrow, outbid refund, seller proceeds, strict amount/currency checks, and preservation of system lots with bids/escrow.
+- Standard listing retry is guarded by the persisted player market lock; a second request does not create a second active listing for the same player.
+- Existing unit and Emulator test files cover bid limits, escrow integrity, settlement and expiry. Source reviewed; Emulator suite not executed in this audit pass.
+- Remaining: concurrent standard/PRO/Youth bid races, seller account retirement during listing, partial failure recovery, and market history/projection consistency.
+
+### Associations
+- Reviewed creation, join requests, acceptance/rejection, leave, kick, deputy appointment, disband and member roster reads.
+- Confirmed server actor authentication, transactional membership changes, entitlement checks, 14-day join/leave cooldown, owner/deputy authorization and server-only Firestore writes.
+- Existing tests cover action authentication, role gates, membership-only roster exposure and Firestore read/write rules.
+- Remaining: concurrent request acceptance vs joining another association, disband vs concurrent membership actions, request/member array growth limits, and treasury operation idempotency (FR-GI-023 remains open).
+
+### Chats
+- FR-GI-044: private-message UI bypassed the server-side per-user cooldown/window by writing directly to Firestore. Fixed UI to call the rate-limited server action and denied direct client creates in Firestore rules.
+- Global chat already uses a server action with atomic cooldown/window accounting and client writes denied.
+- Private-message read access is participant-only; read acknowledgements are recipient-only.
+- Remaining: private conversation query pagination currently loads at most 500 messages without an explicit chronological query cursor; inspect retention and conversation scale. Also review report/block/moderation behavior and end-to-end message delivery/read state.
+
+### Managers
+- Reviewed public manager directory, cursor pagination, public field projection, online presence and manager XP progression.
+- Directory returns a bounded page and excludes bot/invalid display-name profiles; private profile fields such as balances, email and roster are not projected.
+- Presence returns derived online booleans rather than raw heartbeat timestamps; manager XP progression validates levels/XP, preserves overflow and records source/level transition receipts at award call sites.
+- Existing tests cover manager progression boundaries, invalid profile values, XP award wiring and bot exclusion.
+- Remaining: verify all manager XP award sources against a single match terminal state, directory cursor edge cases, retired-account presence behavior, and whether blacklist/ignore/report controls are actually implemented or intentionally deferred.
+
+### Scope
+- The four added domains are now part of the parallel audit alongside team, infrastructure, staff and youth academy.
+- No Production deployment, live game data mutation, reset or season transition was performed.
