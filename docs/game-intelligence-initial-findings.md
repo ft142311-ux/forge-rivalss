@@ -1542,3 +1542,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - No application runtime, Firestore data, production deployment, or season state was changed.
 
 - Follow-up after the first patched audit: Control's vulnerability count dropped from 15 to 2. The remaining high issue was PostCSS pulled through Next.js; added a Control PostCSS override at `^8.5.23`. A new CI job now runs Control typecheck, unit tests and production build in addition to the dependency audit. These checks are pending on the latest commit.
+
+
+### FR-GI-094 — End-to-end Season 1 → Season 2 acceptance strengthened
+
+- Scope: only the requested release path: full Season 1 league, Season 1 Pyramid Cup, and rollover/activation into Season 2.
+- Updated `tests/full-season-one-to-two-emulator.integration.mjs` to stop seeding a synthetic already-completed Season 1 Cup. The test now creates the Season 1 Cup with `generatePyramidCup(1)`, runs all six BO1 rounds through `runPyramidCupCycle()`, resolves the BO3 final, and checks all 119 authoritative Cup fixtures contain actual Match Core simulation results.
+- The same journey now allocates all 840 Season 1 league fixtures using the global numeric allocator, then allocates Cup fixtures from the same sequence. It validates all 959 Season 1 league/Cup IDs are canonical numeric strings, globally unique, and backed by matching registry reservations.
+- After Season 1 Cup completion, the same test performs the existing Season 1 archive/rollover, prepares the 840-match Season 2 calendar and 119-match Cup, publishes and activates Season 2, and verifies the Season 1 awards remain consistent.
+- The Season 2 calendar is now allocated from the same global sequence; the test checks 1,799 unique numeric IDs across Season 1 league + Cup and Season 2 league, and 1,799 registry entries.
+- All clock changes and Firestore writes occur only in the dedicated demo Firestore Emulator test project. No Beta or Production data is accessed.
+- Status: implementation committed in `95161e69a30da27ac51aa373c0d92cc4f883e965` and follow-up registry assertions in `6959990e6a67fea0cf89cbf2d127a93eac821e4e`. Latest CI for the follow-up commit is queued/in progress; this combined scenario is **not yet validated**.
+- This replaces the earlier weaker lifecycle evidence where the Season 1 Cup was synthetically pre-completed and legacy text IDs were deliberately excluded from allocator coverage.
