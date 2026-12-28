@@ -13,6 +13,7 @@ import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-seas
 import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rules';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { readCurrencyBalance } from '@/app/lib/currency-balance';
+import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
@@ -122,7 +123,7 @@ export async function purchasePlayerCareAction(
       `PLAYER_CARE_${mode.toUpperCase()}`,
       playerId,
       (profile) => {
-        const players = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
+        const { ownedPlayers: players } = readManagerPlayerRosters(profile);
         const mutation = applyPlayerCareToOwnedPlayers(
           players,
           playerId,
@@ -162,9 +163,10 @@ export async function treatPlayerInjuryAction(
       'PLAYER_INJURY_TREATMENT',
       playerId,
       (profile) => {
+        const rosters = readManagerPlayerRosters(profile);
         const mutation = applyPlayerInjuryTreatmentToRosters(
-          Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [],
-          Array.isArray(profile.youthAcademyPlayers) ? profile.youthAcademyPlayers : [],
+          rosters.ownedPlayers,
+          rosters.youthAcademyPlayers,
           playerId,
           Date.now(),
           safeNumber(getInfrastructureEffects(profile).healingSpeedMultiplier, 1),
@@ -209,7 +211,7 @@ export async function recoverSquadEnergyAction(
       'SQUAD_ENERGY_RECOVERY',
       'assigned-squad',
       (profile) => {
-        const players = Array.isArray(profile.ownedPlayers) ? profile.ownedPlayers : [];
+        const { ownedPlayers: players } = readManagerPlayerRosters(profile);
         const lineup = profile.lineup && typeof profile.lineup === 'object' ? profile.lineup : {};
         const mutation = recoverAssignedSquadPlayers(players, lineup);
         return {
