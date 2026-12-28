@@ -104,7 +104,7 @@ test('incomplete standings keep the current slot identity while aggregating save
     NEW_TEAM: { id: 'NEW_TEAM', rank: 5, points: 7 },
     OTHER_TEAM: { id: 'OTHER_TEAM', rank: 4, points: 3 },
   };
-  const fixtures = [{ homeId: 'OTHER_TEAM', homeRank: 4, awayId: 'NEW_TEAM', awayRank: 5, scoreA: 2, scoreB: 1 }];
+  const fixtures = [{ homeId: 'OTHER_TEAM', homeRank: 4, awayId: 'NEW_TEAM', awayRank: 5, scoreA: 2, scoreB: 0 }];
 
   assert.equal(hasCompleteCanonicalFixtureSet(fixtures), false);
   const standings = calculateGroupStandings(stats, fixtures);
@@ -323,5 +323,23 @@ test('canonical BO2 standings preflight rejects partial and overlong series scor
     const fixtures = completeFixtures();
     fixtures[0] = { ...fixtures[0], scoreA, scoreB, isFinished: true, status: 'finished' };
     assert.equal(hasCompleteCanonicalFixtureSet(fixtures), true, 'valid BO2 score ' + scoreA + '-' + scoreB);
+  }
+});
+
+test('partial and overlong BO2 reports never contribute to standings points or matches played', () => {
+  const stats = {
+    HOME: { id: 'HOME', rank: 1, matchesPlayed: 0, wins: 0, draws: 0, losses: 0, points: 0, diff: 0 },
+    AWAY: { id: 'AWAY', rank: 2, matchesPlayed: 0, wins: 0, draws: 0, losses: 0, points: 0, diff: 0 },
+  };
+  for (const [scoreA, scoreB] of [[1, 0], [0, 1], [2, 1], [1, 2], [2, 2], [0, 0]]) {
+    const standings = calculateGroupStandings(stats, [{
+      homeId: 'HOME', homeRank: 1, awayId: 'AWAY', awayRank: 2, scoreA, scoreB,
+    }]);
+    const home = standings.find(row => row.id === 'HOME');
+    const away = standings.find(row => row.id === 'AWAY');
+    assert.equal(home.matchesPlayed, 0, scoreA + '-' + scoreB);
+    assert.equal(away.matchesPlayed, 0, scoreA + '-' + scoreB);
+    assert.equal(home.points, 0, scoreA + '-' + scoreB);
+    assert.equal(away.points, 0, scoreA + '-' + scoreB);
   }
 });
