@@ -887,3 +887,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - The first CI run after the Cup guard change correctly exposed two stale source-structure assertions in \`tests/cup-technical-decision.test.mjs\`: they expected the old winner-only helper call, which the new stronger BO1/BO3 validator intentionally replaced.
 - Updated the assertion to require \`isCanonicalFinishedCupMatchResult(match, round, homeId, awayId)\` and the new fail-closed error \`CUP_MATCH_RESULT_INVALID\`.
 - This was a test expectation mismatch, not a runtime failure. The updated CI run is pending.
+
+
+
+### FR-GI-037 — Cup round transactions trusted pairing winner metadata without validating its score
+
+- Severity: Medium (bracket integrity / concurrent recovery).
+- Status: confirmed transactional validation gap; guard and regression assertions added, CI pending.
+- Evidence: the Cup cycle validated a match document's BO1/BO3 score and winner before updating its in-memory pairing. However, the two transactional writers (\`commitCupRoundTransition\` and \`commitCupRoundState\`) merged the latest persisted pairing using only status, participant identity and winner ID. A malformed persisted finished pairing with a participant winner but invalid/missing score could therefore survive the monotonic merge and be used as an advancing entrant or final completion.
+- Correction: added \`isCanonicalFinishedCupPairingResult()\`, which checks finished status, distinct participants, exact BO1/BO3 series score and score-derived winner. Both transaction writers validate every already-finished persisted pairing and every incoming finished pairing before merging or committing. Invalid state fails closed with \`CUP_ROUND_PERSISTED_RESULT_INVALID\`.
+- Regression coverage: \`tests/cup-round-transition-fencing.test.mjs\` asserts both transaction writers apply the validator to persisted and incoming pairings.
+- No live Cup bracket or prize records were modified.
