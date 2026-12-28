@@ -28,4 +28,10 @@ test('BO1, BO2 and BO3 series stop at their exact terminal score and reject impo
   assert.equal(isValidMatchSeriesResult(3, { a: 1, b: 1 }, 'draw'), false);
   assert.equal(isValidMatchSeriesResult(3, { a: 2, b: 2 }, 'draw'), false);
   assert.equal(isValidMatchSeriesResult(3, { a: 0, b: 1 }, 'away'), false);
+  assert.equal(isValidMatchSeriesResult(3, { a: 0, b: 2 }, 'away'), true);
+  assert.equal(isValidMatchSeriesResult(3, { a: 1, b: 2 }, 'away'), true);
+  assert.equal(isValidMatchSeriesResult(3, { a: 3, b: 0 }, 'home'), false);
+  assert.equal(isValidMatchSeriesResult(3, { a: 2, b: 1 }, 'away'), false);
+  assert.throws(() => getRemainingSeriesGames(3, { a: -1, b: 0 }), /MATCH_SERIES_SCORE_INVALID/);
+  assert.throws(() => getRemainingSeriesGames(3, { a: 3, b: 0 }), /MATCH_SERIES_SCORE_INVALID/);
 });
