@@ -337,7 +337,7 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
       }
     }
     if(chance(seed,`objective:${minute}`,phase==='early'?.025:phase==='mid'?.07:.10)){
-      const objPower=[0,1].map(s=>{const m=s===0?home:away;return dyn[s]*(m.objective/Math.max(1,(s===0?away:home).objective))**.15;});const winner=objPower[0]>=objPower[1]?0:1;if(chance(seed,`objwin:${minute}`,clampNumber(.50+(objPower[winner]-objPower[1-winner])/Math.max(1,objPower[0]+objPower[1]),.45,.90))){state.objectives[winner]++;state.gold[winner]+=550;state.control[winner]+=4;state.momentum[winner]+=4;const actor=pickActor(players[winner],seed,`objactor:${minute}`);actor.impact+=8;actor.rating+=.12;addTimeline(events,minute,'objective',`${eventName(actor)} ведёт команду к ключевому объекту карты.`,state);}}
+      const objPower=[0,1].map(s=>{const m=s===0?home:away;return dyn[s]*(m.objective/Math.max(1,(s===0?away:home).objective))**.15;});const winner=objPower[0]===objPower[1]?(chance(seed,`obj-tiebreak:${minute}`,0.5)?0:1):(objPower[0]>objPower[1]?0:1);if(chance(seed,`objwin:${minute}`,clampNumber(.50+(objPower[winner]-objPower[1-winner])/Math.max(1,objPower[0]+objPower[1]),.45,.90))){state.objectives[winner]++;state.gold[winner]+=550;state.control[winner]+=4;state.momentum[winner]+=4;const actor=pickActor(players[winner],seed,`objactor:${minute}`);actor.impact+=8;actor.rating+=.12;addTimeline(events,minute,'objective',`${eventName(actor)} ведёт команду к ключевому объекту карты.`,state);}}
     // Neutral jungle camps: the jungler's ganking/objective-control skills and
     // team map pressure matter, while rewards stay bounded and deterministic.
     if(minute>=3&&minute%3===0&&chance(seed,`jungle-camp:${minute}`,0.72)){
@@ -365,10 +365,10 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
       }
     }
     if(chance(seed,`tower:${minute}`,phase==='mid'?.035:.065)){
-      const siege=[0,1].map(s=>dyn[s]*(s===0?home:away).tower/100);const winner=siege[0]>=siege[1]?0:1;if(chance(seed,`towerwin:${minute}`,clampNumber(.48+(siege[winner]-siege[1-winner])/Math.max(1,siege[0]+siege[1]),.42,.88))){state.towers[winner]++;state.gold[winner]+=500;state.control[winner]+=5;state.momentum[winner]+=3;addTimeline(events,minute,'tower',`${winner===0?home.snapshot.name:away.snapshot.name} разрушает внешнюю башню.`,state);}}
+      const siege=[0,1].map(s=>dyn[s]*(s===0?home:away).tower/100);const winner=siege[0]===siege[1]?(chance(seed,`tower-tiebreak:${minute}`,0.5)?0:1):(siege[0]>siege[1]?0:1);if(chance(seed,`towerwin:${minute}`,clampNumber(.48+(siege[winner]-siege[1-winner])/Math.max(1,siege[0]+siege[1]),.42,.88))){state.towers[winner]++;state.gold[winner]+=500;state.control[winner]+=5;state.momentum[winner]+=3;addTimeline(events,minute,'tower',`${winner===0?home.snapshot.name:away.snapshot.name} разрушает внешнюю башню.`,state);}}
     state.control[0]=clampNumber(state.control[0],20,80);state.control[1]=100-state.control[0];state.momentum[0]=clampNumber(state.momentum[0],-35,35);state.momentum[1]=clampNumber(state.momentum[1],-35,35);
   }
-  const endPower=[0,1].map(s=>base[s]*(1+state.gold[s]/22000+state.kills[s]/80+state.objectives[s]/18+state.towers[s]/10+(state.control[s]-50)/250+state.momentum[s]/350));let winner:MatchSide='home';if(endPower[1]>endPower[0])winner='away';
+  const endPower=[0,1].map(s=>base[s]*(1+state.gold[s]/22000+state.kills[s]/80+state.objectives[s]/18+state.towers[s]/10+(state.control[s]-50)/250+state.momentum[s]/350));let winner:MatchSide=endPower[0]===endPower[1]?(chance(seed,'final-tiebreak',0.5)?'home':'away'):(endPower[0]>endPower[1]?'home':'away');
   const losing=winner==='home'?1:0;const winIndex=winner==='home'?0:1;
   // Do not fabricate a tower destruction after the winner has already been
   // selected. The timeline must describe only structures actually recorded by
