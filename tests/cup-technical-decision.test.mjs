@@ -44,6 +44,6 @@ test('Cup final uses BO3 and every earlier round uses BO1', () => {
 
 test('a round cannot advance until every persisted pairing has a valid winner', () => {
   const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
-  assert.ok(cycle.includes('isValidPyramidCupWinner(match, homeId, awayId)'));
-  assert.ok(cycle.includes("throw new Error('CUP_MATCH_WINNER_INVALID')"));
+  assert.ok(cycle.includes('isCanonicalFinishedCupMatchResult(match, round, homeId, awayId)'));
+  assert.ok(cycle.includes("throw new Error('CUP_MATCH_RESULT_INVALID')"));
 });
