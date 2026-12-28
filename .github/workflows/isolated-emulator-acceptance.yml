@@ -44,6 +44,19 @@ jobs:
       - name: Validate 840 fixtures and 120 rebuilt standings rows
         run: node --conditions=react-server --import tsx --test tests/full-season-schedule-standings-matrix.test.mjs
 
+  league-season-standings-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Reconcile standings for all 15 groups and 840 fixtures
+        run: node --conditions=react-server --import tsx --test tests/league-season-standings-matrix.test.mjs
+
   match-engine-incomplete-roster-policy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
