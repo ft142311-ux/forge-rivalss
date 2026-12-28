@@ -26,6 +26,6 @@ test('profile maintenance and player-management actions do not coerce malformed 
 test('all player-care roster mutations use the shared senior/youth ownership boundary', () => {
   const source = readFileSync(new URL('../src/app/actions/player-care.ts', import.meta.url), 'utf8');
   assert.match(source, /import \{ readManagerPlayerRosters \} from '@\/app\/lib\/player-roster-integrity';/);
-  assert.equal((source.match(/readManagerPlayerRosters\(profile\)/g) || []).length, 3);
+  assert.equal((source.match(/readManagerPlayerRosters\(profile\)/g) || []).length, 4);
   assert.doesNotMatch(source, /Array\.isArray\(profile\.(?:ownedPlayers|youthAcademyPlayers)\)/);
 });
