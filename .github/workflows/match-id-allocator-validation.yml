@@ -48,7 +48,7 @@ jobs:
       - name: Run Match Engine result, roster and reward invariants
         run: node --conditions=react-server --import tsx --test tests/match-result-validation.test.mjs tests/match-emergency-substitution-report.test.mjs tests/match-follow-up-kill-rewards.test.mjs
       - name: Run league schedule and Pyramid Cup invariants
-        run: node --conditions=react-server --import tsx --test tests/league-schedule-invariants.test.mjs tests/league-bo2-integrity.test.mjs tests/season-rollover-standings.test.mjs tests/cup-technical-decision.test.mjs tests/cup-technical-fallback.test.mjs tests/cup-bracket-integrity.test.mjs tests/cup-round-integrity.test.mjs tests/cup-prize-idempotency.test.mjs tests/cup-prize-ledger.test.mjs tests/cup-round-state.test.mjs tests/cup-round-transition-fencing.test.mjs
+        run: node --conditions=react-server --import tsx --test tests/league-schedule-invariants.test.mjs tests/league-bo2-integrity.test.mjs tests/season-rollover-standings.test.mjs tests/season-rollover-preflight-integrity.test.mjs tests/cup-technical-decision.test.mjs tests/cup-technical-fallback.test.mjs tests/cup-bracket-integrity.test.mjs tests/cup-round-integrity.test.mjs tests/cup-prize-idempotency.test.mjs tests/cup-prize-ledger.test.mjs tests/cup-round-state.test.mjs tests/cup-round-transition-fencing.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
 
