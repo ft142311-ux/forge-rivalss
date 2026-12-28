@@ -8,6 +8,7 @@ import { requireServerActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { generateUniquePlayer, Player, Role } from '@/app/lib/moba-data';
+import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
 
 const ROLES: Role[] = ['Carry', 'Midlaner', 'Tank', 'Jungler', 'Support'];
 const LICENSE_COSTS: Record<number, number> = { 3: 500, 2: 1500, 1: 3000 };
@@ -452,8 +453,10 @@ export async function createShopPlayerAction(
       const data = snap.data() || {};
       const crystals = readCurrencyBalance(data.crystals);
       if (crystals < creationCost) throw new Error('INSUFFICIENT_FUNDS');
-      const owned: Player[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
-      const youth: Player[] = Array.isArray(data.youthAcademyPlayers) ? data.youthAcademyPlayers : [];
+      const { ownedPlayers: owned, youthAcademyPlayers: youth } = readManagerPlayerRosters(data) as {
+        ownedPlayers: Player[];
+        youthAcademyPlayers: Player[];
+      };
       if (age >= 18 && owned.length >= resolveClubEntitlements(data).squadLimit) throw new Error('SQUAD_LIMIT_REACHED');
       if ([...owned, ...youth].some((p: any) => String(p?.name || '').toLowerCase() === nickname.toLowerCase())) throw new Error('PLAYER_NAME_ALREADY_EXISTS');
 
