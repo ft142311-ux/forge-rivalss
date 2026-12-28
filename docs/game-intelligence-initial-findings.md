@@ -769,3 +769,24 @@ The automatic five-player fallback remains in place pending a product decision a
 - Runtime test/CI execution remains pending.
 
 - Follow-up hardening: the universal match resolver also previously coerced stored `bestOf` values into BO2 before calling the engine. It now calls `resolveBestOfFormat(match.bestOf)`, preserving the legacy default only when the field is absent and rejecting malformed explicit values. Regression coverage asserts this resolver path.
+
+
+
+### FR-GI-028 — stale Pyramid Cup tests described a removed technical-winner policy
+
+- Severity: Medium (test/documentation integrity).
+- Status: corrected tests; current behavior is fail-closed.
+- Evidence: source \`cup-engine.ts\` no longer awards a match by frozen seed or invents a technical score after a deadline. \`leaveCupMatchUnresolved()\` is intentionally read-only and returns false; the fixture stays pending, overdue/undated work remains unhealthy, and the round cannot advance until the Universal Match Core persists a valid winner.
+- Problem: \`tests/cup-technical-decision.test.mjs\` and \`tests/cup-technical-fallback.test.mjs\` still asserted the older automatic seed tie-break/technical-score behavior. Those tests were stale and contradicted current source policy.
+- Correction: rewrote both tests to assert no invented winner, score, playedAt or technical-decision record; verify that Match Core gets the first opportunity; and verify overdue fixtures keep the competition unhealthy and block advancement.
+- Additional coverage: tests now assert Pyramid Cup preliminary/knockout rounds use BO1 and the final uses BO3, based on the canonical fixture builder.
+- CI workflow updated to run Match Engine roster/reward tests plus league schedule and Pyramid Cup bracket/transition/deadline invariants.
+- No runtime competition behavior or existing match data was changed.
+
+### FR-GI-029 — league schedule invariant test used the wrong fixture ordering assumption
+
+- Severity: Low (test-only).
+- Status: corrected.
+- Evidence: \`generateSeasonCalendar()\` appends first-leg and reverse-leg fixtures together for each pairing. The test incorrectly treated the first 28 array entries as the complete first half of the season, even though the fixture array is interleaved by pair.
+- Correction: the test now selects fixtures by \`tour <= 7\` and checks that each exact pairing is reversed in \`tour + 7\`.
+- The earlier CI run did execute 12 combined Match Engine/calendar tests: 11 passed, and this one assertion failed. The failure was in the new test's array-slice assumption, not in the calendar generator. The corrected test has not yet been rerun in CI.
