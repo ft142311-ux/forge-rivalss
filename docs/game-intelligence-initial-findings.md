@@ -996,7 +996,7 @@ The automatic five-player fallback remains in place pending a product decision a
 
 
 
-### FR-GI-043 — lineup updates bypassed the canonical cross-roster ownership validator
+### FR-GI-044 — lineup updates bypassed the canonical cross-roster ownership validator
 
 - Severity: Medium (team/roster integrity).
 - Status: confirmed source gap; fixed and regression assertion added, CI pending.
@@ -1008,7 +1008,7 @@ The automatic five-player fallback remains in place pending a product decision a
 
 
 
-### FR-GI-043 — Youth operations did not consistently enforce cross-roster ownership uniqueness
+### FR-GI-045 — Youth operations did not consistently enforce cross-roster ownership uniqueness
 
 - Severity: Medium (roster integrity / progression).
 - Status: confirmed shared-boundary gap; youth service now uses the common senior+academy ownership reader, Emulator regression added, CI pending.
@@ -1026,7 +1026,7 @@ The automatic five-player fallback remains in place pending a product decision a
 
 
 
-### FR-GI-043 — paid player-care actions coerced malformed rosters to empty arrays
+### FR-GI-046 — paid player-care actions coerced malformed rosters to empty arrays
 
 - Severity: High (roster data integrity).
 - Status: confirmed and corrected; regression tests added, CI pending.
@@ -1035,7 +1035,7 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression coverage: \`tests/player-care-roster-safety.test.mjs\` asserts every player-care mutation uses the shared reader; \`tests/foundation-roster-integrity.test.mjs\` tests malformed rosters and duplicate ownership across senior/youth storage.
 - No player profiles or rosters were modified.
 
-### FR-GI-044 — infrastructure balance parsing accepted coercible malformed values
+### FR-GI-047 — infrastructure balance parsing accepted coercible malformed values
 
 - Severity: Medium (infrastructure/economy state integrity).
 - Status: confirmed and corrected; regression tests added, CI pending.
@@ -1044,7 +1044,7 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression coverage: \`tests/infrastructure-construction.test.mjs\` asserts use of the strict shared parser.
 - No balances or construction records were modified.
 
-### FR-GI-045 — youth scouting candidate refresh has no enforced cadence
+### FR-GI-048 — youth scouting candidate refresh has no enforced cadence
 
 - Severity: Low / product-policy question.
 - Status: behavior confirmed; no code change pending game-design decision.
