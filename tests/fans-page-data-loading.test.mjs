@@ -11,5 +11,9 @@ test('fan base loads persisted server-owned metrics before showing the page', ()
   assert.match(source, /if \(isFansLoading\)/);
   assert.match(source, /<Skeleton className=/);
   assert.match(source, /aria-busy="true"/);
+  assert.match(source, /fansLoadedForUid !== user\.uid/);
+  assert.match(source, /setFansLoadedForUid\(user\.uid\)/);
+  assert.match(source, /setFanLoadError\(message\)/);
+  assert.match(source, /setFanLoadAttempt\(\(attempt\) => attempt \+ 1\)/);
   assert.match(source, /return \(\) => \{ active = false; \}/);
 });
