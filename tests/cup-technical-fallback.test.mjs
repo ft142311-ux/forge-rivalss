@@ -28,6 +28,10 @@ test('overdue fixtures remain unhealthy and scheduled pairings block advancement
 test('Pyramid Cup final has a bounded operational deadline without an automatic result', () => {
   assert.ok(source.includes('const deadlineDay = ROUND_DAYS[round] ?? (ROUND_DAYS[ROUND_COUNT - 1] + 1)'));
   assert.ok(source.includes('const nextRoundDeadline = roundDate(seasonStart, deadlineDay).getTime()'));
-  assert.equal(source.includes('seed-based technical decision'), false);
-  assert.equal(source.includes('deterministic seed tie-break'), false);
+  const start = source.indexOf('async function leaveCupMatchUnresolved');
+  const end = source.indexOf('async function repairCurrentRoundFixtures', start);
+  assert.ok(start >= 0 && end > start);
+  const handler = source.slice(start, end);
+  assert.ok(handler.includes('return false'));
+  assert.doesNotMatch(handler, /winnerId:|scoreA:|scoreB:|playedAt:|technicalDecision:/);
 });
