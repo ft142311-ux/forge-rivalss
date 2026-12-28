@@ -10,7 +10,7 @@ import { hash32 } from '@/app/lib/hash-utils';
 import { buildMatchTeamSnapshot, createDeterministicBotSquad } from '@/app/lib/match-simulation';
 import { runMatchEngine } from '@/app/lib/match-engine';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
-import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
+import { allocateNumericMatchIds, assertNumericMatchId } from '@/app/lib/match-id-allocator';
 import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 import { isTournamentMatchLeaseExpired, TOURNAMENT_MATCH_LEASE_MS } from '@/app/lib/tournament-match-lease';
 import { TOURNAMENT_MATCH_MAX_ATTEMPTS, TOURNAMENT_MATCH_RETRY_EXHAUSTED } from '@/app/lib/tournament-match-health';
@@ -763,7 +763,11 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
       // The report projection uses the same public numeric Match ID as the
       // nested fixture. The nested document path remains an internal key.
       const reportId = String(m.matchId || '');
-      if (!/^[0-9]+$/.test(reportId)) throw new Error('TOURNAMENT_PUBLIC_MATCH_ID_INVALID');
+      try {
+        assertNumericMatchId(reportId);
+      } catch {
+        throw new Error('TOURNAMENT_PUBLIC_MATCH_ID_INVALID');
+      }
       t.set(db.collection(MATCH_COLLECTIONS.tournament).doc(reportId), {
         id: reportId,
         matchId: reportId,
