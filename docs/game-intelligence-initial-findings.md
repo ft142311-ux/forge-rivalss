@@ -1116,3 +1116,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Impact: during account switching in a still-mounted page, the prior manager's fan metrics could remain visible until the next request completed. A failed request could also be mistaken for valid default fan metrics.
 - Correction: associate loaded fan data with the authenticated UID; keep the skeleton visible until data for the current UID is loaded; expose a distinct error state and retry action. The error branch is evaluated before the UID-mismatch loading guard so failures cannot leave the page in an endless skeleton.
 - Regression assertions cover UID scoping, error state and retry. No Firestore data was changed.
+
+
+
+### FR-GI-049 — Match Engine deterministic simulation lacked an executed behavioral regression suite
+
+- Severity: Low (test coverage gap).
+- Status: regression suite added to CI; first execution pending.
+- Evidence: existing Match Engine tests validated deterministic-core source constraints, format/result helpers and handler routing, but did not call \`simulateMatchCore()\` repeatedly with concrete snapshots and compare actual result objects.
+- Correction: added \`tests/match-engine-determinism.test.mjs\` to execute the real pure simulation with fixed five-player snapshots. It checks byte-for-byte repeatability for the same match ID and input, validates terminal BO1/BO2/BO3 score contracts across a deterministic seed sample, and confirms the output retains the supplied match identity as its seed.
+- CI: added the suite to the Match Engine validation step in \`.github/workflows/match-id-allocator-validation.yml\`.
+- Validation boundary: CI for the new head is pending. No claim is made that the test passed before the workflow completes.
+- No simulation formulas, match rules, saved results, or live game data were changed.
