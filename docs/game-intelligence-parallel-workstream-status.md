@@ -140,7 +140,7 @@ Four additional domains have been added alongside Engine, League, Pyramid Cup an
 
 ### Team / roster
 - Audited shared senior/youth roster ownership helper and player-care write paths.
-- Found and fixed FR-GI-044: paid player energy/form recovery, injury treatment and squad energy recovery now validate both rosters and reject malformed or duplicate cross-roster ownership before writing.
+- Found and fixed FR-GI-046: paid player energy/form recovery, injury treatment and squad energy recovery now validate both rosters and reject malformed or duplicate cross-roster ownership before writing.
 - Regression assertions added. Broader roster lifecycle, lineup, injuries, transfer locks and player-care Emulator concurrency remain to be tested.
 
 ### Infrastructure
@@ -213,7 +213,7 @@ Four additional domains have been added alongside Engine, League, Pyramid Cup an
 - Remaining: Emulator concurrent hire/dismiss/replacement tests, verify staff bonuses affect all intended systems and no stale client state can dismiss a replacement.
 
 ### Youth Academy
-- Confirmed gap FR-GI-043: Youth Academy used per-roster readers rather than the shared senior+academy ownership boundary.
+- Confirmed gap FR-GI-045: Youth Academy used per-roster readers rather than the shared senior+academy ownership boundary.
 - Fixed all Youth Academy write paths to use \`readManagerPlayerRosters()\`; added a loopback-only Emulator regression for duplicate ownership.
 - Existing rules reviewed: academy capacity, candidate uniqueness, age validation, market/training locks, promotion to senior roster, deterministic daily career departure and daily payroll-cycle retention.
 - Remaining: run Emulator suite; test concurrent promotion vs market listing, training completion vs promotion, academy capacity races, scouting retries and daily retention replay.
