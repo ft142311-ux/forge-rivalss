@@ -426,10 +426,10 @@ A fresh direct read of the current branch corrected two earlier assumptions and 
 
 #### FR-GI-022 — Gift ledger omission: previous finding withdrawn after branch reinspection
 
-- Status: **Not a current source defect on the audited branch**; previous finding superseded by implementation already present in `claimFriendGiftAction`.
-- Correction: The current branch writes a deterministic `economy_transactions/friend_gift_<uid>_<giftId>` row for monetary `grant` and `shard` gifts, including currency, amount, balance before/after, sender reference and `FRIEND_GIFT` type. The ledger row, profile balance mutation, gift removal/history, and claim receipt are committed in the same Firestore transaction. The deterministic row ID prevents a second monetary ledger record on replay; the claim receipt prevents the gift effect from being applied twice.
-- This means the earlier assertion that friend-gift credits/crystals are absent from the finance ledger was incorrect for the current branch snapshot. No code change was necessary.
-- Remaining validation: the reviewed test set did not expose a dedicated gift-claim Emulator concurrency/replay test. Add one that concurrently claims the same gift and verifies exactly one balance increment, one ledger row and one receipt, then verify that a repeated claim is a no-op. This is a coverage gap, not a confirmed accounting defect.
+- Status: **False positive withdrawn; implementation and static regression coverage both exist on the audited branch.**
+- Correction: `claimFriendGiftAction` writes a deterministic `economy_transactions/friend_gift_<uid>_<giftId>` row for monetary `grant` and `shard` gifts, including currency, amount, balance before/after, sender reference and `FRIEND_GIFT` type. The ledger row, profile balance mutation, gift removal/history and claim receipt are committed in the same Firestore transaction.
+- Regression coverage exists in `tests/friend-gift-finance-ledger.test.mjs` and `tests/firestore-social-security.test.mjs`. The first checks deterministic ledger identity, balance fields and co-location with the claim receipt; the second checks authenticated transactional gift claims and canonical effects.
+- No code change is necessary. A dedicated disposable Emulator concurrency/replay test would provide stronger runtime evidence, but its absence is not a current ledger-omission defect.
 
 ### FR-GI-023 — Association treasury payments are not operation-idempotent
 
