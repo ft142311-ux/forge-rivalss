@@ -87,3 +87,50 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
     }
   }
 });
+
+
+test('isolates the explicit 1.012 home multiplier from all other deterministic match factors', {
+  timeout: 20 * 60 * 1000,
+}, async (t) => {
+  const { simulateMatchCore, createDeterministicBotSquad } = await import('../src/app/lib/match-simulation.ts');
+  const makeClub = (id, overall) => ({
+    id,
+    name: id,
+    players: createDeterministicBotSquad(id, overall).map((player, index) => ({
+      ...player,
+      id: `${id}_P${index + 1}`,
+      form: 90,
+      fatigue: 95,
+      chemistryMatches: 30,
+      proStats: Object.fromEntries([
+        'lastHitting','reflexes','ganking','positioning','mapAwareness',
+        'objectiveControl','communication','tiltResistance','versatility','manaManagement',
+      ].map(key => [key, overall])),
+    })),
+  });
+
+  for (const bestOf of [1, 3]) {
+    const sampleCount = bestOf === 1 ? 1000 : 400;
+    for (const cohort of [
+      { label: 'equal', home: makeClub('HOME_FACTOR_EQUAL_A', 65), away: makeClub('HOME_FACTOR_EQUAL_B', 65) },
+      { label: 'moderate-gap', home: makeClub('HOME_FACTOR_GAP_A', 72), away: makeClub('HOME_FACTOR_GAP_B', 58) },
+    ]) {
+      let baselineHomeWins = 0;
+      let adjustedHomeWins = 0;
+      let changedOutcomes = 0;
+      for (let index = 0; index < sampleCount; index += 1) {
+        const matchId = `HOME_FACTOR_${bestOf}_${cohort.label}_${String(index).padStart(4, '0')}`;
+        const common = { matchId, teamA: cohort.home, teamB: cohort.away, bestOf };
+        const baseline = simulateMatchCore({ ...common, homeAdvantageMultiplier: 1 });
+        const adjusted = simulateMatchCore({ ...common, homeAdvantageMultiplier: 1.012 });
+        baselineHomeWins += Number(baseline.winnerSide === 'home');
+        adjustedHomeWins += Number(adjusted.winnerSide === 'home');
+        changedOutcomes += Number(baseline.winnerSide !== adjusted.winnerSide);
+      }
+      t.diagnostic(`${bestOf === 1 ? 'BO1' : 'BO3'} ${cohort.label}: baseline home wins ${(baselineHomeWins / sampleCount * 100).toFixed(1)}%, with 1.012 ${(adjustedHomeWins / sampleCount * 100).toFixed(1)}%, changed outcomes ${changedOutcomes}/${sampleCount}`);
+      assert.ok(baselineHomeWins >= 0 && baselineHomeWins <= sampleCount);
+      assert.ok(adjustedHomeWins >= 0 && adjustedHomeWins <= sampleCount);
+      assert.ok(changedOutcomes >= 0 && changedOutcomes <= sampleCount);
+    }
+  }
+});
