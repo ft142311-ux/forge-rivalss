@@ -43,3 +43,28 @@ This is an evidence-based progress snapshot, not a declaration that the game is 
 - No writes to live Beta game data.
 - No season reset, archive mutation, migration, or player/economy data mutation.
 - Emulator integration tests must use an isolated disposable project and must verify the configured project/host before any write.
+
+
+## Follow-up pass — 2026-12-28
+
+### CI confirmation
+For the prior implementation commit:
+- Match ID allocator validation: passed.
+- Separate Control app validation: passed.
+- CodeQL: passed.
+- Dependency vulnerability audit: failed because the dependency graph still contains advisories; this is not a source-test failure.
+
+### League schedule
+- Added a pure generator-level invariant covering the canonical 15-group distribution (D1:1, D2:2, D3:4, D4:8).
+- The test requires 56 fixtures per group, 840 total, unique group/round/home/away fixture coordinates, and 14 appearances per team.
+- The Firestore writer now rejects duplicate derived fixture identities and persisted fixtureKey mismatches before reusing existing league match documents.
+- CI for these newest assertions is pending; do not mark the 840-fixture test passed until its workflow finishes.
+
+### Match Engine policy finding
+- Recorded FR-GI-040: official matches can be padded to five players with deterministic emergency bots when the eligible roster is incomplete.
+- This is not changed in code because it changes sporting rules. A product decision is required on whether League/Cup should reject, forfeit, postpone or permit emergency substitutes, and under what limits.
+- Existing deterministic seeded simulation remains intact; no random source or match result logic was changed.
+
+### Emulator boundary
+- Existing Cup preparation integration tests are guarded to require a local loopback Firestore Emulator host and skip when it is absent.
+- The reviewed GitHub CI success above does not prove that the full Emulator integration lifecycle ran. Full League/Cup integration remains pending a verified disposable Emulator session.
