@@ -120,6 +120,7 @@ test('daily league settlement recovers a generation-quarantined fixture and atom
     { Timestamp },
     { getAdminDb },
     { resolveDailyMatches },
+    { resolveUniversalMatchDocument },
     { createDeterministicBotSquad },
   ] = await Promise.all([
     import('firebase-admin/app'),
@@ -358,16 +359,24 @@ test('daily league settlement recovers a generation-quarantined fixture and atom
     // Once the original generation is restored, the quarantined fixture can settle exactly once.
     await awayProfileRef.update({ createdAt: Timestamp.fromMillis(awayCreatedAtMs) });
 
-    // Two independent worker invocations race to settle the same due fixture.
-    // The global worker lease and per-match processing token must allow exactly
-    // one committed sporting/economy/progression result.
-    const concurrentRecoveries = await Promise.all([
+    // Race the autonomous league worker against the universal resolver.
+    // The universal path must fail closed for an unfinished canonical league
+    // fixture; only the autonomous worker owns its progression/economy/standings.
+    // A second autonomous worker also races to prove the per-match claim remains unique.
+    const concurrentRecoveries = await Promise.allSettled([
       resolveDailyMatches(),
+      resolveUniversalMatchDocument(targetMatchId),
       resolveDailyMatches(),
     ]);
-    assert.ok(concurrentRecoveries.every(result => result.success === true), JSON.stringify(concurrentRecoveries));
+    const autonomousResults = concurrentRecoveries
+      .filter(result => result.status === 'fulfilled')
+      .map(result => result.value);
+    const universalResult = concurrentRecoveries.find((result, index) => index === 1);
+    assert.equal(universalResult.status, 'rejected');
+    assert.match(String(universalResult.reason?.message || universalResult.reason), /LEAGUE_MATCH_REQUIRES_AUTONOMOUS_SETTLEMENT/);
+    assert.ok(autonomousResults.every(result => result.success === true), JSON.stringify(concurrentRecoveries));
     assert.equal(
-      concurrentRecoveries.reduce((sum, result) => sum + Number(result.count || 0), 0),
+      autonomousResults.reduce((sum, result) => sum + Number(result.count || 0), 0),
       1,
       JSON.stringify(concurrentRecoveries),
     );
