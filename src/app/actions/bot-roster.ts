@@ -33,5 +33,8 @@ export function buildBotClub(botId: string, name: string) {
     if (role === 'Jungler') lineup.jungler = playerId;
     if (role === 'Support') lineup.fullSupport = playerId;
   });
-  return { id: botId, clubName: name, name, isBot: true, ownedPlayers, lineup, botRosterVersion: 2, credits: 0 };
+  return {
+    id: botId, clubName: name, name, isBot: true, ownedPlayers, lineup,
+    botRosterVersion: 2, credits: 0, createdAt: new Date().toISOString(),
+  };
 }
