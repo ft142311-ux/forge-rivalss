@@ -298,3 +298,25 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 ### Scope
 - The four added domains are now part of the parallel audit alongside team, infrastructure, staff and youth academy.
 - No Production deployment, live game data mutation, reset or season transition was performed.
+
+
+## Third parallel expansion — Shop, Club Fans and UI performance
+
+### Shop
+- Reviewed license purchases, VIP renewal, diamond packs, crystal-to-credit exchange, player creation and club identity changes.
+- License/VIP/player creation/diamond order/exchange use user-scoped operation receipts inside Firestore transactions. Shop UI persists pending operation IDs and reuses them after ambiguous network failures for the relevant flows.
+- Diamond packs intentionally behave differently by environment: Emulator mode grants test crystals with a ledger entry and receipt; non-Emulator mode creates a \`pending_payment\` order and grants no crystals. The reviewed app API route tree has no named payment/webhook confirmation endpoint. Logged as FR-GI-045 open verification, not a confirmed missing external/manual process.
+- Remaining: verify order fulfillment/payment provider integration, admin reconciliation/refunds, abandoned pending orders, and all operation-ID lifecycle behavior across tabs/devices.
+
+### Club Fans
+- Legacy \`/fanclub\` redirects to the server-backed \`/fans\` page.
+- Fan metrics are loaded through authenticated \`getFoundationFansAction\`; fan actions are server-side, transactionally update the manager profile and create a daily action marker scoped by manager/date/action.
+- Repeating the same action on the same Moscow date is blocked by its marker; fan groups growth uses infrastructure fan-growth multiplier; attendance is calculated with arena capacity/facility effects.
+- Remaining: test daily action concurrency in Emulator, validate/canonicalize legacy fan profile shapes before UI consumption, model fan growth/mood over multiple seasons, and check match attendance vs fan snapshot consistency.
+
+### UI performance, loading and skeletons
+- Shared Skeleton primitive already exists at \`src/components/ui/skeleton.tsx\`; global \`app/loading.tsx\` and \`LoadingScreen\` are separate but visually near-duplicate boot loaders.
+- FR-GI-046: changed fan-page data loading from a full-screen loader to a content-shaped skeleton while preserving the global loader for authentication/app boot. Added a focused regression assertion.
+- Shop still uses the global boot loader while the game store initializes; do not replace this with a page skeleton until store hydration boundaries are measured and verified.
+- Broader optimization plan: inventory all 83 route pages, map loading/error/empty states, identify oversized client components and repeated Firestore subscriptions, then introduce route-specific skeletons and lazy boundaries in small batches. Measure bundle size, route transition time, Firestore reads and interaction responsiveness before/after.
+- No broad loader refactor or speculative performance rewrite was applied.
