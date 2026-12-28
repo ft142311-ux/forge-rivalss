@@ -193,3 +193,32 @@ Four additional domains have been added alongside Engine, League, Pyramid Cup an
 ### Scope
 - These are parallel audit additions; they do not replace the four core Engine/League/Cup/Tables workstreams.
 - No live data, Production, season reset, or deployment was touched.
+
+
+## Additional four gameplay domains — 2026-12-28
+
+### Team / roster
+- Senior and youth rosters are now treated as one ownership boundary by Youth Academy writes. Duplicate player IDs across the two arrays fail closed before mutation.
+- Player-care actions already used the same shared reader.
+- Remaining: audit every roster writer (lineup, role assignment, transfer listing/settlement, injury, training, match snapshot) and verify cross-system references against market locks and active matches.
+
+### Infrastructure
+- Source review covered construction start, arena expansion, acceleration and finalization.
+- Existing safeguards: server-calculated price/duration, balance validation, one-active-or-due-project blocker, transactionally stored target/start/finish, reset fence.
+- No confirmed double-charge defect found in reviewed paths. Remaining: Emulator concurrency/replay tests, completion-vs-new-project race, and verify every infrastructure effect is applied consistently to Match Engine, youth, attendance and staff capacity.
+
+### Staff
+- Hiring validates role prerequisites, recruiter requirement, building level, HR capacity, candidate status/ownership and balance. Candidate status, manager staff assignment and deterministic ledger key are written transactionally.
+- Dismissal requires the exact expected staff ID and uses a deterministic history record; payroll is handled by the receipt-backed daily cycle.
+- Remaining: Emulator concurrent hire/dismiss/replacement tests, verify staff bonuses affect all intended systems and no stale client state can dismiss a replacement.
+
+### Youth Academy
+- Confirmed gap FR-GI-043: Youth Academy used per-roster readers rather than the shared senior+academy ownership boundary.
+- Fixed all Youth Academy write paths to use \`readManagerPlayerRosters()\`; added a loopback-only Emulator regression for duplicate ownership.
+- Existing rules reviewed: academy capacity, candidate uniqueness, age validation, market/training locks, promotion to senior roster, deterministic daily career departure and daily payroll-cycle retention.
+- Remaining: run Emulator suite; test concurrent promotion vs market listing, training completion vs promotion, academy capacity races, scouting retries and daily retention replay.
+
+### CI and safety
+- Previous HEAD \`13f19db\`: Match ID allocator validation passed, CodeQL passed, dependency audit failed on dependency advisories.
+- Newest commits are awaiting CI. Emulator integration has not been run in this pass.
+- Beta branch only. No Production access, live data writes, season reset or deployment.
