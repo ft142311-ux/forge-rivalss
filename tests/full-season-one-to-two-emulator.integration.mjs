@@ -120,12 +120,70 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
     pyramidCupReadySeasonNumber: 1,
     historyCleanupPending: false,
   });
+  // Seed a complete, internally consistent historical Cup. The rollover
+  // gate deliberately validates all 119 authoritative fixture documents,
+  // not just a parent status flag.
+  const cupParticipants = Array.from({ length: 120 }, (_, index) => ({
+    id: index < 8 ? `BOT_D1_${index + 1}` : `BOT_D2_D4_${index + 1}`,
+    name: index === 0 ? 'Human Acceptance Club' : `Cup Participant ${index + 1}`,
+  }));
+  let advancing = cupParticipants.slice(8);
+  const completedCupRounds = {};
+  const completedCupWrites = [];
+  let cupMatchSequence = 900000;
+  for (let round = 1; round <= 7; round += 1) {
+    if (round === 2) advancing = [...cupParticipants.slice(0, 8), ...advancing];
+    const pairings = [];
+    for (let index = 0; index < advancing.length; index += 2) {
+      const home = advancing[index];
+      const away = advancing[index + 1];
+      const matchId = String(++cupMatchSequence);
+      const winnerId = home.id;
+      pairings.push({
+        id: `r${round}_m${index / 2 + 1}`,
+        index: index / 2 + 1,
+        matchId,
+        home,
+        away,
+        winnerId,
+        status: 'finished',
+        scoreA: 1,
+        scoreB: 0,
+      });
+      completedCupWrites.push({
+        ref: db.collection('cup_matches').doc(matchId),
+        data: {
+          id: matchId,
+          matchId,
+          season: 1,
+          cupRound: round,
+          type: 'cup',
+          matchType: 'cup',
+          source: 'pyramid-cup',
+          status: 'finished',
+          isFinished: true,
+          homeId: home.id,
+          awayId: away.id,
+          winnerId,
+        },
+      });
+    }
+    completedCupRounds[`r${round}`] = pairings;
+    advancing = pairings.map(pairing => ({ id: pairing.winnerId, name: pairing.home.name }));
+  }
+  for (let offset = 0; offset < completedCupWrites.length; offset += 400) {
+    const batch = db.batch();
+    completedCupWrites.slice(offset, offset + 400).forEach(write => batch.set(write.ref, write.data));
+    await batch.commit();
+  }
   await db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA').set({
     id: 'cup_s1_lALPHA',
     season: 1,
     status: 'completed',
-    winnerId: HUMAN_ID,
-    winnerName: 'Human Acceptance Club',
+    winnerId: advancing[0].id,
+    winnerName: advancing[0].name,
+    rounds: completedCupRounds,
+    totalMatches: 119,
   });
 
   const seedWrites = [];
