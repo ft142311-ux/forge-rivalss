@@ -970,3 +970,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression coverage: \`tests/player-lifecycle-utils.test.mjs\` asserts the shared ownership-boundary guard is used and the unsafe empty-array fallback is absent.
 - Scope: the change does not alter player aging or fatigue recovery formulas; it only prevents lifecycle sync from rewriting an invalid ownership state.
 - No live player rosters were modified.
+
+
+
+### FR-GI-043 — infrastructure construction trusted malformed persisted balances
+
+- Severity: Medium (infrastructure/economy state integrity).
+- Status: confirmed input-validation gap; fixed for construction and acceleration actions, regression assertion added, CI pending.
+- Evidence: \`startConstructionAction()\` converted \`p.credits\` with \`Number(p.credits || 0)\` and only compared it to cost. A malformed non-empty value (for example a non-numeric string or NaN) makes the comparison false and can allow a NaN balance to be written. \`accelerateConstructionAction()\` had the same pattern for crystals.
+- Correction: added \`readInfrastructureBalance()\`, requiring a non-negative safe integer before either charge. Missing balances retain the legacy default of zero. Construction expansion already had its own safe-integer credits validation.
+- Regression coverage: \`tests/infrastructure-construction.test.mjs\` asserts the shared validator is used by both credit construction and crystal acceleration.
+- No club balances, construction projects or infrastructure levels were modified.
