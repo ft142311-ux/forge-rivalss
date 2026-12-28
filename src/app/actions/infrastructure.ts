@@ -20,6 +20,12 @@ function errorMessage(error: any) {
   return error instanceof Error ? error.message : String(error || 'CONSTRUCTION_FAILED');
 }
 
+function readInfrastructureBalance(value: unknown, errorCode: string): number {
+  const balance = Number(value ?? 0);
+  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error(errorCode);
+  return balance;
+}
+
 export async function startConstructionAction(idToken: string, section: ConstructionSection, id: string) {
   try {
     const { uid } = await requireServerActor(idToken);
@@ -46,7 +52,7 @@ export async function startConstructionAction(idToken: string, section: Construc
 
       const quote = getInfrastructureConstructionQuote(section, id, sectionState[id], p);
       const { nextLevel, grossCost, cost, discountAmount, durationMs } = quote;
-      const credits = Number(p.credits || 0);
+      const credits = readInfrastructureBalance(p.credits, 'INVALID_BALANCE');
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
       const startIso = new Date(now).toISOString();
@@ -210,7 +216,7 @@ export async function accelerateConstructionAction(idToken: string, section: str
       const targetLevel = resolution.target;
       if (sectionState.isAccelerated?.[id]) throw new Error('CONSTRUCTION_ALREADY_ACCELERATED');
 
-      const crystals = Number(p.crystals || 0);
+      const crystals = readInfrastructureBalance(p.crystals, 'INVALID_CRYSTAL_BALANCE');
       if (crystals < serverPrice) throw new Error('INSUFFICIENT_CRYSTALS');
       const remaining = getConstructionFinishMillis(finish) - now;
       const newFinish = new Date(now + Math.ceil(remaining / multiplier)).toISOString();
