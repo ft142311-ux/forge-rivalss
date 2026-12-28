@@ -528,7 +528,8 @@ export function calculateGroupStandings(
 
     const homeScore = Number(fixture.score?.home ?? fixture.seriesScore?.home ?? fixture.scoreA);
     const awayScore = Number(fixture.score?.away ?? fixture.seriesScore?.away ?? fixture.scoreB);
-    if (!Number.isFinite(homeScore) || !Number.isFinite(awayScore)) continue;
+    const winnerSide = homeScore === awayScore ? 'draw' : homeScore > awayScore ? 'home' : 'away';
+    if (!isValidMatchSeriesResult(2, { a: homeScore, b: awayScore }, winnerSide)) continue;
 
     home.matchesPlayed++;
     away.matchesPlayed++;
