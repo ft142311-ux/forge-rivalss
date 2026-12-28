@@ -1141,3 +1141,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression: \`tests/match-engine-determinism.test.mjs\` exercises multiple deterministic seeds for BO1/BO2/BO3 and validates the terminal series score and game count.
 - CI: new Match ID Validation, CodeQL and Dependency Audit runs were queued for commit \`7c79c3f975a093f8e13dd3d65afeac9b14d4f474\`; no pass is claimed yet.
 - No persisted matches, standings, rewards or live game data were changed.
+
+
+
+### FR-GI-051 — multi-game series generated non-sequential internal game numbers
+
+- Severity: Medium (series replay and event identity correctness).
+- Status: fixed in source; CI pending.
+- Evidence: the game loop calculated each new game number from the already-mutated wins total plus the loop index. After the first game, this double-counted progress; a fresh series could generate game numbers 1, 3, 5 instead of 1, 2, 3. Resumed series could skip numbers as well.
+- Impact: simulation seeds include the game number (\`<matchId>:g<gameNumber>\`), so the sequence changed the deterministic seed assigned to each game and made series game identity discontinuous.
+- Correction: capture the initial played-game count once and number each newly simulated game as \`initialPlayedGames + index + 1\`. The BO3 early-stop fix remains in place.
+- Regression: deterministic tests now assert sequential game numbers for fresh BO1/BO2/BO3 and resumed BO3 from an existing 1-0 score.
+- No persisted game results were rewritten.
