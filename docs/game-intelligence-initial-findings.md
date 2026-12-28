@@ -868,3 +868,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: report projection now calls \`assertNumericMatchId()\` from the shared allocator and maps its validation failure to \`TOURNAMENT_PUBLIC_MATCH_ID_INVALID\`.
 - Regression coverage: \`tests/tournament-public-match-id.test.mjs\` accepts canonical positive decimal IDs and rejects empty, zero, leading-zero, signed, decimal, exponent and non-numeric forms. Included in Match Engine CI.
 - No tournament documents or reports were rewritten.
+
+
+
+### FR-GI-036 — Pyramid Cup trusted winner identity without revalidating the persisted series score
+
+- Severity: Medium (bracket integrity).
+- Status: confirmed defense-in-depth gap; correction and regression assertion added, CI pending.
+- Evidence: Cup progression checked that a finished report named one of the two participants as winner and matched the pairing's stored \`winnerId\`, but did not independently verify the persisted \`bestOf\`, series score or that the score agreed with that winner. The Universal Match Core validates newly simulated results, but corrupted/legacy persisted documents could bypass that simulation-time guarantee.
+- Correction: \`isCanonicalFinishedCupMatchResult()\` now enforces BO1 for rounds 1–6 and BO3 for the final, validates the completed series score through \`isValidMatchSeriesResult()\`, and verifies the score-derived winner ID. Both the already-finished pairing path and the freshly-resolved report path use it before bracket advancement.
+- Regression coverage: \`tests/cup-bracket-integrity.test.mjs\` asserts the persisted-result validation and both progression call sites.
+- No existing Cup result was modified; invalid persisted results now fail closed and block advancement.
