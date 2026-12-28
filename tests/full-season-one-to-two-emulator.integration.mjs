@@ -415,12 +415,16 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(activated.success, true, JSON.stringify(activated));
   assert.equal(activated.action, 'SEASON_ACTIVATED');
   assert.equal(activated.worldReady, true);
-  const [activeConfig, finalArchive, retainedRolloverPlan, humanProfile, humanLedger] = await Promise.all([
+  const [activeConfig, finalArchive, retainedRolloverPlan, humanProfile, humanLedger, archivedLeagueMatches, retainedCup, retainedCupMatches, seasonOneTables] = await Promise.all([
     configRef.get(),
     db.collection('league_season_archives_v1').doc('S1').get(),
     db.collection('league_season_rollovers_v1').doc('S2').get(),
     db.collection('players_v14').doc(HUMAN_ID).get(),
     db.collection('economy_transactions').doc(`season_1_${HUMAN_ID}`).get(),
+    db.collection('league_season_archives_v1').doc('S1').collection('matches').get(),
+    db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA').get(),
+    db.collection('cup_matches').where('season', '==', 1).get(),
+    db.collection('league_tables_v2').where('season', '==', 1).get(),
   ]);
   assert.equal(activeConfig.get('activeSeasonNumber'), 2);
   assert.equal(activeConfig.get('phase'), 'REGULAR_SEASON');
@@ -429,6 +433,24 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(activeConfig.get('retainedArchiveSeason'), 1);
   assert.equal(finalArchive.get('status'), 'completed');
   assert.equal(finalArchive.get('expectedMatches'), 840);
+  assert.equal(archivedLeagueMatches.size, 840, 'the completed Season 1 archive must retain every league fixture');
+  assert.ok(archivedLeagueMatches.docs.every(doc =>
+    /^[1-9][0-9]*$/.test(doc.id) &&
+    doc.get('status') === 'finished' &&
+    doc.get('isFinished') === true &&
+    doc.get('score') &&
+    Number.isFinite(Number(doc.get('score').home)) &&
+    Number.isFinite(Number(doc.get('score').away))
+  ), 'every archived Season 1 league fixture must retain a canonical finished result');
+  assert.equal(retainedCup.exists, true, 'the completed Season 1 Pyramid Cup must remain available after rollover');
+  assert.equal(retainedCup.get('status'), 'completed');
+  assert.equal(retainedCup.get('winnerId'), completedCup.winnerId);
+  assert.equal(retainedCupMatches.size, 119, 'all authoritative Season 1 Cup fixtures must remain available after rollover');
+  assert.ok(retainedCupMatches.docs.every(doc =>
+    /^[1-9][0-9]*$/.test(doc.id) && doc.get('isFinished') === true && doc.get('status') === 'finished'
+  ));
+  assert.equal(seasonOneTables.size, 15);
+  assert.ok(seasonOneTables.docs.every(doc => Object.values(doc.get('stats') || {}).length === 8));
   assert.equal(retainedRolloverPlan.exists, true);
   assert.equal(humanProfile.exists, true);
   assert.equal(humanProfile.get('uid'), HUMAN_ID);
