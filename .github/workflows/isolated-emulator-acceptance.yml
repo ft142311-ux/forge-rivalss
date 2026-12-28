@@ -50,7 +50,53 @@ jobs:
           java-version: '21'
       - run: npm ci
       - name: Run isolated Firestore Pyramid Cup acceptance
-        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test "node --conditions=react-server --import tsx --test tests/cup-preparation-emulator.integration.test.mjs"
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-cup-test
+          GCLOUD_PROJECT: demo-forge-rivals-cup-test
+        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test "node --conditions=react-server --import tsx --test --test-name-pattern='prepared Season 2 receives its complete Pyramid Cup' tests/cup-preparation-emulator.integration.test.mjs"
+
+  cup-pristine-season-one:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Run pristine Season 1 bootstrap acceptance in an isolated Emulator
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-cup-test
+          GCLOUD_PROJECT: demo-forge-rivals-cup-test
+        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test "node --conditions=react-server --import tsx --test --test-name-pattern='a pristine emulator publishes Season 1' tests/cup-preparation-emulator.integration.test.mjs"
+
+  cup-missing-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Run missing Cup fail-closed acceptance in an isolated Emulator
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-cup-test
+          GCLOUD_PROJECT: demo-forge-rivals-cup-test
+        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test "node --conditions=react-server --import tsx --test --test-name-pattern='a required Pyramid Cup missing' tests/cup-preparation-emulator.integration.test.mjs"
 
   season-rollover:
     runs-on: ubuntu-latest
@@ -67,4 +113,8 @@ jobs:
           java-version: '21'
       - run: npm ci
       - name: Run isolated full Season 1 to Season 2 lifecycle acceptance
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-season-lifecycle-test
+          GCLOUD_PROJECT: demo-forge-rivals-season-lifecycle-test
         run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-season-lifecycle-test "node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs"
