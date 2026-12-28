@@ -267,8 +267,8 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
     await batch.commit();
   }
 
-  const sourceCupMatches = await db.collection('cup_matches').limit(1).get();
-  assert.equal(sourceCupMatches.empty, true);
+  const sourceCupMatches = await db.collection('cup_matches').where('season', '==', 1).get();
+  assert.equal(sourceCupMatches.size, 119, 'Season 1 must retain all 119 authoritative completed Cup fixtures before rollover');
 
   const prepared = await ensureSeasonCalendar(2);
   assert.equal(prepared.success, true, JSON.stringify(prepared));
