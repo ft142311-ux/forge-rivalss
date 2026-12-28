@@ -1063,3 +1063,16 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: Shop creation now reads both rosters through \`readManagerPlayerRosters(data)\` inside the same Firestore transaction before checking capacity/name and writing the new player. Existing operation receipt, crystal debit and ledger transaction remain atomic.
 - Regression coverage: \`tests/shop-player-idempotency.test.mjs\` asserts the shared ownership reader is used and the permissive array fallbacks are absent.
 - No live player profiles, crystals, or rosters were modified.
+
+
+
+### FR-GI-044 — private-message UI bypassed the transactional server rate limit
+
+- Severity: Medium (abuse prevention / messaging integrity).
+- Status: confirmed and fixed in source, Firestore rules and regression test; CI pending.
+- Evidence: \`sendPrivateMessageAction()\` enforces a per-sender 1.5-second cooldown and a 20-message rolling 60-second window inside the same Firestore transaction that creates the message. However, \`src/app/chats/private/page.tsx\` did not call that action: it used \`addDocumentNonBlocking()\` to create \`private_messages_v3\` directly from the client. The Firestore create rule validated sender identity/profile fields but did not enforce the server rate-limit state.
+- Impact: an authenticated client could bypass the intended application-level cooldown/window by creating messages directly, while still satisfying the identity checks.
+- Correction: the private-message UI now obtains the Firebase ID token and calls \`sendPrivateMessageAction()\`. Direct client creation of \`private_messages_v3\` is denied in Firestore rules; recipient-only read acknowledgements remain allowed.
+- Regression coverage: \`tests/firestore-social-security.test.mjs\` now verifies server-only creation, rate-limit enforcement and UI routing through the server action.
+- Caveat: server-side rate limiting is per sender, not per recipient; blocking/reporting and moderation workflows remain a separate product/security review.
+- No message records or user accounts were modified.
