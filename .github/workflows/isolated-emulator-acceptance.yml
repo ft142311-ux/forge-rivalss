@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  match-series-formats-release-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Validate BO1 BO2 and BO3 terminal series states
+        run: node --conditions=react-server --import tsx --test tests/match-series-formats-release-gate.test.mjs
+
   full-season-schedule-standings-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 15
