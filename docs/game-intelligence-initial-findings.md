@@ -1237,3 +1237,18 @@ The automatic five-player fallback remains in place pending a product decision a
 - Status: open.
 - Evidence: dependency audit still fails in both root and Control app jobs. Earlier confirmed totals were 77 vulnerabilities in the main app (68 moderate, 9 high) and 15 in Control (8 moderate, 6 high, 1 critical).
 - Next action: map each advisory to its exact dependency path and minimum safe version, then upgrade in isolated groups with lockfile, typecheck, build and Emulator regression checks. Do not run blanket npm audit fix --force.
+
+### FR-GI-062 — match revenue receipt omitted the validated home-club generation
+
+- Severity: Medium (settlement provenance and audit consistency).
+- Status: fixed in source; Emulator rerun pending.
+- Evidence: after the progression receipts were corrected, the match-settlement Emulator test advanced to the revenue receipt assertion and found clubCreatedAtMs missing from the MATCH_REVENUE economy transaction.
+- Correction: the revenue receipt now stores the fixture-captured homeClubCreatedAtMs for generation-versioned matches, matching the generation value already validated against the live profile; legacy fixtures retain the converted live profile timestamp.
+- No credit amount, settlement eligibility, or revenue calculation changed.
+
+### Latest isolated acceptance status (2026-12-28)
+
+- CodeQL: passed.
+- Match ID allocator validation: passed.
+- Isolated Emulator acceptance: four of five scenarios passed; match-settlement scenario exposed the missing revenue receipt generation field. Fix committed; full rerun pending.
+- Dependency vulnerability audit: failed in both root and Control app jobs; previously measured advisory counts remain open pending dependency-path review.
