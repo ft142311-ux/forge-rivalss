@@ -60,3 +60,12 @@ test('Pyramid Cup BO1 has exactly one decisive game and the final remains BO3', 
   assert.match(simulation, /if\(g\.winner==='home'\)winsA\+\+;else winsB\+\+/);
   assert.match(simulation, /const winnerSide=winsA>winsB\?'home':winsB>winsA\?'away':'draw'/);
 });
+
+test('Cup progression revalidates persisted BO1/BO3 score and winner identity', () => {
+  assert.match(source, /export function isCanonicalFinishedCupMatchResult\(/);
+  assert.match(source, /const bestOf = round === ROUND_COUNT \? 3 : 1/);
+  assert.match(source, /isValidMatchSeriesResult\(bestOf as 1 \| 3, \{ a: scoreA, b: scoreB \}, winnerSide\)/);
+  assert.match(source, /String\(match\.winnerId \|\| ''\)\.trim\(\) === expectedWinnerId/);
+  assert.match(source, /isCanonicalFinishedCupMatchResult\(match, round, homeId, awayId\)/);
+  assert.match(source, /CUP_MATCH_RESULT_INVALID/);
+});
