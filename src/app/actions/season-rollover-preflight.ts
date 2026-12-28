@@ -1,3 +1,4 @@
+import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';
 /**
  * Read-only preflight for the Season 1 -> Season 2 rollover.
  * This module intentionally performs Firestore reads only. It does not create
@@ -68,7 +69,12 @@ export async function inspectSeason2RolloverPreflight(db: any) {
     const finished = m.isFinished === true || m.status === 'FINISHED' || m.status === 'COMPLETED';
     const scoreA = Number(m.teamA?.score ?? m.homeScore ?? m.scoreA);
     const scoreB = Number(m.teamB?.score ?? m.awayScore ?? m.scoreB);
-    if (!finished || !Number.isFinite(scoreA) || !Number.isFinite(scoreB)) invalidMatches.push(match.id);
+    const validBo2Result = isValidBo2SeriesResult({
+      homeScore: scoreA,
+      awayScore: scoreB,
+      winnerSide: scoreA === scoreB ? 'draw' : scoreA > scoreB ? 'home' : 'away',
+    });
+    if (!finished || !validBo2Result) invalidMatches.push(match.id);
   }
 
   const groupAudit = Array.from({ length: EXPECTED_GROUPS }, (_, index) => {
