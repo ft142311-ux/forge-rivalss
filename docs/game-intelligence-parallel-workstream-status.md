@@ -75,3 +75,10 @@ For the prior implementation commit:
 - Added participant-aware validation to both canonical completion checks and the shared points aggregation. Contradictory winner metadata is now excluded from match appearances and points and blocks canonical rollover completion.
 - Added regression coverage for a score-valid but winner-contradictory fixture.
 - Latest change is committed; CI pending. This closes a source-level validation gap, not an end-to-end Emulator sign-off.
+
+
+### Standings terminal-state guard — 2026-12-28
+- Confirmed a second standings integrity gap: a fixture marked \`isFinished: true\` but \`status: 'scheduled'\` could still be selected and aggregated if stale score fields formed a valid BO2 result.
+- Added a shared terminal-state predicate used by both \`selectFinishedFixtures()\` and \`calculateGroupStandings()\`.
+- Regression coverage added for scheduled fixture with stale valid score and for a properly finished fixture.
+- Latest CI status for the prior HEAD: Match ID validation and CodeQL passed; Dependency Audit failed on dependency advisories. New commits are pending CI.
