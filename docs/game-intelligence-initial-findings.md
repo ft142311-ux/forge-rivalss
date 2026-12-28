@@ -1252,3 +1252,30 @@ The automatic five-player fallback remains in place pending a product decision a
 - Match ID allocator validation: passed.
 - Isolated Emulator acceptance: four of five scenarios passed; match-settlement scenario exposed the missing revenue receipt generation field. Fix committed; full rerun pending.
 - Dependency vulnerability audit: failed in both root and Control app jobs; previously measured advisory counts remain open pending dependency-path review.
+
+### FR-GI-063 — incomplete human rosters are automatically padded by the Match Engine
+
+- Severity: Medium (competitive integrity; product-policy decision required).
+- Status: open; no gameplay behavior changed.
+- Evidence: calculateTeamModel() calls pickFive() and deterministically fills any remaining slots with createDeterministicBotSquad(..., 25). Scoreboard entries expose isEmergencySubstitute and substitutionReason, but the match can still proceed for an incomplete human club.
+- Risk: a registered club with fewer than five eligible players may compete using synthetic emergency substitutes instead of being blocked, forfeiting, or following an explicit emergency-substitution policy.
+- Decision required: restrict automatic padding to system/bot-owned clubs; for human clubs choose either a pre-match roster failure/forfeit or a clearly logged emergency substitute with eligibility, count, and competitive penalty rules.
+- Do not change this behavior until the game rule is selected. The new 840-match season matrix uses complete five-player rosters and does not mask this issue.
+
+### FR-GI-064 — home-side strength multiplier needs a competitive balance study
+
+- Severity: Low/Medium (balance; not a confirmed defect).
+- Status: open for simulation analysis.
+- Evidence: Match Engine applies a fixed 1.012 multiplier to home strength when calculating relative gap and returned homeStrength. No venue, league tier, or stadium-specific scope was found in the reviewed calculation.
+- Risk: if other venue or infrastructure modifiers also encode home advantage, the effects may stack; if not, a fixed advantage may be too strong or too weak across roster gaps.
+- Next validation: deterministic side-swapped match matrix across equal-strength and uneven-strength teams; compare win rates, average score, objective control, and BO1/BO2/BO3 outcomes before considering any tuning.
+- No multiplier or sporting rule was changed.
+
+### FR-GI-065 — full-season Match Engine matrix added
+
+- Severity: release-gate coverage improvement.
+- Status: committed; GitHub Actions run pending at time of review.
+- Evidence: tests/match-engine-season-matrix.test.mjs generates 15 groups of 8 clubs, verifies the 14-tour double round robin (56 fixtures per group), and runs all 840 league fixtures through runMatchEngine with full five-player snapshots.
+- Assertions cover 10 unique scoreboard participants per match, finite player statistics/ratings, valid BO1 result, finite team strengths, non-empty timeline, and deterministic replay of one fixture per group.
+- Dedicated job match-engine-season-matrix added to isolated-emulator-acceptance.yml with a 25-minute timeout.
+- This is CPU-only simulation coverage; it does not mutate Firebase or prove live service throughput.
