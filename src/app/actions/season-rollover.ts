@@ -1,3 +1,4 @@
+import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';
 import { FieldValue } from 'firebase-admin/firestore';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { getTableId, MAX_LEVELS, TEAMS_PER_GROUP, TOTAL_GROUPS } from '@/app/lib/leagues-data';
@@ -89,7 +90,11 @@ function inspectRolloverGroup(
 function scoreOf(m: any) {
   const home = Number(m?.seriesScore?.home ?? m?.scoreA);
   const away = Number(m?.seriesScore?.away ?? m?.scoreB);
-  if (![home, away].every(Number.isInteger) || home < 0 || home > 2 || away < 0 || away > 2 || (home === 0 && away === 0)) return null;
+  if (!isValidBo2SeriesResult({
+    homeScore: home,
+    awayScore: away,
+    winnerSide: home === away ? 'draw' : home > away ? 'home' : 'away',
+  })) return null;
   return { home, away };
 }
 // End-of-season prize pool in credits. Every division pays less than the one above it;
