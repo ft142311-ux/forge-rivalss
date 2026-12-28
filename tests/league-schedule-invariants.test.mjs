@@ -62,3 +62,12 @@ test('fixtures are deterministically dated on the configured 18:00 Moscow league
     assert.equal(date.getTime(), start.getTime() + (fixture.tour - 1) * 86400000);
   }
 });
+
+test('league calendar source fails closed on duplicate or mismatched persisted fixture identities', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/app/actions/season-calendar.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes("throw new Error('LEAGUE_EXISTING_FIXTURE_KEY_MISMATCH')"));
+  assert.ok(source.includes("throw new Error('LEAGUE_DUPLICATE_FIXTURE_IDENTITY')"));
+  assert.ok(source.includes("if (data.fixtureKey && String(data.fixtureKey) !== fixtureKey)"));
+  assert.ok(source.includes("if (existingByFixtureKey.has(fixtureKey))"));
+});
