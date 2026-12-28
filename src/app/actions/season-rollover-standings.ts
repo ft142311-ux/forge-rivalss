@@ -1,3 +1,4 @@
+import { isValidMatchSeriesResult } from '@/app/lib/match-series-progress';
 type TeamRow = Record<string, any>;
 
 function compareTeams(a: TeamRow, b: TeamRow) {
@@ -69,9 +70,8 @@ export function hasCompleteCanonicalFixtureSet(fixtures: any[], teamsPerGroup = 
     const homeScore = Number(fixture?.score?.home ?? fixture?.seriesScore?.home ?? fixture?.scoreA);
     const awayScore = Number(fixture?.score?.away ?? fixture?.seriesScore?.away ?? fixture?.scoreB);
     const status = String(fixture?.status || '').toLowerCase();
-    return Number.isInteger(homeScore) && Number.isInteger(awayScore) &&
-      homeScore >= 0 && homeScore <= 2 && awayScore >= 0 && awayScore <= 2 &&
-      (homeScore !== 0 || awayScore !== 0) &&
+    const winnerSide = homeScore === awayScore ? 'draw' : homeScore > awayScore ? 'home' : 'away';
+    return isValidMatchSeriesResult(2, { a: homeScore, b: awayScore }, winnerSide) &&
       fixture?.isFinished === true &&
       (fixture?.status === undefined || status === 'finished' || status === 'completed');
   });
