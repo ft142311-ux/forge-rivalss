@@ -910,3 +910,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: all three Cup checks now require positive canonical decimal IDs. Legacy malformed IDs fail closed and require reviewed backfill rather than being silently normalized.
 - Regression coverage: \`tests/cup-initialization-recovery.test.mjs\` asserts the recovery guard; \`tests/match-id-allocator.test.mjs\` asserts all three Cup entry points use the canonical regex.
 - No existing match documents or registry entries were changed.
+
+
+
+### FR-GI-039 — standings rebuild did not cross-check persisted BO2 winner identity
+
+- Severity: Medium (standings integrity).
+- Status: confirmed read-only validation gap; shared participant validator and regression coverage added, CI pending.
+- Evidence: the full standings rebuild validated BO2 score shape and terminal status before aggregation, but did not compare an optional persisted \`winnerId\` to the two participant IDs. A contradictory report could therefore pass the preflight and award three points based on the score while the canonical report named the other team as winner.
+- Correction: introduced \`isValidBo2ParticipantResult()\` in the shared match-result validation module and wired it into the standings rebuild preflight. If \`winnerId\` is present, it must identify the score-derived participant; draws cannot carry a winner ID; identical/missing participant IDs fail closed. Legacy records without winnerId remain accepted if score and participants are valid.
+- Regression coverage: \`tests/match-result-validation.test.mjs\` covers correct, losing-side, foreign, absent and draw winner IDs, plus identical participant IDs.
+- Separate operational note: the narrow \`recoverStuckSeason1MatchAction()\` intentionally marks a recovered fixture finished while explicitly skipping player progression, club credits and economy ledger effects. It is a targeted sporting-result recovery path, not a full settlement replay. Do not treat its result as proof that all settlement side effects were applied; a future recovery workflow should reconcile or explicitly preserve this distinction.
+- No live season, standings or player data were modified.
