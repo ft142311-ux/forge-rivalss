@@ -28,6 +28,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const expectedFirstKickoff = new Date(seasonStart.getTime() + 86400000);
   expectedFirstKickoff.setUTCHours(4, 0, 0, 0);
   const configRef = db.collection('system_v1').doc('season_config');
+  const matchIdSequenceRef = db.collection('system_v1').doc('match_id_sequence_v1');
   const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
   const generationProbeCupRef = db.collection('cup_pyramid_v1').doc('cup_s3_lALPHA');
   const humanCreatedAt = '2026-11-01T00:00:00.000Z';
@@ -54,6 +55,9 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     if (app) await deleteApp(app).catch(() => undefined);
   });
 
+  // This is a fresh disposable Emulator project. Initialize the global
+  // allocator explicitly; production/Beta sequence state is never reset.
+  await matchIdSequenceRef.set({ initialized: true, nextId: '1' });
   await configRef.set({
     activeSeasonNumber: 1,
     phase: 'GENERATING_NEXT',
@@ -572,6 +576,7 @@ test('a pristine emulator publishes Season 1 only after its complete Pyramid Cup
   ]);
   const db = getAdminDb();
   const configRef = db.collection('system_v1').doc('season_config');
+  const matchIdSequenceRef = db.collection('system_v1').doc('match_id_sequence_v1');
   const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
   t.after(async () => {
     if (app) await deleteApp(app).catch(() => undefined);
@@ -597,6 +602,8 @@ test('a pristine emulator publishes Season 1 only after its complete Pyramid Cup
   assert.equal(existingCups.empty, true);
   assert.equal(existingCupMatches.empty, true);
 
+  // Isolated pristine-world fixture: start a brand-new numeric ID namespace.
+  await matchIdSequenceRef.set({ initialized: true, nextId: '1' });
   const world = await ensureSeasonCalendar(1);
   assert.equal(world.success, true, JSON.stringify(world));
   assert.equal(world.worldReady, true);
