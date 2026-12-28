@@ -15,6 +15,7 @@ import {
 } from '@/app/lib/infrastructure-construction';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { applyInfrastructureCostDiscount } from '@/app/lib/infrastructure-effects';
+import { readCurrencyBalance } from '@/app/lib/currency-balance';
 
 function errorMessage(error: any) {
   return error instanceof Error ? error.message : String(error || 'CONSTRUCTION_FAILED');
