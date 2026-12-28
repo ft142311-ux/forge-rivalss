@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc, updateDocumentNonBlocking, addDocumentNonBlocking } from '@/firebase';
+import { useUser, useFirestore, useCollection, useMemoFirebase, updateDocumentNonBlocking } from '@/firebase';
 import { useGameState } from '@/app/lib/store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,7 +12,8 @@ import {
   User, ChevronRight, Crown, Lock
 } from 'lucide-react';
 import Link from 'next/link';
-import { collection, query, serverTimestamp, doc, where, limit } from 'firebase/firestore';
+import { collection, query, doc, where, limit } from 'firebase/firestore';
+import { sendPrivateMessageAction } from '@/app/actions/private-messages';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
 import { cn } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
@@ -38,21 +39,13 @@ export default function PrivateMessagesPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const db = useFirestore();
-  const { language, isLoaded, clubName, clubLogo, isPremium } = useGameState();
+  const { language, isLoaded } = useGameState();
   
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [selectedChatName, setSelectedChatName] = useState<string>('');
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  // Strictly use players_v14 for active profile
-  const userRef = useMemoFirebase(() => {
-    if (!db || !user) return null;
-    return doc(db, 'players_v14', user.uid);
-  }, [db, user]);
-  
-  const { data: profile } = useDoc(userRef);
 
   const messagesQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
@@ -128,24 +121,16 @@ export default function PrivateMessagesPage() {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!db || !message.trim() || !user || !profile || !selectedChatId || isSending) return;
+    if (!db || !message.trim() || !user || !selectedChatId || isSending) return;
 
     setIsSending(true);
     try {
-      addDocumentNonBlocking(collection(db, 'private_messages_v3'), {
-        senderId: user.uid,
-        senderName: profile.displayName || "Manager",
-        senderClubName: clubName || profile.displayName || "Manager",
-        senderClubLogo: clubLogo || "",
-        senderIsPremium: Boolean(isPremium),
-        receiverId: selectedChatId,
-        receiverName: selectedChatName,
-        participants: [user.uid, selectedChatId],
-        text: message.trim(),
-        createdAt: serverTimestamp(),
-        read: false
-      });
+      const idToken = await user.getIdToken();
+      const result = await sendPrivateMessageAction(idToken, selectedChatId, message.trim());
+      if (!result.success) throw new Error(result.error || 'PRIVATE_MESSAGE_SEND_FAILED');
       setMessage('');
+    } catch (error) {
+      console.error('Private message send failed:', error);
     } finally {
       setIsSending(false);
     }
