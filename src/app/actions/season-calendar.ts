@@ -1660,19 +1660,20 @@ async function verifyInitialPyramidCup(db: any, seasonStartValue: any) {
   }
 
   const invalidPairing = firstRound.some((pairing: any, index: number) => {
-    const expectedId = `cup_S1_R1_M${String(index + 1).padStart(2, '0')}`;
+    const matchId = String(pairing?.matchId || '');
     const stronger = eligible[eligible.length - 2 - index * 2];
     const weaker = eligible[eligible.length - 1 - index * 2];
-    return pairing?.id !== `r1_m${index + 1}` || pairing?.matchId !== expectedId ||
+    return pairing?.id !== `r1_m${index + 1}` ||
+      !/^[1-9][0-9]*$/.test(matchId) ||
+      typeof pairing?.fixtureKey !== 'string' || !pairing.fixtureKey.trim() ||
       pairing?.status !== 'scheduled' ||
       pairing?.away?.id !== stronger?.id ||
       pairing?.home?.id !== weaker?.id;
   });
   if (invalidPairing) return { ready: false, reason: 'INITIAL_CUP_PAIRINGS_INVALID' };
-  const fixtureSnapshots = await Promise.all(firstRound.map((_: any, index: number) => {
-    const expectedId = `cup_S1_R1_M${String(index + 1).padStart(2, '0')}`;
-    return db.collection(MATCH_COLLECTIONS.cup).doc(expectedId).get();
-  }));
+  const fixtureSnapshots = await Promise.all(firstRound.map((pairing: any) =>
+    db.collection(MATCH_COLLECTIONS.cup).doc(String(pairing.matchId)).get()
+  ));
   if (fixtureSnapshots.some((fixture: any) => !fixture.exists)) {
     return { ready: false, reason: 'INITIAL_CUP_FIXTURES_INCOMPLETE' };
   }
@@ -1680,7 +1681,10 @@ async function verifyInitialPyramidCup(db: any, seasonStartValue: any) {
     const fixture = fixtureSnapshots[index].data() || {};
     const pairing = firstRound[index];
     const scheduledAtMs = fixture.scheduledAt?.toMillis?.() ?? Date.parse(String(fixture.scheduledAt || ''));
-    if (fixture.cupId !== id || Number(fixture.season) !== 1 ||
+    if (!/^[1-9][0-9]*$/.test(String(pairing.matchId || '')) ||
+        fixture.id !== String(pairing.matchId) || fixture.matchId !== String(pairing.matchId) ||
+        fixture.fixtureKey !== pairing.fixtureKey ||
+        fixture.cupId !== id || Number(fixture.season) !== 1 ||
         Number(fixture.cupRound) !== 1 || fixture.bestOf !== 1 ||
         fixture.homeId !== pairing.home.id || fixture.awayId !== pairing.away.id ||
         scheduledAtMs !== expectedKickoff.getTime() ||
