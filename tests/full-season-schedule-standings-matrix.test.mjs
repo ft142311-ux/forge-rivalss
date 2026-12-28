@@ -61,7 +61,10 @@ test('15-group season schedule and rebuilt standings preserve all 120 club slots
     assert.equal(new Set(standings.map(row => row.id)).size, 8);
     assert.ok(standings.every(row => row.matchesPlayed === 14));
     assert.ok(standings.every(row => row.wins + row.draws + row.losses === 14));
+    assert.ok(standings.every(row => row.points === row.wins * 3 + row.draws));
     assert.equal(standings.reduce((sum, row) => sum + row.diff, 0), 0);
+    assert.equal(standings.reduce((sum, row) => sum + row.points, 0),
+      standings.reduce((sum, row) => sum + row.wins * 3 + row.draws, 0));
     assert.equal(standings.reduce((sum, row) => sum + row.matchesPlayed, 0), 112);
     for (let index = 1; index < standings.length; index += 1) {
       const previous = standings[index - 1];
