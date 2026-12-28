@@ -1164,3 +1164,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Assertions: home player kills sum to home map kills; away player kills sum to away map kills; home player deaths sum to away map kills; away player deaths sum to home map kills.
 - Result: all assertions passed in Match ID Validation run \`52313722046\`.
 - Scope: this validates combat scoreboard aggregation only; it does not yet validate every XP/gold/MVP/report projection or persisted Firestore settlement.
+
+
+
+### FR-GI-053 — isolated season/match Emulator acceptance was not wired into CI
+
+- Severity: Medium (release validation gap).
+- Status: workflow added; first execution pending.
+- Evidence: the repository already contained integration suites for authoritative match settlement, full Season 1 → Season 2 lifecycle, and complete Pyramid Cup progression, but the main Match ID validation workflow only ran unit/static tests.
+- Correction: added \`.github/workflows/isolated-emulator-acceptance.yml\` with three independent Firestore Emulator jobs. Each uses its own exact test project ID, Java 21, Node 24, and \`npm ci\`.
+- Suites: \`match-settlement-emulator.integration.test.mjs\`, \`cup-preparation-emulator.integration.test.mjs\`, and \`full-season-one-to-two-emulator.integration.mjs\`.
+- Safety: test projects are pinned to \`demo-forge-rivals-match-economy-test\`, \`demo-forge-rivals-cup-test\`, and \`demo-forge-rivals-season-lifecycle-test\`. No Beta/Production project is used. The tests seed and clean their own emulator collections.
+- Validation: workflow first execution pending. Any failure must be inspected before treating the season lifecycle as launch-ready.
