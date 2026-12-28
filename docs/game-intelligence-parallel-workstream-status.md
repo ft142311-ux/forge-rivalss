@@ -328,3 +328,14 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - The Match ID workflow's focused Node test step passed all 84 tests. The TypeScript failure was concrete: private chat referenced \`clubName\`, \`clubLogo\`, and \`isPremium\` without selecting them from GameState. Fixed the destructuring in \`src/app/chats/private/page.tsx\`.
 - Additional fan-page review found account-switch stale-data exposure and a failed-load state masked by the UID-scoped skeleton. Fixed with per-UID loaded state and a retryable error state.
 - New CI runs for head \`6bbbc0466db240111865a7041b51bcef66dd6758\` were queued/pending at review time: CodeQL run 52310461129, Dependency Audit 52310461076, Match ID validation 52310461023. No success is claimed yet.
+
+
+## Match Engine behavioral test expansion
+
+- Rechecked the latest completed CI for head \`d045ce7615e708a51322030cde8f4d114e83583b\`: Match ID Validation passed, CodeQL passed, Dependency Audit failed on existing dependency vulnerabilities.
+- Reviewed the shared Match Engine, autonomous league settlement, universal resolver, league standings rebuild and Pyramid Cup round progression source.
+- Existing league schedule invariants cover 56 fixtures per group, 14 rounds, 4 fixtures per round, 7 home/7 away per team, reversed second-half pairings and the canonical 840-fixture 15-group shape.
+- Existing Cup invariants cover the 56/32/16/8/4/2/1 round pairing shape, D1 opening-round rest, no byes, BO1 rounds, BO3 final, persisted result identity and fail-closed round progression.
+- Added an executable behavioral test suite that invokes \`simulateMatchCore()\` with concrete five-player snapshots. It checks repeatability for the same match identity, valid terminal score contracts for BO1/BO2/BO3 across a deterministic sample, and seed identity.
+- Added this suite to the Match Engine CI step. New head \`f10000058e1a2fb5ad9ed097aa22cc7e85d7b512\` triggered Match ID Validation run 52311945322, CodeQL run 52311945345 and Dependency Audit run 52311945340. They were pending/queued at the time of this note.
+- No gameplay rules or simulation balance values were changed; no Emulator, Production, reset, deployment or season transition was run.
