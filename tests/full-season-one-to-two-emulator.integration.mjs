@@ -6,7 +6,7 @@ import { buildBotClub } from '../src/app/actions/bot-roster.ts';
 import { calculateGroupStandings } from '../src/app/actions/season-rollover-standings.ts';
 import { getTableId } from '../src/app/lib/leagues-data.ts';
 import { buildMatchFixtureKey } from '../src/app/lib/match-fixture-identity.ts';
-import { allocateNumericMatchIds } from '../src/app/lib/match-id-allocator.ts';
+import { allocateNumericMatchIds, assertNumericMatchIdReservations } from '../src/app/lib/match-id-allocator.ts';
 import { generatePyramidCup, runPyramidCupCycle } from '../src/app/actions/cup-engine.ts';
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -69,7 +69,7 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
 
   const db = getAdminDb();
   const collections = [
-    'system_v1', 'league_tables_v2', 'league_slots_v1', 'players_v14', 'matches_v2',
+    'system_v1', 'match_id_registry_v1', 'league_tables_v2', 'league_slots_v1', 'players_v14', 'matches_v2',
     'cup_pyramid_v1', 'cup_matches', 'cup_participant_snapshots_v1',
     'league_season_archives_v1', 'league_season_rollovers_v1',
     'league_season_history_v1', 'league_slot_history_v1',
@@ -312,6 +312,15 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   const seasonOneIds = [...totalFixtures.map(fixture => fixture.matchId), ...sourceCupMatches.docs.map(doc => doc.id)];
   assert.equal(new Set(seasonOneIds).size, 959, '840 league + 119 Cup Match IDs must be globally unique');
   assert.ok(seasonOneIds.every(id => /^[1-9][0-9]*$/.test(id)));
+  const seasonOneReservations = [
+    ...totalFixtures.map(fixture => ({ fixtureKey: fixture.fixtureKey, matchId: fixture.matchId })),
+    ...sourceCupMatches.docs.map(doc => ({ fixtureKey: doc.get('fixtureKey'), matchId: doc.id })),
+  ];
+  for (let offset = 0; offset < seasonOneReservations.length; offset += 400) {
+    await assertNumericMatchIdReservations(db, seasonOneReservations.slice(offset, offset + 400));
+  }
+  const seasonOneRegistry = await db.collection('match_id_registry_v1').get();
+  assert.equal(seasonOneRegistry.size, 959, 'Season 1 league and Cup fixtures must all have allocator registry reservations');
 
   // Restore the reviewed Season 1 rollover boundary after accelerating the Cup.
   await configRef.update({
@@ -350,6 +359,15 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(s2Tables.size, 15);
   assert.equal(s2Slots.size, 120);
   assert.equal(s2Matches.size, 840);
+  const s2Ids = s2Matches.docs.map(doc => doc.id);
+  assert.ok(s2Ids.every(id => /^[1-9][0-9]*$/.test(id)));
+  assert.equal(new Set([...seasonOneIds, ...s2Ids]).size, 1799,
+    'Season 1 league + Cup and Season 2 league must share one non-overlapping numeric ID namespace');
+  const completeRegistry = await db.collection('match_id_registry_v1').get();
+  assert.equal(completeRegistry.size, 1799);
+  const sequenceAfterS2 = (await db.collection('system_v1').doc('match_id_sequence_v1').get()).data();
+  assert.equal(sequenceAfterS2.initialized, true);
+  assert.ok(BigInt(sequenceAfterS2.nextId) > 0n);
   const s2HumanSlots = s2Slots.docs.filter(doc => doc.get('occupantId') === HUMAN_ID);
   assert.equal(s2HumanSlots.length, 1);
   assert.equal(s2HumanSlots[0].get('status'), 'OCCUPIED');
