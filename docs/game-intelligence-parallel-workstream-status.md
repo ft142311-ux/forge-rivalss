@@ -222,3 +222,29 @@ Four additional domains have been added alongside Engine, League, Pyramid Cup an
 - Previous HEAD \`13f19db\`: Match ID allocator validation passed, CodeQL passed, dependency audit failed on dependency advisories.
 - Newest commits are awaiting CI. Emulator integration has not been run in this pass.
 - Beta branch only. No Production access, live data writes, season reset or deployment.
+
+## Expanded parallel audit — 8 workstreams (2026-12-28)
+
+The audit now tracks eight coordinated domains. A source guard is not equivalent to full Emulator or gameplay sign-off.
+
+| Workstream | Reviewed / strengthened | Remaining |
+|---|---|---|
+| Match Engine | Deterministic seeded simulation, result/participant checks, incomplete-roster emergency-bot behavior documented as a rules decision | Seed matrix, resolver concurrency, incomplete-roster product policy |
+| League | 15-group / 840-fixture schedule invariant; fixture identity and BO2 winner guards; terminal-state filtering in standings | Full 840-match Emulator season, crash recovery, standings/archive reconciliation |
+| Pyramid Cup | BO1/BO3, canonical IDs, persisted result validation and transactional round fencing | Full 119-fixture Emulator lifecycle, restart after every round, exactly-once prizes |
+| Tables & Schedule | Winner identity and terminal-state guards in shared standings aggregation | Reconcile active fixtures, tables and archives after interrupted settlement |
+| Team & Roster | Shared senior/youth ownership boundary; player-care actions now reject malformed/overlapping rosters rather than coercing to empty arrays | Audit every roster writer/reader, transfer locks, contracts, lineup eligibility and full roster lifecycle |
+| Infrastructure | Construction quote/finalization checks; strict shared currency parser now used for construction/acceleration balance validation | Audit every facility effect against UI and gameplay consumers; concurrency/replay Emulator tests |
+| Staff | Candidate/hiring/dismissal transactions, capacity/building prerequisites, validated staff records and salary parsing reviewed | Verify every staff bonus is applied exactly once to match/training/scouting/payroll; concurrency and payroll Emulator tests |
+| Youth Academy | Candidate identity/capacity, senior/youth ownership, promotion age, market lock and training guards reviewed | Full academy lifecycle Emulator tests, scouting cadence rule, youth career/retention and auction reconciliation |
+
+### New findings / code changes
+- FR-GI-043: paid player-care actions previously coerced malformed senior/youth rosters to empty arrays. All three actions now use the shared readManagerPlayerRosters() ownership boundary; tests cover malformed rosters and cross-roster duplicate IDs.
+- FR-GI-044: infrastructure balance parser previously accepted coercible malformed values. It now delegates to strict readCurrencyBalance(); blank strings, booleans, fractions, negatives and unsafe integers are rejected.
+- FR-GI-045: scouting can refresh candidates repeatedly because lastScoutDate is recorded but not enforced. This is documented as a low-severity product-rule decision; no cooldown has been invented.
+- Regression tests updated/added in player-care-roster-safety.test.mjs, foundation-roster-integrity.test.mjs, and infrastructure-construction.test.mjs.
+
+### Validation status
+- Changes are on feature/beta-match-supervision-numeric-ids.
+- CI for the new commits is pending; do not mark these new tests passed until the run completes.
+- No live Beta/Production records, player rosters, staff records, academy candidates, balances or construction records were changed.
