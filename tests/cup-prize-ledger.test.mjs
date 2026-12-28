@@ -51,7 +51,7 @@ test('Cup reward receipt replay rejects mismatched identity, amount, currency, t
 test('Cup prize settlement uses the replay amount instead of recording a false zero on retry', () => {
   const source = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const settlement = source.slice(start, end);
   assert.match(settlement, /resolveCupPrizeReplayAmount\(receipt/);
   assert.match(settlement, /return replayAmount/);
@@ -131,7 +131,7 @@ test('Cup champion trophy state validates canonical awards and normalizes malfor
 test('Cup prize settlement refuses malformed balances and trophy collections instead of overwriting them', () => {
   const source = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const settlement = source.slice(start, end);
 
   assert.match(settlement, /resolveCupPrizeBalance\(player\.credits, amount\)/);
