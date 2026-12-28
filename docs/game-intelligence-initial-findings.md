@@ -1176,3 +1176,36 @@ The automatic five-player fallback remains in place pending a product decision a
 - Suites: \`match-settlement-emulator.integration.test.mjs\`, \`cup-preparation-emulator.integration.test.mjs\`, and \`full-season-one-to-two-emulator.integration.mjs\`.
 - Safety: test projects are pinned to \`demo-forge-rivals-match-economy-test\`, \`demo-forge-rivals-cup-test\`, and \`demo-forge-rivals-season-lifecycle-test\`. No Beta/Production project is used. The tests seed and clean their own emulator collections.
 - Validation: workflow first execution pending. Any failure must be inspected before treating the season lifecycle as launch-ready.
+
+### FR-GI-054 — initial Season 1 Cup verifier still expected legacy textual match IDs
+
+- Severity: High (first-world publication blocker).
+- Status: fixed in source; isolated Emulator rerun pending.
+- Evidence: the first pristine-world Emulator acceptance failed with INITIAL_CUP_PAIRINGS_INVALID. verifyInitialPyramidCup() still constructed IDs such as cup_S1_R1_M01, while the Cup writer now allocates globally unique positive numeric IDs and stores the fixture identity separately in fixtureKey.
+- Correction: verify each opening pairing's allocated positive numeric matchId and non-empty fixtureKey; load the authoritative fixture by that allocated ID; verify its id, matchId, and fixtureKey agree with the bracket.
+- This is a genuine stale-contract bug, not a reason to revert the global numeric ID design.
+
+### FR-GI-055 — valid recovery left stale settlement-quarantine metadata on a finished match
+
+- Severity: Low (state/report consistency).
+- Status: fixed in source; Emulator rerun pending.
+- Evidence: the match settlement Emulator scenario intentionally quarantines a fixture after detecting a replaced participant generation, restores the original generation, then successfully settles the match. The finished match still retained settlementBlocked: true, because the successful settlement transaction did not clear the prior quarantine metadata.
+- Correction: both autonomous and universal successful settlement projections now delete settlementBlocked, settlementBlockedReason, and settlementBlockedAt in the same terminal write.
+- No settlement eligibility rule was relaxed; the quarantine must still be resolved before a result can commit.
+
+### FR-GI-056 — full-season acceptance fixture asserted that source Cup matches were absent
+
+- Severity: Low (integration test fixture defect).
+- Status: fixed in test; Emulator rerun pending.
+- Evidence: the full Season 1 → Season 2 acceptance test now seeds a complete 119-match historical Pyramid Cup, but a leftover assertion still expected the cup_matches collection to be empty immediately before Season 2 preparation.
+- Correction: assert exactly 119 Season 1 Cup fixtures exist before rollover. This aligns the test with the real rollover gate, which requires all 119 authoritative results.
+- The test still validates the complete Cup gate; it no longer contradicts its own fixture setup.
+
+### FR-GI-057 — participant-generation protection must cover both authoritative match resolvers
+
+- Severity: Medium (stale participant settlement risk).
+- Status: source and regression assertion added; CI pending.
+- Evidence: the autonomous daily worker already compared fixture-captured club generations with live profiles, but the universal/manual resolver did not. A manually triggered resolution could therefore bypass the same stale-club protection.
+- Correction: universal resolver now performs the same generation check before simulation, progression, manager XP, or settlement writes. A mismatch is quarantined with MATCH_PARTICIPANT_GENERATION_CHANGED.
+- Regression coverage asserts that both authoritative resolvers enforce the generation contract.
+- New league fixtures and calendar-repair-created fixtures capture the participant generations. Generated and repaired bot profiles receive a stable createdAt marker when missing.
