@@ -64,13 +64,11 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
           teamB: cohort.a,
         });
 
+        // In homeA, club A is home. In homeB, club A is away.
         if (homeA.winnerSide === 'home') aWinsWhenHome += 1;
-        else if (homeA.winnerSide === 'away') aWinsWhenAway += 1;
-        else draws += 1;
-
+        else if (homeA.winnerSide === 'draw') draws += 1;
         if (homeB.winnerSide === 'away') aWinsWhenAway += 1;
-        else if (homeB.winnerSide === 'home') aWinsWhenHome += 1;
-        else draws += 1;
+        else if (homeB.winnerSide === 'draw') draws += 1;
 
         homeWins += Number(homeA.winnerSide === 'home') + Number(homeB.winnerSide === 'home');
         awayWins += Number(homeA.winnerSide === 'away') + Number(homeB.winnerSide === 'away');
@@ -80,7 +78,7 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
       const aWinRate = (aWinsWhenHome + aWinsWhenAway) / total;
       const homeWinRate = homeWins / total;
       const awayWinRate = awayWins / total;
-      t.diagnostic(`${bestOf === 1 ? 'BO1' : 'BO3'} ${cohort.label}: A win rate ${(aWinRate * 100).toFixed(1)}%, home win rate ${(homeWinRate * 100).toFixed(1)}%, away win rate ${(awayWinRate * 100).toFixed(1)}%, draws ${draws}`);
+      t.diagnostic(`${bestOf === 1 ? 'BO1' : 'BO3'} ${cohort.label}: A win rate ${(aWinRate * 100).toFixed(1)}% (A home ${(aWinsWhenHome / sampleCount * 100).toFixed(1)}%, A away ${(aWinsWhenAway / sampleCount * 100).toFixed(1)}%), home win rate ${(homeWinRate * 100).toFixed(1)}%, away win rate ${(awayWinRate * 100).toFixed(1)}%, draws ${draws}`);
 
       assert.equal(homeWins + awayWins + draws, total);
       assert.ok(aWinRate >= 0 && aWinRate <= 1);
