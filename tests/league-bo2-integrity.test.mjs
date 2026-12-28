@@ -41,8 +41,10 @@ test('standings completion and rollover score extraction share the canonical BO2
 
 test('season recovery and rollover preflight reject partial BO2 results', () => {
   const recovery = read('../src/app/actions/season-recovery-core.ts');
+  const archiveRecovery = read('../src/app/actions/season-recovery.ts');
   const preflight = read('../src/app/actions/season-rollover-preflight.ts');
   assert.ok(recovery.includes('isValidBo2SeriesResult({'));
+  assert.ok(archiveRecovery.includes('isValidBo2SeriesResult({ homeScore: home, awayScore: away, winnerSide }'));
   assert.ok(preflight.includes('const validBo2Result = isValidBo2SeriesResult({'));
   assert.ok(preflight.includes('if (!finished || !validBo2Result) invalidMatches.push(match.id)'));
 });
