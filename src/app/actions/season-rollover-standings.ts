@@ -1,4 +1,5 @@
 import { isValidMatchSeriesResult } from '@/app/lib/match-series-progress';
+import { isValidBo2ParticipantResult } from '@/app/lib/match-result-validation';
 type TeamRow = Record<string, any>;
 
 function compareTeams(a: TeamRow, b: TeamRow) {
@@ -72,6 +73,12 @@ export function hasCompleteCanonicalFixtureSet(fixtures: any[], teamsPerGroup = 
     const status = String(fixture?.status || '').toLowerCase();
     const winnerSide = homeScore === awayScore ? 'draw' : homeScore > awayScore ? 'home' : 'away';
     return isValidMatchSeriesResult(2, { a: homeScore, b: awayScore }, winnerSide) &&
+      isValidBo2ParticipantResult({
+        homeScore, awayScore,
+        homeId: String(fixture?.homeId || ''),
+        awayId: String(fixture?.awayId || ''),
+        winnerId: fixture?.winnerId,
+      }) &&
       fixture?.isFinished === true &&
       (fixture?.status === undefined || status === 'finished' || status === 'completed');
   });
@@ -529,7 +536,13 @@ export function calculateGroupStandings(
     const homeScore = Number(fixture.score?.home ?? fixture.seriesScore?.home ?? fixture.scoreA);
     const awayScore = Number(fixture.score?.away ?? fixture.seriesScore?.away ?? fixture.scoreB);
     const winnerSide = homeScore === awayScore ? 'draw' : homeScore > awayScore ? 'home' : 'away';
-    if (!isValidMatchSeriesResult(2, { a: homeScore, b: awayScore }, winnerSide)) continue;
+    if (!isValidMatchSeriesResult(2, { a: homeScore, b: awayScore }, winnerSide) ||
+        !isValidBo2ParticipantResult({
+          homeScore, awayScore,
+          homeId: String(fixture?.homeId || ''),
+          awayId: String(fixture?.awayId || ''),
+          winnerId: fixture?.winnerId,
+        })) continue;
 
     home.matchesPlayed++;
     away.matchesPlayed++;
