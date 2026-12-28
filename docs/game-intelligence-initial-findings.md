@@ -845,3 +845,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: ordinary \`matches_v2\` league fixtures are now rejected by the report-only resolver unless the call is explicitly fenced by the season rollover lease. Cup/other match modes remain routed through the shared Universal Match Core. Season recovery retains its lock-fenced path.
 - Regression coverage: \`tests/match-result-validation.test.mjs\` asserts the league guard and the rollover-lock exception. The test is included in Match Engine CI.
 - Remaining validation: run the existing disposable Emulator match-settlement integration suite and add a focused concurrent resolver/worker test before claiming the race case is fully proven. No live Beta/Production match or data was modified.
+
+
+
+### FR-GI-035 — rollover preflight did not verify persisted winner identity
+
+- Severity: Medium (competition integrity).
+- Status: confirmed read-only validation gap; helper and regression tests added, CI pending.
+- Evidence: the Season 1 → Season 2 preflight validated BO2 scores but inferred the winner side solely from the score. It did not reject a persisted \`winnerId\` pointing to the losing participant or an unrelated club. Such a contradictory report could pass the preflight's completed-match check even though later consumers might trust \`winnerId\`.
+- Correction: \`isCanonicalFinishedLeagueMatchResult()\` now accepts only terminal finished/completed status plus a valid BO2 score; when \`winnerId\` is present, it must match the score-derived participant. Draws cannot carry a winner ID. Legacy results without a winnerId remain accepted if their terminal state and BO2 score are valid.
+- Regression coverage: \`tests/season-rollover-preflight-integrity.test.mjs\` covers valid BO2 scores, partial/overlong scores, stale status, correct/foreign/contradictory winner IDs and draw metadata. Added to Match ID validation CI.
+- Scope: read-only preflight only. No match documents, standings or season data were modified.
