@@ -828,3 +828,5 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression coverage: \`tests/season-rollover-standings.test.mjs\` now tests all six invalid score shapes and the three valid BO2 outcomes. Its canonical fixture generator now uses valid BO2 scores.
 - No existing match documents were rewritten. Invalid historical results now fail closed and require reviewed recovery rather than being silently counted.
 
+- Follow-up scope expanded: the same shared BO2 predicate is now used by \`season-recovery-core.ts\`, \`season-rollover.ts\` score extraction, and \`season-rollover-preflight.ts\`. Diagnostic scripts \`audit-season1-all-groups.cjs\` and \`check-all-s1-standings.cjs\` were aligned so their reports do not treat partial series as completed matches. The recovery-core test that previously accepted 2-1 now rejects it and explicitly accepts 2-0, 1-1 and 0-2.
+- Added \`tests/league-bo2-integrity.test.mjs\` and included it, the standings suite and recovery-core suite in CI coverage.
