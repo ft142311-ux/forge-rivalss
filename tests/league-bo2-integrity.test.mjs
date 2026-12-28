@@ -29,7 +29,8 @@ test('BO2 canonical results are only 2-0, 1-1 draw, or 0-2', () => {
 
 test('autonomous standings rebuild rejects invalid finished BO2 reports', () => {
   const source = read('../src/app/actions/autonomous-cycle.ts');
-  assert.ok(source.includes('return !isValidBo2SeriesResult({'));
+  assert.ok(source.includes('return !isValidBo2ParticipantResult({'));
+  assert.ok(source.includes('winnerId: match.winnerId'));
 });
 
 test('standings completion and rollover score extraction share the canonical BO2 validator', () => {
