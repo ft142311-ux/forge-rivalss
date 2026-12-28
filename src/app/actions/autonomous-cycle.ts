@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { clampNumber } from '@/app/lib/numeric-utils';
 import { isPlayerSkillKey } from '@/game/player-skills';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
-import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';
+import { isValidBo2SeriesResult, isValidBo2ParticipantResult } from '@/app/lib/match-result-validation';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { resolveMatchInjury } from '@/app/lib/player-injury-rules';
@@ -118,10 +118,12 @@ export async function rebuildLeagueTablesFromFinishedMatches(db: any, currentSea
   const invalidFinishedMatches = finishedMatchDocs.filter((match: any) => {
     const home = Number(match.score?.home ?? match.seriesScore?.home ?? match.scoreA);
     const away = Number(match.score?.away ?? match.seriesScore?.away ?? match.scoreB);
-    return !isValidBo2SeriesResult({
+    return !isValidBo2ParticipantResult({
       homeScore: home,
       awayScore: away,
-      winnerSide: home === away ? 'draw' : home > away ? 'home' : 'away',
+      homeId: String(match.homeId || ''),
+      awayId: String(match.awayId || ''),
+      winnerId: match.winnerId,
     }) || (match.status !== undefined && String(match.status).toLowerCase() !== 'finished');
   });
   if (invalidFinishedMatches.length) {
