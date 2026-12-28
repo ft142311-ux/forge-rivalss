@@ -343,3 +343,23 @@ test('partial and overlong BO2 reports never contribute to standings points or m
     assert.equal(away.points, 0, scoreA + '-' + scoreB);
   }
 });
+
+test('standings rebuild excludes score-valid fixtures whose persisted winner contradicts participants', () => {
+  const fixtures = completeFixtures();
+  const valid = fixtures[0];
+  valid.winnerId = valid.homeId;
+  assert.equal(hasCompleteCanonicalFixtureSet(fixtures), true);
+
+  const contradictory = completeFixtures();
+  contradictory[0].winnerId = contradictory[0].awayId;
+  assert.equal(hasCompleteCanonicalFixtureSet(contradictory), false);
+
+  const stats = Object.fromEntries(Object.entries(idsByRank).map(([rank, id]) => [id, {
+    id, rank: Number(rank), matchesPlayed: 0, wins: 0, draws: 0, losses: 0, points: 0, diff: 0,
+  }]));
+  const rows = calculateGroupStandings(stats, contradictory);
+  const byId = new Map(rows.map(row => [row.id, row]));
+  assert.equal(byId.get(contradictory[0].homeId).matchesPlayed, 13);
+  assert.equal(byId.get(contradictory[0].awayId).matchesPlayed, 13);
+  assert.equal(byId.get(contradictory[0].homeId).points, 39);
+});
