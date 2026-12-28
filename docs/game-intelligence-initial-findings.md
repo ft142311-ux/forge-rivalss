@@ -814,3 +814,17 @@ The automatic five-player fallback remains in place pending a product decision a
 - Updated these test contracts and added the Cup prize idempotency/ledger suites to CI.
 - The corrected combined test block has not yet completed on the latest head. No CI success is claimed.
 - CodeQL succeeded on the previous head. Dependency audit remains failing due to the already documented dependency advisories.
+
+
+
+### FR-GI-031 — league rollover accepted incomplete or overlong BO2 scores
+
+- Severity: High (competition integrity).
+- Status: confirmed source-level defect; fixed in active standings preflight and autonomous table rebuild guard; regression coverage added.
+- Affected systems: Match Engine result contract, league match settlement, standings rebuild, season rollover.
+- Evidence: the league is BO2 (exactly two games), but \`hasCompleteCanonicalFixtureSet()\` and the autonomous finished-match guard previously checked only that each side's score was an integer from 0 to 2 and that the score was not 0-0. This incorrectly accepted partial scores such as 1-0 / 0-1 and overlong scores such as 2-1 / 1-2 / 2-2 as completed league results.
+- Impact: an invalid persisted report could be counted in standings and potentially pass the final rollover standings gate.
+- Correction: both guards now use the shared BO2 result contract. Valid completed scores are only 2-0, 1-1 draw, or 0-2. Partial, overlong, impossible scores and contradictory winner metadata at the validation boundary are rejected.
+- Regression coverage: \`tests/season-rollover-standings.test.mjs\` now tests all six invalid score shapes and the three valid BO2 outcomes. Its canonical fixture generator now uses valid BO2 scores.
+- No existing match documents were rewritten. Invalid historical results now fail closed and require reviewed recovery rather than being silently counted.
+
