@@ -45,6 +45,8 @@ test('season recovery and rollover preflight reject partial BO2 results', () => 
   const preflight = read('../src/app/actions/season-rollover-preflight.ts');
   assert.ok(recovery.includes('isValidBo2SeriesResult({'));
   assert.ok(archiveRecovery.includes('isValidBo2SeriesResult({ homeScore: home, awayScore: away, winnerSide }'));
-  assert.ok(preflight.includes('const validBo2Result = isValidBo2SeriesResult({'));
-  assert.ok(preflight.includes('if (!finished || !validBo2Result) invalidMatches.push(match.id)'));
+  assert.ok(preflight.includes('export function isCanonicalFinishedLeagueMatchResult('));
+  assert.ok(preflight.includes('if (!isCanonicalFinishedLeagueMatchResult(m)) invalidMatches.push(match.id)'));
+  assert.ok(preflight.includes('winnerId === homeId'));
+  assert.ok(preflight.includes('winnerId === awayId'));
 });
