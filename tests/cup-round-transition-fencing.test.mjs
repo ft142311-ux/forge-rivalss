@@ -83,8 +83,8 @@ test('existing next-round cup fixtures must match the complete immutable match c
 
 test('Cup progression rejects foreign winners and requires the final result before prize settlement', () => {
   const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
-  assert.match(cycle, /isValidPyramidCupWinner\(match, homeId, awayId\)/);
-  assert.match(cycle, /throw new Error\('CUP_MATCH_WINNER_INVALID'\)/);
+  assert.match(cycle, /isCanonicalFinishedCupMatchResult\(match, round, homeId, awayId\)/);
+  assert.match(cycle, /throw new Error\('CUP_MATCH_RESULT_INVALID'\)/);
   assert.match(cycle, /throw new Error\('CUP_FINAL_RESULT_INVALID'\)/);
   const finalResultCommit = cycle.indexOf('const finalRoundCommitted = await commitCupRoundState(db, cup.ref, round, pairings)');
   const championSettlement = cycle.indexOf("payCupPrize(db, season, winnerTeam, 'champion', expectedFinal)");
