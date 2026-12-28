@@ -922,3 +922,16 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression coverage: \`tests/match-result-validation.test.mjs\` covers correct, losing-side, foreign, absent and draw winner IDs, plus identical participant IDs.
 - Separate operational note: the narrow \`recoverStuckSeason1MatchAction()\` intentionally marks a recovered fixture finished while explicitly skipping player progression, club credits and economy ledger effects. It is a targeted sporting-result recovery path, not a full settlement replay. Do not treat its result as proof that all settlement side effects were applied; a future recovery workflow should reconcile or explicitly preserve this distinction.
 - No live season, standings or player data were modified.
+
+
+
+### FR-GI-040 — Match Engine silently fills incomplete team snapshots with emergency bot players
+
+- Severity: Medium (sporting integrity; product-policy decision required).
+- Status: confirmed behavior; intentionally not changed pending explicit competition rules.
+- Evidence: \`buildMatchTeamSnapshot()\` selects available lineup players and then fills remaining places from the club's owned roster. \`calculateTeamModel()\` then deterministically pads any remaining positions up to five using \`createDeterministicBotSquad(..., 25)\`, marking those entries with \`isEmergencySubstitute: true\` and \`substitutionReason: 'incomplete-roster'\`.
+- Positive property: the fallback is deterministic, does not replace valid real players, and avoids a simulation crash.
+- Risk: the Match Engine does not itself distinguish a system-owned bot club from a registered human club with an incomplete eligible roster. A league/cup fixture can therefore be simulated with synthetic emergency players rather than being rejected or handled by an explicit forfeit/substitution rule.
+- Required product decision: define whether emergency substitutes are permitted in official League/Cup matches, which competitions may use them, maximum count, rating/contract treatment, report visibility and whether the match should instead be postponed/forfeited. Until then, preserve current behavior and do not silently change sporting rules.
+- Recommended next technical step after policy approval: add a preflight result describing eligible real-player count and emergency-substitute count; enforce the selected policy in the authoritative resolver before simulation; expose substitute identities in match reports; add League/Cup/Friendly/Trial regression coverage.
+- No match results or player rosters were modified.
