@@ -1153,3 +1153,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: capture the initial played-game count once and number each newly simulated game as \`initialPlayedGames + index + 1\`. The BO3 early-stop fix remains in place.
 - Regression: deterministic tests now assert sequential game numbers for fresh BO1/BO2/BO3 and resumed BO3 from an existing 1-0 score.
 - No persisted game results were rewritten.
+
+
+
+### FR-GI-052 — Match Engine player combat scoreboard reconciles with map kill totals
+
+- Severity: Informational (regression coverage).
+- Status: CI verified.
+- Evidence: a deterministic sample of 18 BO3 simulations now checks each generated map's five-player home and away scoreboards against the authoritative team kill score.
+- Assertions: home player kills sum to home map kills; away player kills sum to away map kills; home player deaths sum to away map kills; away player deaths sum to home map kills.
+- Result: all assertions passed in Match ID Validation run \`52313722046\`.
+- Scope: this validates combat scoreboard aggregation only; it does not yet validate every XP/gold/MVP/report projection or persisted Firestore settlement.
