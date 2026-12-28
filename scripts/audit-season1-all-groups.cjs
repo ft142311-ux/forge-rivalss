@@ -12,7 +12,7 @@ const groups = [];
 for (let level = 1; level <= 4; level++) for (let group = 1; group <= 2 ** (level - 1); group++) groups.push({ level, group, key: `D${level}-G${group}` });
 function normalize(v) { if (v === undefined) return null; if (v === null || typeof v !== 'object') return v; if (v instanceof Date) return v.toISOString(); if (typeof v.toDate === 'function') return v.toDate().toISOString(); if (Array.isArray(v)) return v.map(normalize); const o={}; for (const [k,x] of Object.entries(v)) o[k]=normalize(x); return o; }
 function finished(m) { return m.isFinished === true && (m.status === undefined || String(m.status).toLowerCase() === 'finished'); }
-function score(m) { const h=Number(m.score?.home ?? m.seriesScore?.home ?? m.scoreA), a=Number(m.score?.away ?? m.seriesScore?.away ?? m.scoreB); return Number.isInteger(h)&&Number.isInteger(a)&&h>=0&&a>=0&&h<=2&&a<=2&&(h!==0||a!==0) ? [h,a] : null; }
+function score(m) { const h=Number(m.score?.home ?? m.seriesScore?.home ?? m.scoreA), a=Number(m.score?.away ?? m.seriesScore?.away ?? m.scoreB); return Number.isInteger(h)&&Number.isInteger(a)&&h>=0&&a>=0&&h<=2&&a<=2&&h+a===2 ? [h,a] : null; }
 function compare(a,b) { return b.points-a.points || b.diff-a.diff || b.wins-a.wins || String(a.name||a.id).localeCompare(String(b.name||b.id)) || a.id.localeCompare(b.id); }
 async function main() {
  const [cfg, tablesSnap, matchesSnap, slotsSnap] = await Promise.all([
