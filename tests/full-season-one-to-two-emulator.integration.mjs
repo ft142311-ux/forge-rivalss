@@ -34,7 +34,7 @@ function buildFixtures(level, group) {
       const lowerRankWins = fixture.home.rank < fixture.away.rank;
       const score = lowerRankWins ? { home: 2, away: 0 } : { home: 0, away: 2 };
       return {
-        matchId: '',
+        matchId: `pending_S1_D${level}_G${group}_M${String(index + 1).padStart(2, '0')}`,
         fixtureKey: buildMatchFixtureKey('league', [1, 'ALPHA', level, group, fixture.tour, fixture.home.rank, fixture.away.rank]),
         season: 1,
         version: 140,
