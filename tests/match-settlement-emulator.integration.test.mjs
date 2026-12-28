@@ -127,6 +127,7 @@ test('daily league settlement recovers a generation-quarantined fixture and atom
     import('firebase-admin/firestore'),
     import('../src/lib/firebase-admin.ts'),
     import('../src/app/actions/autonomous-cycle.ts'),
+    import('../src/app/actions/universal-match-resolver.ts'),
     import('../src/app/lib/match-simulation.ts'),
   ]);
 
