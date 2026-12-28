@@ -164,6 +164,10 @@ test('neutral equal-strength cohorts do not retain a systematic home-side skew',
   for (const bestOf of [1, 3]) {
     const sampleCount = 2000;
     let homeWins = 0;
+    let homeFirstPickWins = 0;
+    let awayFirstPickWins = 0;
+    let homeFirstPickCount = 0;
+    let awayFirstPickCount = 0;
     for (let index = 0; index < sampleCount; index += 1) {
       const result = simulateMatchCore({
         matchId: `NEUTRAL_SIDE_${bestOf}_${String(index).padStart(5, '0')}`,
@@ -172,10 +176,18 @@ test('neutral equal-strength cohorts do not retain a systematic home-side skew',
         bestOf,
         homeAdvantageMultiplier: 1,
       });
-      homeWins += Number(result.winnerSide === 'home');
+      const homeWon = result.winnerSide === 'home';
+      homeWins += Number(homeWon);
+      if (result.draft.firstPickSide === 'home') {
+        homeFirstPickCount += 1;
+        homeFirstPickWins += Number(homeWon);
+      } else {
+        awayFirstPickCount += 1;
+        awayFirstPickWins += Number(homeWon);
+      }
     }
     const homeWinRate = homeWins / sampleCount;
-    t.diagnostic(`Neutral ${bestOf === 1 ? 'BO1' : 'BO3'} equal-strength home win rate: ${(homeWinRate * 100).toFixed(2)}%`);
+    t.diagnostic(`Neutral ${bestOf === 1 ? 'BO1' : 'BO3'}: home win rate ${(homeWinRate * 100).toFixed(2)}%; first pick home ${homeFirstPickCount}/${sampleCount}, away ${awayFirstPickCount}/${sampleCount}; home wins when first pick home ${homeFirstPickWins}/${homeFirstPickCount}, when first pick away ${awayFirstPickWins}/${awayFirstPickCount}`);
     assert.ok(homeWinRate >= 0.45 && homeWinRate <= 0.55,
       `neutral equal-strength ${bestOf === 1 ? 'BO1' : 'BO3'} home win rate ${(homeWinRate * 100).toFixed(2)}% is outside 45–55%`);
   }
