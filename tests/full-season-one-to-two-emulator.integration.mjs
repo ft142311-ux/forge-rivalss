@@ -342,6 +342,57 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
 
   assert.equal(sourceCupMatches.size, 119, 'Season 1 must retain all 119 authoritative completed Cup fixtures before rollover');
 
+  // Fault-inject a process interruption after the first 400-match archive
+  // chunk. The parent manifest must remain durable and the next invocation
+  // must reconstruct the missing 440 children without consulting live results.
+  const originalRunTransaction = db.runTransaction;
+  let archivedChildWrites = 0;
+  let archiveInterruptionInjected = false;
+  db.runTransaction = function (updateFunction, options) {
+    return originalRunTransaction.call(db, tx => {
+      const guardedTx = new Proxy(tx, {
+        get(target, property) {
+          if (property === 'set') {
+            return (ref, data, writeOptions) => {
+              if (String(ref?.path || '').startsWith('league_season_archives_v1/S1/matches/')) {
+                archivedChildWrites += 1;
+                if (!archiveInterruptionInjected && archivedChildWrites === 401) {
+                  archiveInterruptionInjected = true;
+                  throw new Error('TEST_INJECTED_ARCHIVE_CHUNK_INTERRUPTION');
+                }
+              }
+              return target.set(ref, data, writeOptions);
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      return updateFunction(guardedTx);
+    }, options);
+  };
+  let interruptedPreparation;
+  try {
+    interruptedPreparation = await ensureSeasonCalendar(2);
+  } catch (error) {
+    interruptedPreparation = { success: false, error: String(error?.message || error) };
+  } finally {
+    db.runTransaction = originalRunTransaction;
+  }
+  assert.equal(archiveInterruptionInjected, true, 'the test must interrupt the second archive child chunk');
+  assert.equal(interruptedPreparation.success, false, JSON.stringify(interruptedPreparation));
+  const [partialArchive, partialChildren, partialPlan] = await Promise.all([
+    db.collection('league_season_archives_v1').doc('S1').get(),
+    db.collection('league_season_archives_v1').doc('S1').collection('matches').get(),
+    db.collection('league_season_rollovers_v1').doc('S2').get(),
+  ]);
+  assert.equal(partialArchive.get('status'), 'preparing');
+  assert.equal(partialArchive.get('matchManifest').length, 840);
+  assert.equal(partialChildren.size, 400, 'exactly the first archive chunk should survive the injected interruption');
+  assert.equal(partialPlan.exists, false, 'the rollover plan must not publish before archive recovery completes');
+
+  // Resume from the immutable manifest. No live match result is re-simulated
+  // and no second reward can be granted when the interrupted rollover retries.
   const prepared = await ensureSeasonCalendar(2);
   assert.equal(prepared.success, true, JSON.stringify(prepared));
   assert.equal(prepared.prepared, true);
