@@ -1303,3 +1303,21 @@ The automatic five-player fallback remains in place pending a product decision a
 - Status: committed; CI pending; gameplay policy remains open.
 - Added a regression proving that a one-player roster deterministically receives four synthetic substitutes, retains the real player, uses unique IDs, and marks each substitute with isEmergencySubstitute and substitutionReason=incomplete-roster.
 - This makes the current fallback behavior explicit and testable. It does not decide whether human-controlled incomplete clubs should be allowed to play; that remains a product rule and no gameplay behavior was changed.
+
+
+### FR-GI-068 — paired home-advantage test initially attributed swapped-side wins to the wrong club
+
+- Severity: Medium (test measurement validity; no production gameplay defect established).
+- Status: corrected; rerun pending.
+- Evidence: the first home-advantage job passed, but its diagnostic reported a 100% win rate for club A in all cohorts. Review showed the test counted a home win by club B in the side-swapped fixture as a win by club A.
+- Correction: count club A as winning only when it wins at home in the first fixture or wins away in the swapped fixture. Report A's home and away win rates separately.
+- The earlier 100% club-A diagnostic is invalid and must not be used for balance decisions. Aggregate home/away win rates were separately calculated but still require a corrected paired-cohort rerun.
+- No Match Engine gameplay code or home advantage multiplier was changed.
+
+### FR-GI-069 — latest CI state after paired-metric correction
+
+- Commit: bd94b294e0cae3b560209fc28c25cf0e84ad0cfe.
+- CodeQL: in progress at review time.
+- Match ID allocator validation, isolated season/match Emulator acceptance, and dependency audit: queued at review time.
+- Previous commit 69c1569326035cb58b73eddb282bcb43db14e00f had CodeQL, Match ID validation, and Emulator acceptance pass; dependency audit failed.
+- Previous Emulator run passed both new engine jobs and the 840-fixture season matrix. The home-advantage metric correction is awaiting a fresh run.
