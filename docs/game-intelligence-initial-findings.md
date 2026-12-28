@@ -1128,3 +1128,16 @@ The automatic five-player fallback remains in place pending a product decision a
 - CI: added the suite to the Match Engine validation step in \`.github/workflows/match-id-allocator-validation.yml\`.
 - Validation boundary: CI for the new head is pending. No claim is made that the test passed before the workflow completes.
 - No simulation formulas, match rules, saved results, or live game data were changed.
+
+
+
+### FR-GI-050 — BO3 Match Engine continued simulating after a team had already won the series
+
+- Severity: High (authoritative match-result correctness).
+- Status: fixed in source; CI pending.
+- Evidence: \`simulateMatchCore()\` calculated the number of remaining BO3 games once before entering its game loop. It did not stop the loop when either side reached two wins. A team could therefore win two games, then the engine would simulate a third game anyway; this could produce an impossible terminal score such as 3-0 or 3-1, which the shared series validator correctly rejects.
+- Detection: the new executable deterministic Match Engine regression suite failed on a real BO3 seed during CI. The same run passed 20 of 21 focused tests; the failure was specifically the BO3 terminal series contract.
+- Correction: the Match Engine now checks the BO3 win threshold before each additional game and stops as soon as either team reaches two wins. BO2 remains fixed-length and BO1 remains one game.
+- Regression: \`tests/match-engine-determinism.test.mjs\` exercises multiple deterministic seeds for BO1/BO2/BO3 and validates the terminal series score and game count.
+- CI: new Match ID Validation, CodeQL and Dependency Audit runs were queued for commit \`7c79c3f975a093f8e13dd3d65afeac9b14d4f474\`; no pass is claimed yet.
+- No persisted matches, standings, rewards or live game data were changed.
