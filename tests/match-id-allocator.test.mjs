@@ -318,6 +318,8 @@ test('Pyramid Cup opening round and later rounds allocate shared numeric public 
   assert.match(cup, /id: pairing\.matchId, matchId: pairing\.matchId, fixtureKey: pairing\.fixtureKey/);
   assert.match(cup, /CUP_STAGE_PUBLIC_MATCH_ID_INVALID/);
   assert.match(cup, /CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL/);
+  assert.equal((cup.match(/!\\/\\^\\[1-9\\]\\[0-9\\]\\*\\$\\/\\.test\\(pairing\\.matchId\\)/g) || []).length, 3,
+    'Cup initialization, prepared-fixture validation and recovery must all reject zero/leading-zero IDs');
 });
 
 test('Pyramid Cup overdue-match handling never manufactures a score or winner', () => {
