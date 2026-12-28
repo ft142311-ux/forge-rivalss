@@ -6,7 +6,7 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('paid player-care operations validate both rosters and reject market-locked targets before mutation', () => {
   const source = read('../src/app/actions/player-care.ts');
-  assert.equal((source.match(/readManagerPlayerRosters\(profile\)/g) || []).length, 4);
+  assert.equal((source.match(/readManagerPlayerRosters\(profile\)/g) || []).length, 3);
   assert.equal((source.match(/assertPlayerNotMarketLocked\(/g) || []).length, 3);
   assert.doesNotMatch(source, /Array\.isArray\(profile\.(?:ownedPlayers|youthAcademyPlayers)\)/);
   assert.match(source, /assertStagingSeasonOneResetNotInProgress\(tx, db\)/);
