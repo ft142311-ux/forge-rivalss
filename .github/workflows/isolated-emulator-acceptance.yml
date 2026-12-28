@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  match-engine-series-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Simulate terminal BO1 BO2 BO3 series and resume BO3
+        run: node --conditions=react-server --import tsx --test tests/match-engine-series-matrix.test.mjs
+
   match-series-formats-release-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
