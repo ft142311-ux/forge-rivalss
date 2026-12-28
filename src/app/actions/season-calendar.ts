@@ -1724,7 +1724,7 @@ export async function ensureSeasonCalendar(
   let pristineFirstWorld = false;
   if (!configSnap.exists) {
     const [system, tables, slots, matches, players, cupBrackets, cupMatches] = await Promise.all([
-      db.collection('system_v1').limit(1).get(),
+      db.collection('system_v1').get(),
       db.collection('league_tables_v2').limit(1).get(),
       db.collection('league_slots_v1').limit(1).get(),
       db.collection('matches_v2').limit(1).get(),
@@ -1732,8 +1732,15 @@ export async function ensureSeasonCalendar(
       db.collection('cup_pyramid_v1').limit(1).get(),
       db.collection(MATCH_COLLECTIONS.cup).limit(1).get(),
     ]);
-    pristineFirstWorld = [system, tables, slots, matches, players, cupBrackets, cupMatches]
-      .every((snapshot: any) => snapshot.empty === true || snapshot.size === 0);
+    // The global Match ID allocator may be initialized before the first
+    // canonical season_config. Its sequence document alone is infrastructure,
+    // not evidence of an existing game world.
+    const systemContainsOnlyAllocator = system.docs.every((doc: any) =>
+      doc.id === 'match_id_sequence_v1'
+    );
+    pristineFirstWorld = systemContainsOnlyAllocator &&
+      [tables, slots, matches, players, cupBrackets, cupMatches]
+        .every((snapshot: any) => snapshot.empty === true || snapshot.size === 0);
     if (!pristineFirstWorld) {
       return {
         success: false,
