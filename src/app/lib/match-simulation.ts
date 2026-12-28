@@ -262,6 +262,12 @@ function addTimeline(events:MatchTimelineEvent[],minute:number,type:MatchTimelin
   events.push({minute:fmtMinute(minute),type,text,score:`${state.kills[0]}:${state.kills[1]}`});
 }
 
+/** Keep map control zero-sum so the complementary control invariant is valid for both sides. */
+function shiftControl(state: GameState, side: 0 | 1, delta: number) {
+  state.control[side] += delta;
+  state.control[1 - side] -= delta;
+}
+
 function addFinishTimeline(events:MatchTimelineEvent[], minute:number, winnerName:string, state:GameState){
   events.push({
     minute:fmtMinute(minute),
@@ -296,7 +302,7 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
     if(chance(seed,`fight:${minute}`,fightChance)){
       const atk=players[active],def=players[1-active],actor=pickActor(atk,seed,`actor:${minute}`),target=pickActor(def,seed,`target:${minute}`);const actorPower=actor.power*(.86+roleImpact(actor)/500)*(1+(model.strategy.aggression==='high'?.025:model.strategy.aggression==='low'?-.02:0));const targetPower=target.power*(.86+(num(playerStats(target.player).positioning)+num(playerStats(target.player).mapawareness))/430);const p=clampNumber(.50+(actorPower-targetPower)/Math.max(55,actorPower+targetPower)+(model.strategy.profile.risk-opp.strategy.profile.risk)*.02+visionDiff*(active===0?1:-1),.16,.84);
       if(chance(seed,`kill:${minute}`,p)){
-        actor.kills++;target.deaths++;state.kills[active]++;state.gold[active]+=300;actor.gold+=300;actor.xp+=240;target.xp+=90;state.momentum[active]+=7;state.momentum[1-active]-=5;state.control[active]+=2.2;state.control[1-active]-=2.2;state.damage[active]+=actor.power*1.4;actor.rating+=.34;actor.impact+=12;target.rating-=.24;target.impact-=6;actor.damage+=Math.round(actor.power*between(seed,`dmg:${minute}`,20,38));
+        actor.kills++;target.deaths++;state.kills[active]++;state.gold[active]+=300;actor.gold+=300;actor.xp+=240;target.xp+=90;state.momentum[active]+=7;state.momentum[1-active]-=5;shiftControl(state, active, 2.2);state.damage[active]+=actor.power*1.4;actor.rating+=.34;actor.impact+=12;target.rating-=.24;target.impact-=6;actor.damage+=Math.round(actor.power*between(seed,`dmg:${minute}`,20,38));
         // Record the first kill before resolving a possible follow-up kill.
         // Each timeline row must reflect the score at that exact event.
         addTimeline(events,minute,'kill',`${eventName(actor)} ликвидирует ${eventName(target)} и получает преимущество.`,state);
@@ -333,11 +339,11 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
         }
         for(const ally of atk)if(ally!==actor&&chance(seed,`assist:${minute}:${ally.role}`,actor.role==='Carry'?.62:.76)){ally.assists++;ally.rating+=.07;ally.impact+=4;}
       }else if(chance(seed,`save:${minute}`,model.strategy.pressing==='high'?.25:.30)){
-        const saver=atk.find(p=>p.role==='Support'||p.role==='Tank')||atk[0];saver.assists++;saver.rating+=.16;saver.impact+=5;state.momentum[active]+=2;state.control[active]+=1;addTimeline(events,minute,'save',`${eventName(saver)} спасает союзника и срывает атаку.`,state);
+        const saver=atk.find(p=>p.role==='Support'||p.role==='Tank')||atk[0];saver.assists++;saver.rating+=.16;saver.impact+=5;state.momentum[active]+=2;shiftControl(state, active, 1);addTimeline(events,minute,'save',`${eventName(saver)} спасает союзника и срывает атаку.`,state);
       }
     }
     if(chance(seed,`objective:${minute}`,phase==='early'?.025:phase==='mid'?.07:.10)){
-      const objPower=[0,1].map(s=>{const m=s===0?home:away;return dyn[s]*(m.objective/Math.max(1,(s===0?away:home).objective))**.15;});const winner=objPower[0]===objPower[1]?(chance(seed,`obj-tiebreak:${minute}`,0.5)?0:1):(objPower[0]>objPower[1]?0:1);if(chance(seed,`objwin:${minute}`,clampNumber(.50+(objPower[winner]-objPower[1-winner])/Math.max(1,objPower[0]+objPower[1]),.45,.90))){state.objectives[winner]++;state.gold[winner]+=550;state.control[winner]+=4;state.momentum[winner]+=4;const actor=pickActor(players[winner],seed,`objactor:${minute}`);actor.impact+=8;actor.rating+=.12;addTimeline(events,minute,'objective',`${eventName(actor)} ведёт команду к ключевому объекту карты.`,state);}}
+      const objPower=[0,1].map(s=>{const m=s===0?home:away;return dyn[s]*(m.objective/Math.max(1,(s===0?away:home).objective))**.15;});const winner=objPower[0]===objPower[1]?(chance(seed,`obj-tiebreak:${minute}`,0.5)?0:1):(objPower[0]>objPower[1]?0:1);if(chance(seed,`objwin:${minute}`,clampNumber(.50+(objPower[winner]-objPower[1-winner])/Math.max(1,objPower[0]+objPower[1]),.45,.90))){state.objectives[winner]++;state.gold[winner]+=550;shiftControl(state, winner as 0 | 1, 4);state.momentum[winner]+=4;const actor=pickActor(players[winner],seed,`objactor:${minute}`);actor.impact+=8;actor.rating+=.12;addTimeline(events,minute,'objective',`${eventName(actor)} ведёт команду к ключевому объекту карты.`,state);}}
     // Neutral jungle camps: the jungler's ganking/objective-control skills and
     // team map pressure matter, while rewards stay bounded and deterministic.
     if(minute>=3&&minute%3===0&&chance(seed,`jungle-camp:${minute}`,0.72)){
@@ -348,7 +354,7 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
       });
       const side=(campScores[0]===campScores[1]?(chance(seed,`jungle-side:${minute}`,0.5)?0:1):(chance(seed,`jungle-side:${minute}`,campScores[0]/Math.max(1,campScores[0]+campScores[1]))?0:1));
       const jungler=players[side].find(p=>p.role==='Jungler')||pickActor(players[side],seed,`camp-fallback:${minute}:${side}`);
-      state.jungleCamps[side]++;state.gold[side]+=180;state.control[side]+=1.5;state.momentum[side]+=1;
+      state.jungleCamps[side]++;state.gold[side]+=180;shiftControl(state, side as 0 | 1, 1.5);state.momentum[side]+=1;
       jungler.jungleCamps++;jungler.gold+=180;jungler.xp+=150;jungler.impact+=3;jungler.rating+=.035;
       addTimeline(events,minute,'jungle',`${eventName(jungler)} забирает нейтральный лагерь и усиливает экономику команды.`,state);
     }
@@ -365,7 +371,7 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
       }
     }
     if(chance(seed,`tower:${minute}`,phase==='mid'?.035:.065)){
-      const siege=[0,1].map(s=>dyn[s]*(s===0?home:away).tower/100);const winner=siege[0]===siege[1]?(chance(seed,`tower-tiebreak:${minute}`,0.5)?0:1):(siege[0]>siege[1]?0:1);if(chance(seed,`towerwin:${minute}`,clampNumber(.48+(siege[winner]-siege[1-winner])/Math.max(1,siege[0]+siege[1]),.42,.88))){state.towers[winner]++;state.gold[winner]+=500;state.control[winner]+=5;state.momentum[winner]+=3;addTimeline(events,minute,'tower',`${winner===0?home.snapshot.name:away.snapshot.name} разрушает внешнюю башню.`,state);}}
+      const siege=[0,1].map(s=>dyn[s]*(s===0?home:away).tower/100);const winner=siege[0]===siege[1]?(chance(seed,`tower-tiebreak:${minute}`,0.5)?0:1):(siege[0]>siege[1]?0:1);if(chance(seed,`towerwin:${minute}`,clampNumber(.48+(siege[winner]-siege[1-winner])/Math.max(1,siege[0]+siege[1]),.42,.88))){state.towers[winner]++;state.gold[winner]+=500;shiftControl(state, winner as 0 | 1, 5);state.momentum[winner]+=3;addTimeline(events,minute,'tower',`${winner===0?home.snapshot.name:away.snapshot.name} разрушает внешнюю башню.`,state);}}
     state.control[0]=clampNumber(state.control[0],20,80);state.control[1]=100-state.control[0];state.momentum[0]=clampNumber(state.momentum[0],-35,35);state.momentum[1]=clampNumber(state.momentum[1],-35,35);
   }
   const endPower=[0,1].map(s=>base[s]*(1+state.gold[s]/22000+state.kills[s]/80+state.objectives[s]/18+state.towers[s]/10+(state.control[s]-50)/250+state.momentum[s]/350));let winner:MatchSide=endPower[0]===endPower[1]?(chance(seed,'final-tiebreak',0.5)?'home':'away'):(endPower[0]>endPower[1]?'home':'away');
