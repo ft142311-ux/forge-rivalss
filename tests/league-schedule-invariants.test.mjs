@@ -40,12 +40,12 @@ test('every unordered team pair meets exactly twice with reversed home and away 
   assert.ok([...pairCounts.values()].every(count => count === 2));
   assert.ok([...homeCounts.values()].every(count => count === 7));
   assert.ok([...awayCounts.values()].every(count => count === 7));
-  for (const fixture of fixtures.slice(0, 28)) {
+  for (const fixture of fixtures.filter(item => item.tour <= 7)) {
     assert.ok(fixtures.some(reverse =>
       reverse.tour === fixture.tour + 7 &&
       reverse.homeId === fixture.awayId &&
       reverse.awayId === fixture.homeId
-    ));
+    ), 'second-half fixture must reverse the exact first-half pairing');
   }
 });
 
