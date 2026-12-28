@@ -1436,3 +1436,25 @@ The automatic five-player fallback remains in place pending a product decision a
 - This correction is intended to remove an unintended systematic home bias from exact ties. It is not yet validated by a fresh complete CI run.
 - The latest branch head at this update is f015a6c296a1caf4714ed281c3d17bc4888dd34d. Its previous CI attempts were cancelled by later pushes; Match ID validation passed, but CodeQL and Emulator acceptance were cancelled before completion.
 - Do not use the prior home-win-rate measurements as post-fix measurements. Re-run the paired side-swap and multiplier-isolation matrix on the corrected source before making a balance decision.
+
+
+### FR-GI-081 — side-index randomness was confounded with home position in paired balance test
+
+- Severity: Medium (balance measurement validity).
+- Status: test methodology corrected; fresh CI pending.
+- Evidence: the first paired side-swap reused the exact match seed for both orientations. Match simulation random keys include side indices (for example side:minute and farm:minute:side), so the same seed keeps the same random stream attached to the home-side index after swapping team identities.
+- Correction: the swapped fixture now uses an independent deterministic seed. Added a neutral-multiplier equal-strength cohort check for BO1 and BO3 across 2,000 independent match IDs each, with a 45–55% home-win acceptance band.
+- This neutral test is intentionally a diagnostic gate: if it fails, remaining side-index asymmetry must be investigated before interpreting the 1.012 multiplier results or tuning balance.
+- No default gameplay multiplier or sporting rule was changed.
+
+### FR-GI-082 — duplicate standings matrix cleanup
+
+- A new local reconciliation test was briefly added, but inspection found an existing broader full-season-schedule-standings-matrix job already covers the same and more: all 15 groups, 840 fixtures, 120 standings rows, 14 appearances per club, four fixtures per round, pair reversals, points, goal difference and ordering.
+- Removed the duplicate test file and workflow job to avoid redundant CI cost. Retained the existing broader canonical matrix as the release-gate test.
+
+### FR-GI-083 — current parallel CI after test cleanup
+
+- Commit: 8f622c88a736708b3ba563e1a47b57c9194d39c7.
+- Dependency vulnerability audit: failed.
+- CodeQL, Match ID validation, and isolated season/match Emulator acceptance were in progress at the time of review.
+- The neutral side-index bias diagnostic was added after this run and awaits fresh CI.
