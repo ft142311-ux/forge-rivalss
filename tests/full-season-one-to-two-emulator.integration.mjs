@@ -264,6 +264,24 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   // Cup worker remains enabled. Only the Cup's internal schedule clock is
   // fast-forwarded to make all its round fixtures due in this isolated test.
   await cupRef.update({ seasonStart: cupFastForwardStart.toISOString() });
+  // Keep the immutable fixture schedule contract aligned with the shifted
+  // Cup clock. Otherwise the worker correctly rejects the stale timestamps
+  // as a fixture recovery conflict before it can resolve the round.
+  const scheduledCupFixtures = [];
+  for (let round = 1; round <= 7; round++) {
+    const pairings = generatedCupState.rounds[`r${round}`] || [];
+    const roundStart = new Date(cupFastForwardStart.getTime() + round * DAY_MS);
+    roundStart.setUTCHours(4, 0, 0, 0);
+    for (const pairing of pairings) {
+      if (!pairing.home || !pairing.away) continue;
+      scheduledCupFixtures.push(db.collection('cup_matches').doc(pairing.matchId).update({
+        scheduledAt: roundStart,
+        startTime: roundStart,
+        scheduledStartAt: roundStart,
+      }));
+    }
+  }
+  await Promise.all(scheduledCupFixtures);
 
   for (let round = 1; round <= 6; round++) {
     const before = (await cupRef.get()).data();
