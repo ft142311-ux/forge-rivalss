@@ -6,6 +6,7 @@ import { requireServerActor } from '@/lib/server-auth';
 import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import { ageFromBirthDate, resolvePlayerBirthDate, PLAYER_AGE_SYSTEM_VERSION, PLAYER_GAME_MONTHS } from '@/app/lib/player-lifecycle-utils';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
+import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
 
 const FATIGUE_RECOVERY_PER_DAY = 10;
 
@@ -31,7 +32,7 @@ export async function syncPlayerLifecycleAction(idToken: string) {
     const snap = await t.get(ref);
     if (!snap.exists) return { success: false, error: 'PLAYER_NOT_FOUND' };
     const data = snap.data() || {};
-    const players: any[] = Array.isArray(data.ownedPlayers) ? data.ownedPlayers : [];
+    const { ownedPlayers: players } = readManagerPlayerRosters(data);
     let changed = false;
     let recovered = false;
 
