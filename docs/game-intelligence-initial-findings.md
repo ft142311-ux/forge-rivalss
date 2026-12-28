@@ -993,3 +993,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: all three player-care mutations now call \`readManagerPlayerRosters(profile)\` inside the same transaction before applying the mutation. Malformed senior/youth roster data and duplicate cross-roster IDs fail closed with the shared integrity errors.
 - Regression coverage: \`tests/player-care-roster-safety.test.mjs\` asserts that all three mutation paths use the shared ownership guard and no longer coerce persisted roster arrays with local \`Array.isArray(...)?...: []\` fallbacks.
 - No player rosters, energy, injuries, balances or market records were modified.
+
+
+
+### FR-GI-043 — lineup updates bypassed the canonical cross-roster ownership validator
+
+- Severity: Medium (team/roster integrity).
+- Status: confirmed source gap; fixed and regression assertion added, CI pending.
+- Evidence: \`updateLineupAction()\` read \`ownedPlayers\` directly with \`pData.ownedPlayers || []\` and wrote that roster back after changing lineup. Other player-management paths use the strict roster reader and \`readManagerPlayerRosters()\`, which validates both senior and youth rosters and rejects malformed/duplicate IDs, including the same player stored in both rosters.
+- Risk: a malformed or cross-roster-duplicated player record could pass the lineup action's simple Set membership check and be preserved through a lineup write, bypassing the shared ownership invariant.
+- Correction: lineup updates now call \`readManagerPlayerRosters(pData)\` before building the owned-ID set or writing the lineup. Invalid ownership state fails closed before writes.
+- Regression coverage: \`tests/foundation-roster-integrity.test.mjs\` asserts the canonical cross-roster reader is invoked before the lineup transaction write.
+- No player rosters or lineups were changed in live data.
