@@ -109,3 +109,26 @@ The audit now tracks eight coordinated domains. The original four remain active;
 ### CI note
 - The previous HEAD had Match ID allocator validation and CodeQL passing; Dependency Audit remains failing due to dependency advisories.
 - New roster changes are committed and await their own CI run. No Emulator or live-data mutation is claimed by this source review.
+
+
+## Expanded parallel audit — 2026-12-28
+
+Eight active workstreams are now tracked: Match Engine, League, Pyramid Cup, Tables & Schedule, Club/Roster, Infrastructure, Staff, and Youth Academy.
+
+### Infrastructure finding FR-GI-043
+- Construction and crystal acceleration previously coerced persisted balances with \`Number(value || 0)\` and relied on a less-than comparison. Non-numeric values can make that comparison false and allow invalid arithmetic to be persisted.
+- Added a shared non-negative safe-integer balance reader to \`infrastructure.ts\`; construction validates credits and acceleration validates crystals before writes. Arena expansion already had explicit validation.
+- Added focused regression source assertions in \`tests/infrastructure-construction.test.mjs\`.
+- CI for the new change is pending.
+
+### Additional area review
+- Club/Roster: shared integrity reader checks malformed rosters and cross-ownership between senior and youth lists; transfer and youth promotion paths re-read both lists transactionally. Continue auditing all roster writers and match snapshot availability.
+- Staff: hire/dismiss flows use transactional candidate state, deterministic hire ledger identity, role/capacity/building checks, and exact staff-ID dismissal history. Continue checking salary integration and effects on gameplay.
+- Youth: scouting candidate generation is deterministic per scan/revision, recruitment enforces capacity and duplicate ownership, promotion enforces age/roster limit/market/training locks, and training checks injury and reservation state. Continue testing daily career departures, injury recovery, training completion and market interaction.
+- Infrastructure: shared construction quotes and bounded effect calculations exist; continue auditing completion, acceleration, facility effects, and malformed legacy levels across all consumers.
+
+### Latest prior CI
+- Match ID allocator validation: passed.
+- CodeQL: passed.
+- Dependency audit: failed due to dependency advisories.
+- New infrastructure changes have not yet been validated by CI.
