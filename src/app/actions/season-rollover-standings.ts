@@ -85,9 +85,16 @@ export function hasCompleteCanonicalFixtureSet(fixtures: any[], teamsPerGroup = 
 }
 
 /** Keep pending fixtures out of standings calculations during an active season. */
+export function isTerminalStandingsFixture(fixture: any): boolean {
+  const status = String(fixture?.status || '').toLowerCase();
+  return fixture?.isFinished === true &&
+    (status === '' || status === 'finished' || status === 'completed');
+}
+
+/** Select only explicitly finished fixtures; contradictory or pending states never affect standings. */
 export function selectFinishedFixtures(fixtures: any[]): any[] {
   return Array.isArray(fixtures)
-    ? fixtures.filter((fixture: any) => fixture?.isFinished === true)
+    ? fixtures.filter(isTerminalStandingsFixture)
     : [];
 }
 
@@ -527,6 +534,7 @@ export function calculateGroupStandings(
   // Match outcomes are aggregated by rank (the permanent league slot), never
   // by historical owner ID. The source row supplies the current owner identity.
   for (const fixture of fixtures || []) {
+    if (!isTerminalStandingsFixture(fixture)) continue;
     const homeRank = Number(fixture?.homeRank);
     const awayRank = Number(fixture?.awayRank);
     const home = rowsByRank.get(homeRank);
