@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  hero-draft-side-order:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify deterministic balanced first-pick side
+        run: node --conditions=react-server --import tsx --test tests/hero-draft-side-order.test.mjs
+
   match-engine-series-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 20
