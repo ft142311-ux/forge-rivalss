@@ -21,28 +21,38 @@ export default function FansPage() {
   const [busy, setBusy] = useState<string|null>(null);
   const [fans, setFans] = useState({ mood:50, communitySize:1000, attendanceLast3:[] as number[], attendance:0 });
   const [isFansLoading, setIsFansLoading] = useState(true);
+  const [fansLoadedForUid, setFansLoadedForUid] = useState<string | null>(null);
+  const [fanLoadError, setFanLoadError] = useState<string | null>(null);
+  const [fanLoadAttempt, setFanLoadAttempt] = useState(0);
 
   useEffect(() => {
     if (!user) return;
     let active = true;
+    setIsFansLoading(true);
+    setFanLoadError(null);
     const loadFans = async () => {
       try {
         const result = await getFoundationFansAction(await user.getIdToken(true));
         if (!active) return;
         if (!result.success || !('fans' in result)) throw new Error('FAN_DATA_LOAD_FAILED');
         setFans(result.fans as any);
+        setFansLoadedForUid(user.uid);
       } catch (error: any) {
-        if (active) toast({ title: error?.message || 'FAN_DATA_LOAD_FAILED', variant: 'destructive' });
+        if (active) {
+          const message = error?.message || 'FAN_DATA_LOAD_FAILED';
+          setFanLoadError(message);
+          toast({ title: message, variant: 'destructive' });
+        }
       } finally {
         if (active) setIsFansLoading(false);
       }
     };
     void loadFans();
     return () => { active = false; };
-  }, [user, toast]);
+  }, [user, toast, fanLoadAttempt]);
 
   if (isUserLoading || !isLoaded || !user) return <LoadingScreen />;
-  if (isFansLoading) {
+  if (isFansLoading || fansLoadedForUid !== user.uid) {
     return (
       <div className="max-w-md mx-auto px-4 pt-8 pb-32 space-y-5" aria-busy="true" aria-label="Загрузка данных фан-базы">
         <header className="mb-7 flex items-center gap-4">
@@ -59,6 +69,17 @@ export default function FansPage() {
           {Array.from({ length: 4 }, (_, index) => <div key={index} className="rounded-xl border border-white/5 p-4 flex items-center gap-3"><Skeleton className="h-6 w-6 rounded-md" /><div className="flex-1 space-y-2"><Skeleton className="h-3 w-28" /><Skeleton className="h-2 w-40" /></div><Skeleton className="h-8 w-12 rounded-md" /></div>)}
         </section>
         <section className="space-y-2"><Skeleton className="h-3 w-48" /><div className="grid grid-cols-3 gap-2">{[0, 1, 2].map((item) => <Skeleton key={item} className="h-12 w-full rounded-lg" />)}</div></section>
+      </div>
+    );
+  }
+  if (fanLoadError) {
+    return (
+      <div className="max-w-md mx-auto px-4 pt-12 pb-32">
+        <Card className="glass-card"><CardContent className="p-6 text-center space-y-4">
+          <p className="text-sm font-bold">{language === 'ru' ? 'Не удалось загрузить данные фан-базы' : 'Could not load fan data'}</p>
+          <p className="text-xs text-muted-foreground">{fanLoadError}</p>
+          <Button onClick={() => setFanLoadAttempt((attempt) => attempt + 1)}>{language === 'ru' ? 'Повторить' : 'Retry'}</Button>
+        </CardContent></Card>
       </div>
     );
   }
