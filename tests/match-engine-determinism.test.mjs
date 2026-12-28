@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { simulateMatchCore } from '../src/app/lib/match-simulation.ts';
+import { isValidMatchSeriesResult } from '../src/app/lib/match-series-progress.ts';
+
+const roles = ['Carry', 'Midlaner', 'Tank', 'Jungler', 'Support'];
+function team(id, overall, offset = 0) {
+  return {
+    id,
+    name: id,
+    players: roles.map((role, index) => ({
+      id: id + '_p' + index,
+      name: id + ' ' + role,
+      role,
+      currentRole: role,
+      overallRating: overall + ((index % 3) - 1),
+      form: 100,
+      fatigue: 100,
+      tilt: 0,
+      chemistryMatches: 30,
+      proStats: {
+        lasthitting: overall + offset,
+        manamanagement: overall,
+        mapawareness: overall,
+        positioning: overall + offset,
+        communication: overall,
+        versatility: overall,
+        tiltresistance: overall,
+        reflexes: overall + offset,
+        ganking: overall,
+        objectivecontrol: overall,
+      },
+    })),
+  };
+}
+
+test('same match identity and snapshots produce byte-for-byte deterministic Match Engine output', () => {
+  const input = {
+    matchId: '900000000001',
+    teamA: team('A', 72, 2),
+    teamB: team('B', 69, -1),
+    bestOf: 2,
+  };
+  const first = simulateMatchCore(input);
+  const second = simulateMatchCore(input);
+  assert.deepEqual(second, first);
+  assert.equal(first.seed, input.matchId);
+  assert.equal(first.games.length, 2);
+  assert.equal(isValidMatchSeriesResult(2, {
+    a: Number(first.seriesScore.split('-')[0]),
+    b: Number(first.seriesScore.split('-')[1]),
+  }, first.winnerSide), true);
+});
+
+test('BO1, BO2 and BO3 simulations always return a complete valid series contract', () => {
+  const snapshots = { teamA: team('A', 74), teamB: team('B', 71) };
+  for (const bestOf of [1, 2, 3]) {
+    for (let index = 0; index < 12; index++) {
+      const result = simulateMatchCore({
+        matchId: '9000000001' + bestOf + String(index).padStart(2, '0'),
+        ...snapshots,
+        bestOf,
+      });
+      const [a, b] = result.seriesScore.split('-').map(Number);
+      assert.equal(result.bestOf, bestOf);
+      assert.equal(isValidMatchSeriesResult(bestOf, { a, b }, result.winnerSide), true,
+        'format ' + bestOf + ' must produce a valid terminal score');
+      assert.equal(result.games.length, bestOf === 2 ? 2 : (bestOf === 1 ? 1 : (a === 2 || b === 2 ? 2 + (a === 1 || b === 1 ? 1 : 0) : 3)));
+    }
+  }
+});
+
+test('a different match identity changes the deterministic simulation seed', () => {
+  const snapshots = { teamA: team('A', 70), teamB: team('B', 70) };
+  const first = simulateMatchCore({ matchId: '900000000101', ...snapshots, bestOf: 2 });
+  const second = simulateMatchCore({ matchId: '900000000102', ...snapshots, bestOf: 2 });
+  assert.notDeepEqual(second.games, first.games);
+});
