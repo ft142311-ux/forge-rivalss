@@ -16,6 +16,7 @@ import { startDailyTrainingWithDb } from '@/app/lib/youth-academy';
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { isFoundationSkill } from '@/game/foundation/skills';
 import { readFoundationRoster } from '@/game/foundation/guards';
+import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
 import { resolveMatchConsequencePlayerIds } from '@/app/lib/match-consequence-rules';
 import { isPlayerInjuredAt, resolveMatchInjury } from '@/app/lib/player-injury-rules';
 
@@ -87,7 +88,10 @@ export async function updateLineupAction(idToken: string, updates: Record<string
       
       const pData = pSnap.data()!;
       const currentLineup = pData.lineup || {};
-      const ownedPlayers: Player[] = pData.ownedPlayers || [];
+      // Treat senior and youth rosters as one ownership boundary before
+      // writing lineup state; malformed or cross-roster duplicate IDs fail closed.
+      const { ownedPlayers: validatedOwnedPlayers } = readManagerPlayerRosters(pData);
+      const ownedPlayers: Player[] = [...validatedOwnedPlayers];
       const ownedIds = new Set(ownedPlayers.map(p => p.id));
 
       const newLineup = { ...currentLineup };
