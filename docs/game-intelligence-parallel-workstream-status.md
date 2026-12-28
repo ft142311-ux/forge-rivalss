@@ -68,3 +68,10 @@ For the prior implementation commit:
 ### Emulator boundary
 - Existing Cup preparation integration tests are guarded to require a local loopback Firestore Emulator host and skip when it is absent.
 - The reviewed GitHub CI success above does not prove that the full Emulator integration lifecycle ran. Full League/Cup integration remains pending a verified disposable Emulator session.
+
+
+### Additional standings hardening — 2026-12-28
+- Shared \`calculateGroupStandings()\` previously validated BO2 score shape but did not validate an optional persisted winner identity. The live autonomous rebuild had a separate participant-aware preflight, while rollover/recovery/archive callers also use the shared aggregator.
+- Added participant-aware validation to both canonical completion checks and the shared points aggregation. Contradictory winner metadata is now excluded from match appearances and points and blocks canonical rollover completion.
+- Added regression coverage for a score-valid but winner-contradictory fixture.
+- Latest change is committed; CI pending. This closes a source-level validation gap, not an end-to-end Emulator sign-off.
