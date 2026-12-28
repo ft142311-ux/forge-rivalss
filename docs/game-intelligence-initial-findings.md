@@ -898,3 +898,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: added \`isCanonicalFinishedCupPairingResult()\`, which checks finished status, distinct participants, exact BO1/BO3 series score and score-derived winner. Both transaction writers validate every already-finished persisted pairing and every incoming finished pairing before merging or committing. Invalid state fails closed with \`CUP_ROUND_PERSISTED_RESULT_INVALID\`.
 - Regression coverage: \`tests/cup-round-transition-fencing.test.mjs\` asserts both transaction writers apply the validator to persisted and incoming pairings.
 - No live Cup bracket or prize records were modified.
+
+
+
+### FR-GI-038 — Pyramid Cup accepted non-canonical numeric public IDs in recovery paths
+
+- Severity: Medium (global match identity integrity).
+- Status: confirmed validation inconsistency; corrected at all three Cup entry points, regression assertions added, CI pending.
+- Evidence: the shared allocator and registry require positive canonical decimal IDs (\`/^[1-9][0-9]*$/\`). Three Cup paths (round fixture initialization, prepared-fixture validation and interrupted-round recovery) used the weaker \`/^[0-9]+$/\`, which accepts \`0\` and leading-zero aliases such as \`00042\`.
+- Impact: malformed/legacy Cup pairing IDs could pass the local shape check before later contract/registry checks. This did not itself allocate a duplicate ID, but violated the global public-ID format invariant and made Cup recovery less strict than League and the allocator.
+- Correction: all three Cup checks now require positive canonical decimal IDs. Legacy malformed IDs fail closed and require reviewed backfill rather than being silently normalized.
+- Regression coverage: \`tests/cup-initialization-recovery.test.mjs\` asserts the recovery guard; \`tests/match-id-allocator.test.mjs\` asserts all three Cup entry points use the canonical regex.
+- No existing match documents or registry entries were changed.
