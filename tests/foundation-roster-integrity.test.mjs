@@ -9,6 +9,8 @@ import {
   readFoundationStaffSalary,
 } from '../src/game/foundation/guards.ts';
 
+import { readManagerPlayerRosters } from '../src/app/lib/player-roster-integrity.ts';
+
 const root = new URL('../', import.meta.url);
 const cycle = readFileSync(new URL('src/app/actions/foundation-cycle.ts', root), 'utf8');
 const advanced = readFileSync(new URL('src/app/actions/foundation-advanced.ts', root), 'utf8');
@@ -171,4 +173,25 @@ test('lineup updates validate both player rosters before rewriting senior lineup
   assert.match(gameplay, /import \{ readManagerPlayerRosters \} from '@\/app\/lib\/player-roster-integrity'/);
   assert.match(lineup, /readManagerPlayerRosters\(pData\)/);
   assert.ok(lineup.indexOf('readManagerPlayerRosters(pData)') < lineup.indexOf('t.update(playerRef'));
+});
+
+test('combined senior and youth roster reader rejects cross-roster duplicate ownership', () => {
+  const senior = [{ id: 'player-1' }];
+  const youth = [{ id: 'player-2' }];
+  assert.deepEqual(readManagerPlayerRosters({ ownedPlayers: senior, youthAcademyPlayers: youth }), {
+    ownedPlayers: senior,
+    youthAcademyPlayers: youth,
+  });
+  assert.throws(() => readManagerPlayerRosters({
+    ownedPlayers: [{ id: 'duplicate' }],
+    youthAcademyPlayers: [{ id: 'duplicate' }],
+  }), /PLAYER_OWNERSHIP_AMBIGUOUS/);
+  assert.throws(() => readManagerPlayerRosters({
+    ownedPlayers: 'corrupt',
+    youthAcademyPlayers: [],
+  }), /PLAYER_ROSTER_INVALID/);
+  assert.throws(() => readManagerPlayerRosters({
+    ownedPlayers: [],
+    youthAcademyPlayers: [{ id: ' ' }],
+  }), /YOUTH_ROSTER_INVALID/);
 });
