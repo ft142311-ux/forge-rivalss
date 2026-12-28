@@ -11,7 +11,7 @@ import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { normalizeName } from '@/app/lib/normalize-name';
 import { assertMatchDocumentId } from '@/app/lib/match-id';
 import { getMatchWinnerId } from '@/app/lib/match-winner';
-import { resolveBestOfFormat } from '@/app/lib/match-series-progress';
+import { isValidMatchSeriesResult, resolveBestOfFormat } from '@/app/lib/match-series-progress';
 import { isCanonicalPyramidCupMatchContract, isValidCupParticipantMatchSnapshot } from '@/app/lib/cup-participant-integrity';
 import { getGlobalSeasonInfo } from '@/app/lib/time-utils';
 import { tryCreateManagerXpAward, getManagerMatchXp, isEligibleManagerProfile } from '@/app/lib/manager-progression';
@@ -164,16 +164,23 @@ export async function resolveUniversalMatchDocument(
     const homeTeamSnapshot = frozenCupHome || buildMatchTeamSnapshot(homeData, homeName, String(homeId), matchType);
     const awayTeamSnapshot = frozenCupAway || buildMatchTeamSnapshot(awayData, awayName, String(awayId), matchType);
 
+    const bestOf = resolveBestOfFormat(match.bestOf);
     const simulation = runMatchEngine({
       mode: matchType,
       matchId,
       teamA: homeTeamSnapshot,
       teamB: awayTeamSnapshot,
-      bestOf: resolveBestOfFormat(match.bestOf),
+      bestOf,
     });
 
-    const [scoreA, scoreB] = String(simulation.seriesScore || '0-0').split('-').map(Number);
+    const scoreParts = String(simulation.seriesScore || '').split('-');
+    const [scoreA, scoreB] = scoreParts.length === 2 ? scoreParts.map(Number) : [Number.NaN, Number.NaN];
+    if (simulation.bestOf !== bestOf ||
+        !isValidMatchSeriesResult(bestOf, { a: scoreA, b: scoreB }, simulation.winnerSide)) {
+      throw new Error('SIMULATION_RESULT_INVALID');
+    }
     const winnerId = getMatchWinnerId(simulation.winnerSide, String(homeId), String(awayId));
+    if (simulation.winnerSide !== 'draw' && !winnerId) throw new Error('SIMULATION_WINNER_MISSING');
 
     const report: Record<string, any> = {
       id: matchId,
