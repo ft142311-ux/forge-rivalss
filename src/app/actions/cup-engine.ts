@@ -12,6 +12,7 @@ import { isMatchReportFinished } from '@/app/lib/match-report-utils';
 import { isCanonicalPyramidCupMatchContract, isCanonicalPyramidCupOpeningField, isPyramidCupRoundProgressionValid, isCupParticipantMatchSnapshotCompatible, isValidCupParticipantMatchSnapshot, isValidPyramidCupWinner } from '@/app/lib/cup-participant-integrity';
 import { isCupFinalSettlementAuthorized, resolveCupPrizeBalance, resolveCupPrizeReplayAmount, resolveCupPrizeTrophyState, type CupFinalSettlementExpectation } from '@/app/lib/cup-prize-ledger';
 import { mergeCupRoundPairings, resolveCupRoundTransition } from '@/app/lib/cup-round-state';
+import { isValidMatchSeriesResult } from '@/app/lib/match-series-progress';
 import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
 import { buildMatchFixtureKey } from '@/app/lib/match-fixture-identity';
 
@@ -31,6 +32,25 @@ const CUP_START_HOUR_UTC = 4; // 07:00 Moscow time
 
 type Team = { id: string; name: string; level: number; group: number; rank: number; isBot: boolean; seed: number; clubCreatedAtMs?: number | null; matchSnapshot?: MatchTeamSnapshot };
 type Pairing = { id: string; index: number; home: Team; away: Team; status: 'scheduled' | 'finished'; matchId?: string | null; fixtureKey?: string | null; winnerId?: string | null; scoreA?: number | null; scoreB?: number | null; technicalDecision?: boolean };
+
+/** A persisted Cup report must agree on format, terminal score and winner identity. */
+export function isCanonicalFinishedCupMatchResult(
+  match: Record<string, any>,
+  round: number,
+  homeId: string,
+  awayId: string,
+): boolean {
+  const bestOf = round === ROUND_COUNT ? 3 : 1;
+  const scoreA = Number(match.scoreA ?? match.homeScore);
+  const scoreB = Number(match.scoreB ?? match.awayScore);
+  const winnerSide = scoreA === scoreB ? 'draw' : scoreA > scoreB ? 'home' : 'away';
+  const expectedWinnerId = winnerSide === 'home' ? homeId : winnerSide === 'away' ? awayId : '';
+  return isMatchReportFinished(match) &&
+    Number(match.bestOf) === bestOf &&
+    isValidMatchSeriesResult(bestOf as 1 | 3, { a: scoreA, b: scoreB }, winnerSide) &&
+    Boolean(expectedWinnerId) &&
+    String(match.winnerId || '').trim() === expectedWinnerId;
+}
 
 function resolveCupDate(value: any): Date {
   if (value === null || value === undefined || value === '') throw new Error('CUP_SEASON_START_INVALID');
@@ -1253,8 +1273,7 @@ export async function runPyramidCupCycle() {
       throw new Error('CUP_MATCH_CONTRACT_INVALID');
     }
     if (pairing.status === 'finished') {
-      if (!isMatchReportFinished(match) ||
-          !isValidPyramidCupWinner(match, homeId, awayId) ||
+      if (!isCanonicalFinishedCupMatchResult(match, round, homeId, awayId) ||
           String(match.winnerId).trim() !== String(pairing.winnerId || '').trim()) {
         throw new Error('CUP_BRACKET_RESULT_CONFLICT');
       }
@@ -1295,8 +1314,8 @@ export async function runPyramidCupCycle() {
       }
     }
     if (isMatchReportFinished(match) && match.winnerId) {
-      if (!isValidPyramidCupWinner(match, homeId, awayId)) {
-        throw new Error('CUP_MATCH_WINNER_INVALID');
+      if (!isCanonicalFinishedCupMatchResult(match, round, homeId, awayId)) {
+        throw new Error('CUP_MATCH_RESULT_INVALID');
       }
       pairing.status = 'finished';
       pairing.winnerId = String(match.winnerId).trim();
