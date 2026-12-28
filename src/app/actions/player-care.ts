@@ -14,7 +14,6 @@ import { applyPlayerInjuryTreatmentToRosters } from '@/app/lib/player-injury-rul
 import { getInfrastructureEffects } from '@/app/lib/infrastructure-effects';
 import { readCurrencyBalance } from '@/app/lib/currency-balance';
 import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
-import { readManagerPlayerRosters } from '@/app/lib/player-roster-integrity';
 
 type CareMode = 'energy' | 'form';
 type Currency = 'credits' | 'crystals';
