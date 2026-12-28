@@ -1346,3 +1346,26 @@ The automatic five-player fallback remains in place pending a product decision a
 - Commit e8104acc5f96fa95ce379d3eadf091ab8c9c9a47.
 - CodeQL, Match ID validation, dependency audit, and isolated season/match Emulator acceptance were queued at review time.
 - The prior run for commit d640dea12610d96c0037a016e2ac77a626910e28 passed CodeQL and Match ID validation; the isolated Emulator workflow was still running when inspected; dependency audit failed.
+
+
+### FR-GI-073 — concurrent autonomous settlement race regression passed
+
+- Validation: isolated Emulator workflow run 52351818825 completed successfully.
+- The match-settlement job passed with two concurrent resolveDailyMatches() calls racing against one restored due fixture; combined committed count was exactly one.
+- Existing assertions also passed for a single canonical result, one progression receipt per club, one match revenue receipt, one manager XP effect per club, one standings contribution, and safe replay.
+- This validates concurrent autonomous worker invocations in the disposable Emulator. It does not claim that every external resolver/trigger path has been race-tested.
+
+### FR-GI-074 — explicit home multiplier isolated for balance analysis
+
+- Status: source/test instrumentation committed; CI pending.
+- The explicit home advantage multiplier was previously hard-coded as 1.012 in simulateGame(), relative-gap reporting, and homeStrength reporting.
+- simulateMatchCore() now accepts an optional homeAdvantageMultiplier, defaulting to the exact previous value 1.012 and clamped to [1.0, 1.05]. The default gameplay behavior is unchanged.
+- Added paired same-seed tests comparing multiplier 1.0 against 1.012 for equal-strength and moderate-gap teams in BO1 and BO3.
+- This isolates the incremental effect of the explicit multiplier from the other deterministic match factors. It does not itself isolate any remaining side-index/seed asymmetry; results must be interpreted alongside the paired side-swap matrix.
+- No balance value was changed in the default engine path.
+
+### FR-GI-075 — CI after multiplier instrumentation
+
+- Commit: 3cce51dc71e6920936d4aae65596087555373e55.
+- CodeQL was queued; Match ID validation, dependency audit, and isolated Emulator acceptance were pending at review time.
+- The immediately preceding source/test baseline (47ceb7bbd1cf3772e765df62b2df3cfb570d69cf) passed CodeQL, Match ID validation, and all eight isolated Emulator jobs. Dependency vulnerability audit remained failed.
