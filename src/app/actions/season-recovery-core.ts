@@ -1,3 +1,4 @@
+import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';
 import { evaluateCanonicalDocuments } from './season-canonical.ts';
 import { expectedRolloverGroups, validateRolloverPlan } from './season-rollover-plan.ts';
 import { getTableId, generateSeasonCalendar, TOTAL_GROUPS, TEAMS_PER_GROUP } from '../lib/leagues-data.ts';
@@ -192,5 +193,9 @@ export function isValidSeasonTwoRecoveryResult(match: any) {
   const home = Number(match?.seriesScore?.home ?? match?.score?.home ?? match?.scoreA);
   const away = Number(match?.seriesScore?.away ?? match?.score?.away ?? match?.scoreB);
   return match?.isFinished === true && String(match?.status || '').toLowerCase() === 'finished' &&
-    Number.isInteger(home) && Number.isInteger(away) && home >= 0 && home <= 2 && away >= 0 && away <= 2 && home + away > 0;
+    isValidBo2SeriesResult({
+      homeScore: home,
+      awayScore: away,
+      winnerSide: home === away ? 'draw' : home > away ? 'home' : 'away',
+    });
 }
