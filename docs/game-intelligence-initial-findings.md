@@ -1321,3 +1321,28 @@ The automatic five-player fallback remains in place pending a product decision a
 - Match ID allocator validation, isolated season/match Emulator acceptance, and dependency audit: queued at review time.
 - Previous commit 69c1569326035cb58b73eddb282bcb43db14e00f had CodeQL, Match ID validation, and Emulator acceptance pass; dependency audit failed.
 - Previous Emulator run passed both new engine jobs and the 840-fixture season matrix. The home-advantage metric correction is awaiting a fresh run.
+
+
+### FR-GI-070 — corrected home-advantage measurements show a material home-side skew
+
+- Severity: Medium (competitive balance; not yet a confirmed root cause).
+- Status: measured; root-cause analysis open.
+- Corrected paired simulation results from Emulator acceptance run 52350941989:
+  - BO1 equal-strength: home win rate 64.4%; club A wins 61.0% when home vs 32.2% when away.
+  - BO3 equal-strength: home win rate 67.6%; club A wins 63.2% when home vs 28.0% when away.
+  - Moderate strength gap: club A wins 96.4% in BO1 and 99.6% in BO3, indicating the current cohort gap may be too large to isolate home advantage cleanly.
+- Interpretation: home-side skew is large enough to investigate. The 1.012 multiplier is one explicit factor, but match draft, side-specific event logic, seed coupling, and other modifiers must be isolated before tuning.
+- Next experiment: remove/neutralize only the home multiplier in a test-only calculation or add an injectable home-advantage parameter; run paired same-seed comparisons across many independent roster identities and strengths. Do not change production sporting rules until results and intended design target are reviewed.
+
+### FR-GI-071 — concurrent autonomous settlement worker race regression added
+
+- Status: committed; isolated Emulator rerun pending.
+- The existing match-settlement Emulator integration now restores a quarantined fixture and invokes resolveDailyMatches() twice concurrently.
+- It asserts both worker calls return successfully and the sum of committed fixture counts is exactly one, then retains existing assertions for a single result, one progression receipt per club, one revenue receipt, one XP effect, and one standings contribution.
+- This validates concurrent invocations of the autonomous worker. It does not yet test a race between autonomous and universal resolver paths; the universal resolver intentionally rejects ordinary league fixtures without the rollover fence.
+
+### FR-GI-072 — CI after concurrent settlement regression
+
+- Commit e8104acc5f96fa95ce379d3eadf091ab8c9c9a47.
+- CodeQL, Match ID validation, dependency audit, and isolated season/match Emulator acceptance were queued at review time.
+- The prior run for commit d640dea12610d96c0037a016e2ac77a626910e28 passed CodeQL and Match ID validation; the isolated Emulator workflow was still running when inspected; dependency audit failed.
