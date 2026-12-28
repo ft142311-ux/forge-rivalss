@@ -1369,3 +1369,37 @@ The automatic five-player fallback remains in place pending a product decision a
 - Commit: 3cce51dc71e6920936d4aae65596087555373e55.
 - CodeQL was queued; Match ID validation, dependency audit, and isolated Emulator acceptance were pending at review time.
 - The immediately preceding source/test baseline (47ceb7bbd1cf3772e765df62b2df3cfb570d69cf) passed CodeQL, Match ID validation, and all eight isolated Emulator jobs. Dependency vulnerability audit remained failed.
+
+
+### FR-GI-076 — isolated home-multiplier experiment confirms material incremental effect
+
+- Validation: isolated Emulator workflow run 52353672710, job match-engine-home-advantage-balance, passed (2 tests, 0 failures).
+- Paired same-seed comparison with equal-strength teams:
+  - BO1: home win rate 50.5% at multiplier 1.000 vs 59.9% at 1.012; 94/1000 outcomes changed.
+  - BO3: home win rate 57.5% at multiplier 1.000 vs 67.8% at 1.012; 41/400 outcomes changed.
+- Moderate-gap cohort: BO1 97.8% vs 98.2% (4/1000 changed); BO3 99.8% vs 99.8% (0/400 changed). This cohort is near ceiling and is not useful for measuring small balance shifts.
+- Interpretation: the explicit 1.012 multiplier materially shifts outcomes for equal-strength teams, approximately +9.4 percentage points BO1 and +10.3 points BO3 in this deterministic sample. The multiplier is not the only source of the full 64.4%/67.6% home win rate observed in side-swapped runMatchEngine matrix; other side-index/seed/draft effects remain to be isolated.
+- No default gameplay value changed. Recommend a separate design decision on whether the target is neutral 50/50 for equal teams or a deliberate, smaller home advantage. Until approved, keep existing 1.012 and do not claim balance is release-ready.
+
+### FR-GI-077 — complete parallel season acceptance suite passed
+
+- Validation: isolated Emulator workflow run 52353672710 completed successfully across all eight jobs:
+  - home advantage balance and multiplier isolation
+  - concurrent match settlement
+  - 840-fixture season matrix
+  - missing Cup gate
+  - Cup lifecycle
+  - season rollover
+  - incomplete-roster fallback policy
+  - pristine Season 1 Cup initialization
+- Match settlement Emulator test passed with one test and zero failures; it races two worker calls against one fixture and verifies exactly one committed result and settlement effects.
+- Season calendar invariant tests independently assert 15 groups × 56 fixtures = 840 matches, 14 appearances per team, four matches per group per round, every pair meets twice with reversed home/away, deterministic dates, and unique fixture identities.
+- Existing rollover standings tests validate canonical 8-team tables, stale rows, slot/fixture mismatch rejection, completed-result aggregation, and fail-closed rollover preflight.
+
+### FR-GI-078 — CI status for baseline commit
+
+- Commit: 59ee684376fd376d648bed42aac8c92df83eab18.
+- CodeQL: success.
+- Match ID allocator validation: success.
+- Isolated season and match Emulator acceptance: success (8/8 jobs).
+- Dependency vulnerability audit: failure due to known dependency advisories; this remains a release blocker requiring a separately planned dependency remediation.
