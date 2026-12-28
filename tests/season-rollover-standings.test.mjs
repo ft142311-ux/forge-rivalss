@@ -363,3 +363,22 @@ test('standings rebuild excludes score-valid fixtures whose persisted winner con
   assert.equal(byId.get(contradictory[0].awayId).matchesPlayed, 13);
   assert.equal(byId.get(contradictory[0].homeId).points, 39);
 });
+
+test('standings aggregation ignores scheduled fixtures even when they contain stale valid scores', () => {
+  const stats = {
+    HOME: { id: 'HOME', rank: 1, matchesPlayed: 0, wins: 0, draws: 0, losses: 0, points: 0, diff: 0 },
+    AWAY: { id: 'AWAY', rank: 2, matchesPlayed: 0, wins: 0, draws: 0, losses: 0, points: 0, diff: 0 },
+  };
+  const staleScheduled = {
+    homeId: 'HOME', homeRank: 1, awayId: 'AWAY', awayRank: 2,
+    scoreA: 2, scoreB: 0, isFinished: true, status: 'scheduled',
+  };
+  const rows = calculateGroupStandings(stats, [staleScheduled]);
+  assert.equal(rows.find(row => row.id === 'HOME').matchesPlayed, 0);
+  assert.equal(rows.find(row => row.id === 'HOME').points, 0);
+  assert.equal(selectFinishedFixtures([staleScheduled]).length, 0);
+
+  const finished = { ...staleScheduled, status: 'finished' };
+  assert.equal(selectFinishedFixtures([finished]).length, 1);
+  assert.equal(calculateGroupStandings(stats, [finished]).find(row => row.id === 'HOME').points, 3);
+});
