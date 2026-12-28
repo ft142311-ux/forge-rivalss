@@ -1530,3 +1530,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - The separate 2,000-match neutral cohort measured 49.65% BO1 and 49.60% BO3 at 1.000, supporting the zero-sum map-control correction.
 - Interpretation: 1.012 is a meaningful advantage, especially in BO3. It remains a game-design decision rather than a correctness defect. No default multiplier change was made.
 - Increased both paired and multiplier-isolation BO3 samples from 400 to 1,000 to reduce sampling noise; the larger matrix is pending CI validation.
+
+
+## Dependency remediation refresh — 2026-12-28
+
+### FR-GI-093 — Control app direct dependency baseline patched; lockfile still missing
+
+- Previous CI on commit `3090ba27ad27a884803611f92b5164d15bbf36d1` confirmed Control had 15 vulnerabilities (8 moderate, 6 high, 1 critical), including the declared Next.js 15.5.9 line and vulnerable Firebase / Firebase Admin transitive dependencies.
+- Updated `apps/control/package.json` to Next.js `15.5.31`, Firebase `13.5.1`, Firebase Admin `14.7.0`, and Node `24.x`. Updated the Control dependency-audit job to Node 24 for consistency with the root app.
+- No `apps/control/package-lock.json` exists yet. The workflow still installs with `npm install`, so the resolved transitive graph is not reproducible and the direct-version patch is not considered validated until CI completes and Control typecheck/build/tests pass.
+- Root app already declares Next.js `15.5.29`, Firebase `13.5.1`, Firebase Admin `14.7.0`, and overrides for `@grpc/grpc-js` and PostCSS; the committed root lockfile resolves Next.js `15.5.29`, `@grpc/grpc-js` `1.14.7`, PostCSS `8.5.35`, and sharp `0.35.6`. Despite those updates, the root dependency audit still reports 77 findings (68 moderate, 9 high), primarily in the Genkit / OpenTelemetry / Firebase Tools transitive graph.
+- Do not force-upgrade Genkit, Firebase Tools, Next.js or Firebase Admin as a single operation. Next remediation is to regenerate a committed Control lockfile, run Control build/typecheck/tests, and isolate the remaining root high-severity dependency paths.
+- No application runtime, Firestore data, production deployment, or season state was changed.
