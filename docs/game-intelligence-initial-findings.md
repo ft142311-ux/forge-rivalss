@@ -1209,3 +1209,31 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: universal resolver now performs the same generation check before simulation, progression, manager XP, or settlement writes. A mismatch is quarantined with MATCH_PARTICIPANT_GENERATION_CHANGED.
 - Regression coverage asserts that both authoritative resolvers enforce the generation contract.
 - New league fixtures and calendar-repair-created fixtures capture the participant generations. Generated and repaired bot profiles receive a stable createdAt marker when missing.
+
+### FR-GI-058 — universal resolver quarantine used an undefined transaction reference
+
+- Severity: High (TypeScript build blocker).
+- Status: fixed in source; CI pending.
+- Evidence: TypeScript validation reported TS2304 because the participant-generation guard referenced matchRef, while the canonical transaction document reference in this resolver is named ref.
+- Correction: use the already-established canonical ref for the quarantine update. The guard remains transactionally scoped to the same match document.
+
+### FR-GI-059 — match progression receipt did not reliably persist the fixture's validated generation
+
+- Severity: Medium (receipt provenance).
+- Status: fixed in source; Emulator rerun pending.
+- Evidence: the settlement Emulator test found clubCreatedAtMs missing from the progression receipt even though the fixture generation guard had passed.
+- Correction: for generation-versioned fixtures, persist the exact homeClubCreatedAtMs/awayClubCreatedAtMs values that were validated against the live club profiles; legacy fixtures continue to use the live profile timestamp conversion.
+
+### FR-GI-060 — Season 1 → Season 2 acceptance expected a Cup trophy for the wrong club
+
+- Severity: Low (test expectation defect).
+- Status: corrected in test; Emulator rerun pending.
+- Evidence: the synthetic historical Cup bracket in this test contains only BOT_* participants and deterministically advances the home participant each round. The human acceptance club is not a Cup participant, so expecting two trophies was inconsistent with the seeded fixture.
+- Correction: assert one league trophy for the human club and document why the synthetic Cup does not award it a Cup trophy. Production award logic was not changed.
+
+### FR-GI-061 — dependency audit remains a release blocker
+
+- Severity: High (supply-chain risk).
+- Status: open.
+- Evidence: dependency audit still fails in both root and Control app jobs. Earlier confirmed totals were 77 vulnerabilities in the main app (68 moderate, 9 high) and 15 in Control (8 moderate, 6 high, 1 critical).
+- Next action: map each advisory to its exact dependency path and minimum safe version, then upgrade in isolated groups with lockfile, typecheck, build and Emulator regression checks. Do not run blanket npm audit fix --force.
