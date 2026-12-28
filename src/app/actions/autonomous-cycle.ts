@@ -883,6 +883,9 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
             referenceId: matchDoc.id,
             description: 'Official league match revenue',
             matchEconomy: homeEconomy,
+            clubCreatedAtMs: Number(m.participantGenerationVersion || 0) === 1
+              ? Number(m.homeClubCreatedAtMs)
+              : readClubGenerationMillis(homePlayerData.createdAt),
             balanceBefore: before,
             balanceAfter: after,
             timestamp: FieldValue.serverTimestamp(),
