@@ -499,7 +499,7 @@ async function commitCupRoundTransition(
     const entries = nextPairings
       .filter(pairing => pairing.home && pairing.away)
       .map(pairing => {
-        if (!pairing.matchId || !/^[0-9]+$/.test(pairing.matchId) || !pairing.fixtureKey) {
+        if (!pairing.matchId || !/^[1-9][0-9]*$/.test(pairing.matchId) || !pairing.fixtureKey) {
           throw new Error('CUP_STAGE_PUBLIC_MATCH_ID_INVALID');
         }
         const expectedFixture = buildCupRoundMatchData(season, nextRound, pairing, scheduledAt);
@@ -859,7 +859,7 @@ export async function preparePyramidCupForSeason(targetSeasonNumber: number) {
 
   const fixtures = firstRound.filter((pairing: any) => pairing?.home && pairing?.away);
   if (fixtures.length !== 56 || fixtures.some((pairing: any) =>
-    typeof pairing.matchId !== 'string' || !/^[0-9]+$/.test(pairing.matchId) ||
+    typeof pairing.matchId !== 'string' || !/^[1-9][0-9]*$/.test(pairing.matchId) ||
     typeof pairing.fixtureKey !== 'string' || !pairing.fixtureKey
   )) return { success: false, reason: 'CUP_PREPARED_FIXTURE_COUNT_INVALID', cupId: ref.id };
   const fixtureSnapshots = await Promise.all(fixtures.map((pairing: any) =>
@@ -1089,7 +1089,7 @@ async function repairCurrentRoundFixtures(db: any, cup: { ref: any; data: any },
     const entries = pairings
       .filter(pairing => pairing.home && pairing.away)
       .map(pairing => {
-        if (typeof pairing.matchId !== 'string' || !/^[0-9]+$/.test(pairing.matchId) ||
+        if (typeof pairing.matchId !== 'string' || !/^[1-9][0-9]*$/.test(pairing.matchId) ||
             typeof pairing.fixtureKey !== 'string' || !pairing.fixtureKey) {
           throw new Error('CUP_LEGACY_MATCH_ID_REQUIRES_BACKFILL');
         }
