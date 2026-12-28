@@ -162,3 +162,34 @@ Four additional domains have been added alongside Engine, League, Pyramid Cup an
 - Previous HEAD \`21794b29\`: Match ID allocator validation and CodeQL were in progress when checked; Dependency Audit failed on dependency advisories.
 - Newest commits are pending CI; no new run is declared successful.
 - No Production deployment, live Beta data writes, reset or migrations performed.
+
+
+## Parallel expansion — team, infrastructure, staff and youth academy
+
+### Team / roster
+- FR-GI-043: \`updateLineupAction()\` bypassed the canonical cross-roster ownership validator.
+- Fixed by validating senior and youth rosters together through \`readManagerPlayerRosters()\` before lineup writes.
+- Added regression assertion in \`tests/foundation-roster-integrity.test.mjs\`.
+- Still to verify: lineup slot/role compatibility, bench and reserve assignment, injuries, player transfer locks, role-change interactions, and match-snapshot consistency.
+
+### Infrastructure
+- Reviewed authoritative construction start, capacity expansion, acceleration and finalization paths plus construction quote/effect helpers.
+- Existing safeguards include server-side quotes, strict balance parsing, a single active/due project blocker, target-level validation, bounded infrastructure effects and transactional balance writes.
+- No confirmed infrastructure correctness defect in this source-only pass.
+- Remaining: replay/idempotency behavior after client timeout, full construction lifecycle Emulator tests, and cross-check every facility bonus against actual gameplay consumers.
+
+### Staff
+- Reviewed candidate generation, hiring, dismissal, payroll, staff capacity and bonus resolution.
+- Existing controls include role/building/recruiter prerequisites, canonical staff record validation, HR capacity, deterministic daily hire receipt, exact-staff dismissal history, and bonus/payroll removal after dismissal.
+- No confirmed staff defect in this source-only pass.
+- Remaining: hire/dismiss concurrency Emulator tests, candidate expiry/day rollover behavior, and ensure every advertised staff bonus has a real gameplay consumer.
+
+### Youth academy
+- Reviewed scouting, recruitment, training, promotion, capacity, market locks, age progression and daily career retention.
+- Existing controls include unique candidate IDs, youth capacity, senior/youth ownership checks in academy operations, injury and market locks, training completion timestamps, age-18 promotion gate, squad entitlement limit, and daily retention cycle.
+- No confirmed youth defect in this source-only pass.
+- Remaining: concurrent scouting/recruitment/promotion Emulator tests, candidate reroll policy/cooldown (confirm intended design), and validate all youth bonuses against actual consumers.
+
+### Scope
+- These are parallel audit additions; they do not replace the four core Engine/League/Cup/Tables workstreams.
+- No live data, Production, season reset, or deployment was touched.
