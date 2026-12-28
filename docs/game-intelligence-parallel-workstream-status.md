@@ -82,3 +82,30 @@ For the prior implementation commit:
 - Added a shared terminal-state predicate used by both \`selectFinishedFixtures()\` and \`calculateGroupStandings()\`.
 - Regression coverage added for scheduled fixture with stale valid score and for a properly finished fixture.
 - Latest CI status for the prior HEAD: Match ID validation and CodeQL passed; Dependency Audit failed on dependency advisories. New commits are pending CI.
+
+
+## Expanded parallel audit — eight workstreams (2026-12-28)
+
+The audit now tracks eight coordinated domains. The original four remain active; the following four have been added.
+
+| Added domain | Source/test review | Remaining validation |
+|---|---|---|
+| Club / roster | Shared senior-youth ownership guard, canonical roster readers, player care and injury/availability tests; FR-GI-043 fixed lifecycle sync's unsafe malformed-roster fallback | Full mutation matrix across transfers, injuries, training, contracts, match selection, and roster repair; disposable Emulator concurrency |
+| Infrastructure | Server-side construction quotes, transaction-bound balance debit and construction state, one-active-project blocker, due-project finalization guard, arena capacity quote tests | Concurrent construction/acceleration tests, retries, quote-vs-persisted-state reconciliation and UI projection |
+| Staff | Role/building/HR-capacity requirements; hire checks recruiter and candidate status in transaction; deterministic daily candidate/hire ledger key; dismissal binds expected staff ID and history key | Concurrent hire/dismiss and daily payroll integration; verify bonuses, salary and capacity stay aligned across all role changes |
+| Youth academy | Transactional scouting/recruitment/promotion/training; academy capacity, age-18 promotion, market lock, injury and training guards; youth/senior ownership overlap checks; retention in daily cycle | Full Emulator scouting/recruitment/promotion/auction/retention lifecycle; test simultaneous promotion and transfer/market operations |
+
+### Club roster correction
+- \`syncPlayerLifecycleAction()\` now reads both senior and youth rosters through \`readManagerPlayerRosters()\` before writing the senior roster.
+- Malformed roster state and duplicate ownership across senior/youth storage now fail closed instead of being silently replaced by an empty array.
+- Added regression assertion in \`tests/player-lifecycle-utils.test.mjs\`.
+- Finding: FR-GI-043.
+
+### Infrastructure / staff / youth source review notes
+- Infrastructure construction and arena expansion update profile state and a corresponding ledger row in the same Firestore transaction. A single active/due-but-not-finalized construction blocker exists. Operation-level receipt idempotency is not present for start/acceleration calls; current state guards reduce immediate duplicate requests, but delayed client retries after a completed project deserve a dedicated operation-ID design/test before changing behavior.
+- Staff hiring is bound to the manager, role, day, candidate state and transactional credit debit; candidate status and deterministic ledger key prevent a second hire from the same daily candidate. Dismissal is expected-staff-ID-bound and history-keyed.
+- Youth scouting increments a transactional revision and derives candidates from scan ID + revision; recruitment, promotion and daily training use profile transactions and roster/capacity/ownership guards. The product policy for scouting frequency and candidate refresh remains to be verified against UI expectations.
+
+### CI note
+- The previous HEAD had Match ID allocator validation and CodeQL passing; Dependency Audit remains failing due to dependency advisories.
+- New roster changes are committed and await their own CI run. No Emulator or live-data mutation is claimed by this source review.
