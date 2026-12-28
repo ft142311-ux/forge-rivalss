@@ -22,9 +22,11 @@ function errorMessage(error: any) {
 }
 
 function readInfrastructureBalance(value: unknown, errorCode: string): number {
-  const balance = Number(value ?? 0);
-  if (!Number.isSafeInteger(balance) || balance < 0) throw new Error(errorCode);
-  return balance;
+  try {
+    return readCurrencyBalance(value);
+  } catch {
+    throw new Error(errorCode);
+  }
 }
 
 export async function startConstructionAction(idToken: string, section: ConstructionSection, id: string) {
