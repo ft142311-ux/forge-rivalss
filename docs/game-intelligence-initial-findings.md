@@ -1458,3 +1458,41 @@ The automatic five-player fallback remains in place pending a product decision a
 - Dependency vulnerability audit: failed.
 - CodeQL, Match ID validation, and isolated season/match Emulator acceptance were in progress at the time of review.
 - The neutral side-index bias diagnostic was added after this run and awaits fresh CI.
+
+
+### FR-GI-084 — neutral home-side test exposed a residual draft-order advantage
+
+- Severity: Medium (competitive balance; review before season release).
+- Status: source correction committed; fresh CI validation pending.
+- Evidence: isolated acceptance run 52357295834 measured neutral-multiplier BO1 home win rate at 55.55%, just outside the 45–55% acceptance band. The earlier neutral BO3 cohort was also elevated at 57.5% in a smaller sample.
+- Source review found resolveMatchDraft() always selected the home side first in every alternating pick sequence. This gave home a systematic first-pick advantage independent of the explicit 1.012 strength multiplier.
+- Correction: first-pick side is now selected deterministically from the match seed; each match remains fully reproducible, while the first-pick advantage is distributed across home and away. The summary records firstPickSide.
+- Added tests/hero-draft-side-order.test.mjs over 512 match seeds and a dedicated CI job.
+- No default home multiplier change. Re-run the neutral BO1/BO3 matrix after this draft-order correction before deciding whether any further balance tuning is needed.
+
+### FR-GI-085 — BO3 engine matrix assertion omitted a valid away sweep
+
+- Severity: Low (test assertion defect; engine behavior not implicated).
+- Status: corrected; fresh CI pending.
+- Evidence: the first actual Match Engine BO1/BO2/BO3 matrix failed because its BO3 assertion accepted away wins at 1–2 but omitted the valid away sweep score 0–2.
+- Correction: accept both valid terminal away scores 0–2 and 1–2; added an assertion message with the actual series score and fixture ID.
+- The separate resumed BO3 case passed. The existing series-format release gate also passed.
+
+### FR-GI-086 — season schedule and standings integrity matrix passed
+
+- Validation: isolated acceptance run 52357295834, job full-season-schedule-standings-matrix passed.
+- The matrix verified 15 groups, 840 fixtures, 120 standings rows, 14 appearances per club, four fixtures per round, double round-robin pairings, match totals, points, goal-difference conservation and standings ordering.
+- In the same run, the 840-match Match Engine matrix, incomplete-roster regression, series-format utility gate, pristine Season 1, missing-Cup gate, Cup lifecycle, season rollover and concurrent match-settlement Emulator jobs passed.
+- Two new jobs failed for test reasons described in FR-GI-084 and FR-GI-085; source/test corrections are committed and await fresh CI.
+
+### FR-GI-087 — actual BO1/BO2/BO3 Match Engine matrix added
+
+- Added tests/match-engine-series-matrix.test.mjs and its dedicated workflow job.
+- Exercises 150 deterministic matches for each of BO1, BO2 and BO3 through runMatchEngine; validates terminal game counts, scores, winner/draw metadata and exact replay determinism.
+- Includes a resumed BO3 case beginning at 1–0 and verifies only the remaining games are simulated.
+- The first run exposed only an incomplete expected-score assertion for away 0–2; corrected in commit 8d9bf6746aaa088e6884570c172eacd002c43e34.
+
+### FR-GI-088 — current CI after draft-order fairness correction
+
+- Latest code/test commits: 4651c557d1d1085b25c2d7d7a9193f7ceac4aa78 (seeded first-pick rotation), 222bad70ae16eb1d33e0ed216baf5344c13cab6b (draft-order regression), bfd6a3bae31f196830b45fc84a172a51048b6e3c (workflow job), and 8d9bf6746aaa088e6884570c172eacd002c43e34 (BO3 assertion correction).
+- A fresh CI run is expected after these changes. The previous run's CodeQL and Match ID validation were successful, all 11 non-failing Emulator jobs passed, and the dependency audit failed due to dependency advisories.
