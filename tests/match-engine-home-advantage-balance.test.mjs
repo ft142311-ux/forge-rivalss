@@ -143,21 +143,22 @@ test('neutral equal-strength cohorts do not retain a systematic home-side skew',
   timeout: 20 * 60 * 1000,
 }, async (t) => {
   const { simulateMatchCore, createDeterministicBotSquad } = await import('../src/app/lib/match-simulation.ts');
-  const makeClub = id => ({
-    id,
-    name: id,
-    players: createDeterministicBotSquad(id, 65).map((player, index) => ({
-      ...player,
-      id: `${id}_P${index + 1}`,
-      form: 90,
-      fatigue: 95,
-      chemistryMatches: 30,
-      proStats: Object.fromEntries([
-        'lastHitting','reflexes','ganking','positioning','mapAwareness',
-        'objectiveControl','communication','tiltResistance','versatility','manaManagement',
-      ].map(key => [key, 65])),
-    })),
-  });
+  // Both sides must receive byte-for-byte equivalent player attributes.
+  // Different deterministic squad seeds can create different hidden skill
+  // profiles even when the displayed overall rating is identical, which
+  // invalidates a supposedly neutral side-bias measurement.
+  const neutralPlayers = createDeterministicBotSquad('NEUTRAL_SIDE_SHARED', 65).map((player, index) => ({
+    ...player,
+    id: `NEUTRAL_SHARED_P${index + 1}`,
+    form: 90,
+    fatigue: 95,
+    chemistryMatches: 30,
+    proStats: Object.fromEntries([
+      'lastHitting','reflexes','ganking','positioning','mapAwareness',
+      'objectiveControl','communication','tiltResistance','versatility','manaManagement',
+    ].map(key => [key, 65])),
+  }));
+  const makeClub = id => ({ id, name: id, players: neutralPlayers.map(player => ({ ...player })) });
   const a = makeClub('NEUTRAL_SIDE_A');
   const b = makeClub('NEUTRAL_SIDE_B');
   for (const bestOf of [1, 3]) {
