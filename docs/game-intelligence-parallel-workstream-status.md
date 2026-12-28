@@ -358,3 +358,16 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Added assertions for sequential game numbers in new BO1/BO2/BO3 runs and a resumed BO3 that starts from 1-0.
 - Source fix commit \`41ba1fbcee72b55e1e9d924969d87a5e0b3c029c\`; regression test commit \`3815a44b35ec45d6627839e4eb70bc056d17c6fc\`.
 - These changes follow the prior BO3 early-stop correction. CI is pending for the updated head; no success is claimed yet.
+
+
+## Latest CI result and season-launch readiness
+
+- Commit \`6baf181b3771a921746cc544f903f8492794d92e\` completed:
+  - Match ID allocator validation: **success** (run 52313722046). Both allocator and separate Control validation jobs passed. The focused Node suite reported **84 passed, 0 failed**; repository TypeScript \`tsc --noEmit\` also passed.
+  - CodeQL: **success** (run 52313722058).
+  - Dependency vulnerability audit: **failure** (run 52313722108), caused by known dependency advisories: main app 77 (68 moderate, 9 high), Control 15 (8 moderate, 6 high, 1 critical). No blanket force upgrade applied.
+- The new deterministic Match Engine sample checks 18 BO3 simulations and reconciles each map's player kills/deaths to team kill totals; it passed in the 84-test CI run.
+- League tests assert 15 groups × 56 fixtures = 840 unique fixtures, 14 rounds, four matches per group per round, every team appears 14 times, each pairing occurs twice with reversed home/away, and the calendar uses the configured Moscow slot.
+- Pyramid Cup tests assert 56/32/16/8/4/2/1 pairings (119 total), 112 opening participants with D1 rest, no byes, BO1 rounds, BO3 final, persisted winner/result consistency and fail-closed round progression.
+- Season rollover code has read-only preflight for canonical league groups and all 119 Cup results before archive/rollover publication. These are source/test findings, not proof of a real Beta season has been built.
+- Season build remains **not authorized / not executed**. Before launch: verify Beta project and branch, confirm intended Season 1 reset vs normal rollover, verify active season/config and expected start boundary, ensure all 896 match IDs (840 league + 56 Cup) pass the shared allocator registry audit, run disposable Emulator integration/concurrency/recovery tests, verify calendar/table/Cup projections, then request explicit user approval for the exact Beta build/reset action. Production must remain untouched.
