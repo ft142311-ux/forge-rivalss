@@ -34,6 +34,24 @@ type Team = { id: string; name: string; level: number; group: number; rank: numb
 type Pairing = { id: string; index: number; home: Team; away: Team; status: 'scheduled' | 'finished'; matchId?: string | null; fixtureKey?: string | null; winnerId?: string | null; scoreA?: number | null; scoreB?: number | null; technicalDecision?: boolean };
 
 /** A persisted Cup report must agree on format, terminal score and winner identity. */
+export function isCanonicalFinishedCupPairingResult(
+  pairing: Record<string, any>,
+  round: number,
+): boolean {
+  if (String(pairing.status || '').toLowerCase() !== 'finished') return false;
+  const homeId = String(pairing.home?.id || '').trim();
+  const awayId = String(pairing.away?.id || '').trim();
+  const winnerId = String(pairing.winnerId || '').trim();
+  const scoreA = Number(pairing.scoreA);
+  const scoreB = Number(pairing.scoreB);
+  const bestOf = round === ROUND_COUNT ? 3 : 1;
+  const winnerSide = scoreA === scoreB ? 'draw' : scoreA > scoreB ? 'home' : 'away';
+  const expectedWinnerId = winnerSide === 'home' ? homeId : winnerSide === 'away' ? awayId : '';
+  return Boolean(homeId && awayId && homeId !== awayId && expectedWinnerId) &&
+    isValidMatchSeriesResult(bestOf as 1 | 3, { a: scoreA, b: scoreB }, winnerSide) &&
+    winnerId === expectedWinnerId;
+}
+
 export function isCanonicalFinishedCupMatchResult(
   match: Record<string, any>,
   round: number,
@@ -382,6 +400,14 @@ async function commitCupRoundTransition(
     }
 
     const rounds: Record<string, any[]> = { ...(current.rounds || {}) };
+    const persistedRound = rounds[roundKey(expectedRound)];
+    if (!Array.isArray(persistedRound) ||
+        persistedRound.some((pairing: any) => pairing?.status === 'finished' &&
+          !isCanonicalFinishedCupPairingResult(pairing, expectedRound)) ||
+        pairings.some(pairing => pairing?.status === 'finished' &&
+          !isCanonicalFinishedCupPairingResult(pairing, expectedRound))) {
+      throw new Error('CUP_ROUND_PERSISTED_RESULT_INVALID');
+    }
     const restEntries = expectedRound === 1 ? current.openingRoundRestTeams : [];
     if (expectedRound === 1 && (!Array.isArray(restEntries) || restEntries.length !== TEAMS_PER_GROUP)) {
       throw new Error('CUP_D1_OPENING_ROUND_REST_COUNT_INVALID');
@@ -536,6 +562,14 @@ async function commitCupRoundState(
       return false;
     }
     const rounds: Record<string, any[]> = { ...(current.rounds || {}) };
+    const persistedRound = rounds[roundKey(expectedRound)];
+    if (!Array.isArray(persistedRound) ||
+        persistedRound.some((pairing: any) => pairing?.status === 'finished' &&
+          !isCanonicalFinishedCupPairingResult(pairing, expectedRound)) ||
+        pairings.some(pairing => pairing?.status === 'finished' &&
+          !isCanonicalFinishedCupPairingResult(pairing, expectedRound))) {
+      throw new Error('CUP_ROUND_PERSISTED_RESULT_INVALID');
+    }
     // Multiple cycle workers may have read the same round before either commits.
     // Merge against the transaction's latest persisted round so a stale worker
     // cannot move a finished pairing back to scheduled or replace its winner.
