@@ -958,3 +958,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Compatibility: legacy fixtures with \`isFinished === true\` and no status remain accepted; canonical rollover completion continues to require its stricter explicit finished status.
 - Regression coverage: \`tests/season-rollover-standings.test.mjs\` verifies that a scheduled fixture carrying a stale valid 2-0 score contributes no match or points, while a finished fixture does.
 - No live standings or match records were modified.
+
+
+
+### FR-GI-043 — player lifecycle sync could silently replace a malformed roster with an empty list and ignore youth ownership overlap
+
+- Severity: Medium (club roster integrity).
+- Status: confirmed source defect; corrected and regression assertion added, CI pending.
+- Evidence: \`syncPlayerLifecycleAction()\` previously read \`ownedPlayers\` using \`Array.isArray(data.ownedPlayers) ? data.ownedPlayers : []\`. If the persisted senior roster was malformed, lifecycle synchronization could write an empty roster, silently discarding the malformed value instead of failing closed. It also did not check whether a player ID was duplicated between senior and youth rosters before rewriting the senior list.
+- Correction: lifecycle synchronization now calls shared \`readManagerPlayerRosters(data)\` before mapping or writing. Malformed senior/youth roster data and cross-roster duplicate ownership fail closed with the canonical roster-integrity errors.
+- Regression coverage: \`tests/player-lifecycle-utils.test.mjs\` asserts the shared ownership-boundary guard is used and the unsafe empty-array fallback is absent.
+- Scope: the change does not alter player aging or fatigue recovery formulas; it only prevents lifecycle sync from rewriting an invalid ownership state.
+- No live player rosters were modified.
