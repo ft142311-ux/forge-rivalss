@@ -257,10 +257,9 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(generatedCupState.openingRoundRestCount, 8);
   assert.equal(generatedCupState.byeCount, 0);
 
-  // Move only the disposable test clock beyond all scheduled cup rounds.
-  // The initial round fixtures remain due; subsequent rounds inherit this date.
-  // Keep the Cup worker inside the active-season window while making every daily round due.
-  const cupFastForwardStart = cupRuntimeStart;
+  // Move only the Cup's internal schedule clock beyond all seven round dates.
+  // The active season_config clock stays at day 11 so the Cup worker remains enabled.
+  const cupFastForwardStart = new Date(Date.now() - 20 * DAY_MS);
   // Keep the active-season clock inside the regular-season window so the
   // Cup worker remains enabled. Only the Cup's internal schedule clock is
   // fast-forwarded to make all its round fixtures due in this isolated test.
