@@ -1501,7 +1501,7 @@ The automatic five-player fallback remains in place pending a product decision a
 ### FR-GI-089 — asymmetric map-control updates discarded away-side gains
 
 - Severity: High (competitive balance; authoritative match outcomes).
-- Status: source correction committed; fresh Emulator validation pending.
+- Status: source correction validated; neutral Emulator matrix passed. Multiplier calibration with corrected identical-roster cohorts is pending.
 - Root cause: the simulator enforces `state.control[1] = 100 - state.control[0]` after each minute, which assumes all control changes are zero-sum. Kill and follow-up-kill paths changed both sides symmetrically, but save, objective, neutral jungle camp and tower paths increased only the event winner/actor side.
 - When the away side gained control from one of those events, its increment was overwritten by the complement assignment. The equivalent home-side increment remained in `state.control[0]`, creating a structural home-side advantage even with home multiplier 1.000 and balanced draft order.
 - Correction: introduced `shiftControl(state, side, delta)`, which adds the delta to the gaining side and subtracts it from the opponent. Applied it to kills, saves, objectives, jungle camps and tower captures. The existing bounded complementary control normalization can now operate on a valid zero-sum state.
@@ -1514,3 +1514,12 @@ The automatic five-player fallback remains in place pending a product decision a
 - No explicit `economy_transactions` or `gift_claim_receipts_v1` match rule exists in the reviewed rules file, so these collections fall under Firestore's default deny behavior.
 - Balance and ledger mutations reviewed in Shop, daily rewards, player-care, finance operations and gifts therefore rely on trusted server-side actions rather than direct client writes.
 - This confirms the direct Firestore client boundary only. It does not replace authorization review of every callable Server Action/API route or service-account path.
+
+
+### FR-GI-091 — zero-sum map-control correction passed neutral side-bias validation
+
+- Validation commit: d46aec4894e591e99d32761bd648320fdfa7512b; isolated acceptance run 52361269392; job match-engine-home-advantage-balance passed.
+- With homeAdvantageMultiplier=1.000 and byte-for-byte identical player attributes on both sides, BO1 home win rate was 49.65% (993/2,000) and BO3 was 49.60% (992/2,000).
+- First-pick allocation was exactly balanced: 1,000 home-first and 1,000 away-first for each format. Home wins conditional on first pick were 477/1,000 vs 516/1,000 in BO1 and 499/1,000 vs 493/1,000 in BO3.
+- This confirms the asymmetric control update was a real root cause and the zero-sum correction restores neutral outcomes within the 45–55% acceptance band.
+- The paired test's earlier `equal-strength` cohort used independently seeded squads with the same displayed overall but different underlying skill attributes. It was not a truly identical-strength cohort. The test now shares one deterministic roster seed across both teams; recalibration of the 1.012 multiplier is pending a fresh run.
