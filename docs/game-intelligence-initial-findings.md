@@ -1023,3 +1023,31 @@ The automatic five-player fallback remains in place pending a product decision a
 - Infrastructure: construction start, capacity expansion, acceleration and finalization are server-authoritative transactions with server-computed quotes, balance checks, reset fences and active/due-project blockers. The blocker prevents a second construction from overwriting an unfinished target. No confirmed construction double-charge path found in the reviewed functions; no operation-receipt scheme is present, but state preconditions provide the main replay protection.
 - Staff: hiring validates role, recruiter requirement, building level, HR capacity, candidate ownership/status and balance; candidate status, staff assignment, deterministic hire ledger key are committed together. Dismissal is keyed to the exact expected staff ID and has a deterministic history receipt. Daily payroll is separately receipt-backed. No confirmed duplicate-hire/dismissal path found in this source pass.
 - These are source-review findings, not full concurrency/Emulator sign-off.
+
+
+
+### FR-GI-043 — paid player-care actions coerced malformed rosters to empty arrays
+
+- Severity: High (roster data integrity).
+- Status: confirmed and corrected; regression tests added, CI pending.
+- Evidence: \`purchasePlayerCareAction\`, \`treatPlayerInjuryAction\` and \`recoverSquadEnergyAction\` previously used \`Array.isArray(profile.ownedPlayers) ? ... : []\` (and the injury path did the same for youth players). A malformed persisted roster could be silently replaced by an empty array when the action writes the profile, potentially erasing player ownership.
+- Correction: all player-care mutations now pass through \`readManagerPlayerRosters()\`, which strictly validates both senior and youth rosters and rejects cross-roster duplicate player IDs before any mutation. This preserves the shared ownership boundary even for actions that only mutate the senior squad.
+- Regression coverage: \`tests/player-care-roster-safety.test.mjs\` asserts every player-care mutation uses the shared reader; \`tests/foundation-roster-integrity.test.mjs\` tests malformed rosters and duplicate ownership across senior/youth storage.
+- No player profiles or rosters were modified.
+
+### FR-GI-044 — infrastructure balance parsing accepted coercible malformed values
+
+- Severity: Medium (infrastructure/economy state integrity).
+- Status: confirmed and corrected; regression tests added, CI pending.
+- Evidence: the local infrastructure balance parser used \`Number(value ?? 0)\`. This accepts values such as an empty string or boolean as numeric balances, rather than treating malformed persisted state as corrupt.
+- Correction: infrastructure balance validation now delegates to the shared strict \`readCurrencyBalance()\` parser and maps failures to the action-specific error code. Missing legacy balances retain the shared parser's zero default; blank strings, booleans, fractional values, negatives and unsafe integers fail closed.
+- Regression coverage: \`tests/infrastructure-construction.test.mjs\` asserts use of the strict shared parser.
+- No balances or construction records were modified.
+
+### FR-GI-045 — youth scouting candidate refresh has no enforced cadence
+
+- Severity: Low / product-policy question.
+- Status: behavior confirmed; no code change pending game-design decision.
+- Evidence: \`scoutYouthCandidatesWithDb()\` writes a new candidate set and increments \`scoutingRevision\` on each authorized invocation. It records \`lastScoutDate\` but does not check it to enforce a daily or other cooldown, and the reviewed path does not charge a scouting fee.
+- Impact: if the intended rule is one scouting refresh per day, repeated requests can reroll the candidate pool. If scouting is intended to be freely repeatable, this is expected behavior and the unused date field is only informational.
+- Decision required: define whether scouting is daily, paid, infrastructure-limited or freely repeatable before adding a restriction. No player or candidate records were modified.
