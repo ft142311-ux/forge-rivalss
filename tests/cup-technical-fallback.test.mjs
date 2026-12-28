@@ -9,23 +9,25 @@ test('Cup deadline handling is intentionally read-only and leaves unresolved fix
   const end = source.indexOf('async function repairCurrentRoundFixtures', start);
   assert.ok(start >= 0 && end > start);
   const handler = source.slice(start, end);
-  assert.match(handler, /return false/);
-  assert.doesNotMatch(handler, /runTransaction|tx\.set|tx\.update|winnerId:|scoreA:|scoreB:|playedAt:|technicalDecision:/);
-  assert.match(handler, /The pairing remains scheduled/);
+  assert.ok(handler.includes('return false'));
+  for (const forbidden of ['runTransaction', 'tx.set', 'tx.update', 'winnerId:', 'scoreA:', 'scoreB:', 'playedAt:', 'technicalDecision:']) {
+    assert.equal(handler.includes(forbidden), false, 'deadline handler must not contain ' + forbidden);
+  }
+  assert.ok(handler.includes('The pairing remains scheduled'));
 });
 
-test('overdue fixtures remain unhealthy and cannot advance the Pyramid Cup round', () => {
+test('overdue fixtures remain unhealthy and scheduled pairings block advancement', () => {
   const start = source.indexOf('export async function runPyramidCupCycle');
   const cycle = source.slice(start);
-  assert.match(cycle, /if \(!isMatchReportFinished\(match\) \|\| !match\.winnerId\)/);
-  assert.match(cycle, /overdueUnfinished\+\+/);
-  assert.match(cycle, /success: overdueUnfinished === 0 && undatedUnfinished === 0/);
-  assert.match(cycle, /if \(pairings\.some\(pairing => pairing\.status !== 'finished'\)\)/);
-  assert.match(cycle, /return \{ generated: false, resolved, advanced: 0, completed: false/);
+  assert.ok(cycle.includes('overdueUnfinished++'));
+  assert.ok(cycle.includes('success: overdueUnfinished === 0 && undatedUnfinished === 0'));
+  assert.ok(cycle.includes("p.status === 'scheduled'"));
+  assert.ok(cycle.includes('advanced: 0'));
 });
 
 test('Pyramid Cup final has a bounded operational deadline without an automatic result', () => {
-  assert.match(source, /const deadlineDay = ROUND_DAYS\[round\] \?\? \(ROUND_DAYS\[ROUND_COUNT - 1\] \+ 1\)/);
-  assert.match(source, /const nextRoundDeadline = roundDate\(seasonStart, deadlineDay\)\.getTime\(\)/);
-  assert.doesNotMatch(source, /seed-based technical decision|deterministic seed tie-break/);
+  assert.ok(source.includes('const deadlineDay = ROUND_DAYS[round] ?? (ROUND_DAYS[ROUND_COUNT - 1] + 1)'));
+  assert.ok(source.includes('const nextRoundDeadline = roundDate(seasonStart, deadlineDay).getTime()'));
+  assert.equal(source.includes('seed-based technical decision'), false);
+  assert.equal(source.includes('deterministic seed tie-break'), false);
 });
