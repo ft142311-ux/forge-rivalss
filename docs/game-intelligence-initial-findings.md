@@ -790,3 +790,27 @@ The automatic five-player fallback remains in place pending a product decision a
 - Evidence: \`generateSeasonCalendar()\` appends first-leg and reverse-leg fixtures together for each pairing. The test incorrectly treated the first 28 array entries as the complete first half of the season, even though the fixture array is interleaved by pair.
 - Correction: the test now selects fixtures by \`tour <= 7\` and checks that each exact pairing is reversed in \`tour + 7\`.
 - The earlier CI run did execute 12 combined Match Engine/calendar tests: 11 passed, and this one assertion failed. The failure was in the new test's array-slice assumption, not in the calendar generator. The corrected test has not yet been rerun in CI.
+
+
+
+### FR-GI-030 — universal resolver did not validate completed BO1/BO2/BO3 output contract
+
+- Severity: Medium.
+- Status: confirmed missing validation guard; fixed in source, regression tests added, CI pending.
+- Affected systems: Match Engine, League, Pyramid Cup, all match types resolved through Universal Match Core.
+- Evidence: \`universal-match-resolver.ts\` parsed \`simulation.seriesScore\` and wrote a terminal report without checking that the score was a valid completed result for the persisted \`bestOf\` format or that \`winnerSide\` agreed with the score. The simulation engine currently produces valid values, but the persistence boundary trusted its output without an invariant check.
+- Correction: added shared \`isValidMatchSeriesResult()\` in \`match-series-progress.ts\`. BO1 requires exactly one decisive game; BO2 requires exactly two games and permits 1-1 draw; BO3 requires a valid clinched series (2-0, 2-1, 0-2, 1-2). Invalid scores, invalid winner metadata, format mismatch or a missing decisive winner fail before report construction/persistence.
+- Regression coverage: \`tests/match-result-validation.test.mjs\` now tests valid and invalid BO1/BO2/BO3 results and verifies the Universal resolver validates before constructing the report.
+- No existing match records or competition rules were changed.
+
+### CI review — 2026-12-28
+
+- Previous Match Engine block: 12/13 tests passed; the only failure was a brittle source assertion in \`match-follow-up-kill-rewards.test.mjs\` that searched for an exact whitespace/template-literal expression. Updated it to inspect the actual follow-up reward block and verify team/player gold, XP, kills/deaths, rating and assists.
+- The next combined League/Cup run exposed four stale test expectations, not runtime failures:
+  1. BO1/BO3 test expected the old \`totalGames\` expression rather than \`getRemainingSeriesGames()\`.
+  2. Prize tests used a removed \`finishTechnically\` function as a source-section boundary; current boundary is \`leaveCupMatchUnresolved\`.
+  3. Fixture compatibility test omitted the now-required \`matchId\` and \`fixtureKey\` identity fields.
+  4. Deadline test searched the entire source for a phrase that correctly appears in a comment explaining that no seed-based technical decision is made; it now verifies the deadline handler itself is read-only.
+- Updated these test contracts and added the Cup prize idempotency/ledger suites to CI.
+- The corrected combined test block has not yet completed on the latest head. No CI success is claimed.
+- CodeQL succeeded on the previous head. Dependency audit remains failing due to the already documented dependency advisories.
