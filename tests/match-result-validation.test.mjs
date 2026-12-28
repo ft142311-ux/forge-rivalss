@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isValidBo2SeriesResult } from '../src/app/lib/match-result-validation.ts';
+import { isValidBo2SeriesResult, isValidBo2ParticipantResult } from '../src/app/lib/match-result-validation.ts';
 import { getRemainingSeriesGames, isValidMatchSeriesResult, resolveBestOfFormat } from '../src/app/lib/match-series-progress.ts';
 
 test('BO2 accepts a valid 1-1 draw and both decisive series outcomes', () => {
@@ -141,7 +141,6 @@ test('universal resolver refuses report-only resolution for ordinary league fixt
 });
 
 test('persisted BO2 standings results must agree with participant winner identity', () => {
-  const { isValidBo2ParticipantResult } = require('../src/app/lib/match-result-validation.ts');
   const base = { homeScore: 2, awayScore: 0, homeId: 'home', awayId: 'away' };
   assert.equal(isValidBo2ParticipantResult({ ...base, winnerId: 'home' }), true);
   assert.equal(isValidBo2ParticipantResult({ ...base, winnerId: 'away' }), false);
