@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  full-season-schedule-standings-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Validate 840 fixtures and 120 rebuilt standings rows
+        run: node --conditions=react-server --import tsx --test tests/full-season-schedule-standings-matrix.test.mjs
+
   match-engine-incomplete-roster-policy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
