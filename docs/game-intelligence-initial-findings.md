@@ -1495,4 +1495,4 @@ The automatic five-player fallback remains in place pending a product decision a
 ### FR-GI-088 — current CI after draft-order fairness correction
 
 - Latest code/test commits: 4651c557d1d1085b25c2d7d7a9193f7ceac4aa78 (seeded first-pick rotation), 222bad70ae16eb1d33e0ed216baf5344c13cab6b (draft-order regression), bfd6a3bae31f196830b45fc84a172a51048b6e3c (workflow job), and 8d9bf6746aaa088e6884570c172eacd002c43e34 (BO3 assertion correction).
-- A fresh CI run is expected after these changes. The previous run's CodeQL and Match ID validation were successful, all 11 non-failing Emulator jobs passed, and the dependency audit failed due to dependency advisories.
+- A fresh CI run is expected after these changes. In the previous Emulator run, 9 of 11 jobs passed and 2 failed for the test issues documented above. Match ID validation passed; CodeQL was still running when last inspected. The dependency audit failed due to dependency advisories.
