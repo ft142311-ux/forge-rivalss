@@ -5,6 +5,9 @@ import { ensureSeasonCalendar, publishPreparedSeason, activatePublishedSeason } 
 import { buildBotClub } from '../src/app/actions/bot-roster.ts';
 import { calculateGroupStandings } from '../src/app/actions/season-rollover-standings.ts';
 import { getTableId } from '../src/app/lib/leagues-data.ts';
+import { buildMatchFixtureKey } from '../src/app/lib/match-fixture-identity.ts';
+import { allocateNumericMatchIds } from '../src/app/lib/match-id-allocator.ts';
+import { generatePyramidCup, runPyramidCupCycle } from '../src/app/actions/cup-engine.ts';
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,7 +34,8 @@ function buildFixtures(level, group) {
       const lowerRankWins = fixture.home.rank < fixture.away.rank;
       const score = lowerRankWins ? { home: 2, away: 0 } : { home: 0, away: 2 };
       return {
-        matchId: `S1_ACCEPT_D${level}_G${group}_M${String(index + 1).padStart(2, '0')}`,
+        matchId: '',
+        fixtureKey: buildMatchFixtureKey('league', [1, 'ALPHA', level, group, fixture.tour, fixture.home.rank, fixture.away.rank]),
         season: 1,
         version: 140,
         leagueId: 'ALPHA',
@@ -120,72 +124,6 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
     pyramidCupReadySeasonNumber: 1,
     historyCleanupPending: false,
   });
-  // Seed a complete, internally consistent historical Cup. The rollover
-  // gate deliberately validates all 119 authoritative fixture documents,
-  // not just a parent status flag.
-  const cupParticipants = Array.from({ length: 120 }, (_, index) => ({
-    id: index < 8 ? `BOT_D1_${index + 1}` : `BOT_D2_D4_${index + 1}`,
-    name: index === 0 ? 'Human Acceptance Club' : `Cup Participant ${index + 1}`,
-  }));
-  let advancing = cupParticipants.slice(8);
-  const completedCupRounds = {};
-  const completedCupWrites = [];
-  let cupMatchSequence = 900000;
-  for (let round = 1; round <= 7; round += 1) {
-    if (round === 2) advancing = [...cupParticipants.slice(0, 8), ...advancing];
-    const pairings = [];
-    for (let index = 0; index < advancing.length; index += 2) {
-      const home = advancing[index];
-      const away = advancing[index + 1];
-      const matchId = String(++cupMatchSequence);
-      const winnerId = home.id;
-      pairings.push({
-        id: `r${round}_m${index / 2 + 1}`,
-        index: index / 2 + 1,
-        matchId,
-        home,
-        away,
-        winnerId,
-        status: 'finished',
-        scoreA: 1,
-        scoreB: 0,
-      });
-      completedCupWrites.push({
-        ref: db.collection('cup_matches').doc(matchId),
-        data: {
-          id: matchId,
-          matchId,
-          season: 1,
-          cupRound: round,
-          type: 'cup',
-          matchType: 'cup',
-          source: 'pyramid-cup',
-          status: 'finished',
-          isFinished: true,
-          homeId: home.id,
-          awayId: away.id,
-          winnerId,
-        },
-      });
-    }
-    completedCupRounds[`r${round}`] = pairings;
-    advancing = pairings.map(pairing => ({ id: pairing.winnerId, name: pairing.home.name }));
-  }
-  for (let offset = 0; offset < completedCupWrites.length; offset += 400) {
-    const batch = db.batch();
-    completedCupWrites.slice(offset, offset + 400).forEach(write => batch.set(write.ref, write.data));
-    await batch.commit();
-  }
-  await db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA').set({
-    id: 'cup_s1_lALPHA',
-    season: 1,
-    status: 'completed',
-    winnerId: advancing[0].id,
-    winnerName: advancing[0].name,
-    rounds: completedCupRounds,
-    totalMatches: 119,
-  });
-
   const seedWrites = [];
   const totalFixtures = [];
   for (let level = 1; level <= 4; level++) {
@@ -234,6 +172,36 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   }
   assert.equal(totalFixtures.length, 840);
 
+  // The full Season 1 journey uses the same global numeric allocator as
+  // production scheduling. Allocate in bounded batches (400 max per call).
+  await db.collection('system_v1').doc('match_id_sequence_v1').set({
+    initialized: true,
+    nextId: '1',
+  });
+  const leagueAllocations = [];
+  for (let offset = 0; offset < totalFixtures.length; offset += 400) {
+    const batch = totalFixtures.slice(offset, offset + 400);
+    leagueAllocations.push(...await allocateNumericMatchIds(
+      db,
+      batch.map(fixture => ({ fixtureKey: fixture.fixtureKey })),
+    ));
+  }
+  const allocationByKey = new Map(leagueAllocations.map(item => [item.fixtureKey, item.matchId]));
+  for (const fixture of totalFixtures) {
+    fixture.matchId = allocationByKey.get(fixture.fixtureKey);
+    assert.match(fixture.matchId, /^[1-9][0-9]*$/);
+  }
+  // Replace placeholder fixture writes with the allocator-backed numeric IDs.
+  for (let index = seedWrites.length - 1; index >= 0; index--) {
+    if (seedWrites[index].ref.parent.id === 'matches_v2') seedWrites.splice(index, 1);
+  }
+  for (const fixture of totalFixtures) {
+    seedWrites.push({
+      ref: db.collection('matches_v2').doc(fixture.matchId),
+      data: fixture,
+    });
+  }
+
   const allTeamIds = new Set();
   for (const fixture of totalFixtures) {
     allTeamIds.add(fixture.homeId);
@@ -246,6 +214,12 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
       ref: db.collection('players_v14').doc(id),
       data: {
         ...profile,
+        ownedPlayers: profile.ownedPlayers.map(player => ({
+          ...player,
+          overallRating: id === HUMAN_ID ? 100 : 25,
+          ovr: id === HUMAN_ID ? 100 : 25,
+          proStats: Object.fromEntries(Object.keys(player.proStats || {}).map(key => [key, id === HUMAN_ID ? 100 : 25])),
+        })),
         id,
         uid: id,
         clubName: name,
@@ -267,16 +241,86 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
     await batch.commit();
   }
 
-  const sourceCupMatches = await db.collection('cup_matches').where('season', '==', 1).get();
-  assert.equal(sourceCupMatches.size, 119, 'Season 1 must retain all 119 authoritative completed Cup fixtures before rollover');
+  // Generate and complete the real Season 1 Pyramid Cup before rollover.
+  // The clock is accelerated only inside this disposable Emulator project.
+  const cupRuntimeStart = new Date(Date.now() - 10 * DAY_MS);
+  await configRef.update({
+    seasonStart: cupRuntimeStart.toISOString(),
+    nextSeasonStart: new Date(cupRuntimeStart.getTime() + 15 * DAY_MS).toISOString(),
+    pyramidCupRequired: true,
+    pyramidCupReady: true,
+    pyramidCupReadySeasonNumber: 1,
+  });
+  const generatedCup = await generatePyramidCup(1);
+  assert.equal(generatedCup.success, true, JSON.stringify(generatedCup));
+  assert.equal(generatedCup.created, true);
+  const cupRef = db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA');
+  const generatedCupState = (await cupRef.get()).data();
+  assert.equal(generatedCupState.totalMatches, 119);
+  assert.equal(generatedCupState.preliminaryMatches, 56);
+  assert.equal(generatedCupState.openingRoundRestCount, 8);
+  assert.equal(generatedCupState.byeCount, 0);
 
-  // This lifecycle fixture represents a reviewed legacy-world inventory whose
-  // historical match documents predate the current allocator registry. Reserve
-  // a fresh, disjoint numeric range for all fixtures created in Season 2.
-  await db.collection('system_v1').doc('match_id_sequence_v1').set({
-    initialized: true,
-    nextId: '1000000',
-  }, { merge: true });
+  // Move only the disposable test clock beyond all scheduled cup rounds.
+  // The initial round fixtures remain due; subsequent rounds inherit this date.
+  const cupFastForwardStart = new Date(Date.now() - 20 * DAY_MS);
+  await Promise.all([
+    configRef.update({
+      seasonStart: cupFastForwardStart.toISOString(),
+      nextSeasonStart: new Date(cupFastForwardStart.getTime() + 17 * DAY_MS).toISOString(),
+    }),
+    cupRef.update({ seasonStart: cupFastForwardStart.toISOString() }),
+  ]);
+
+  for (let round = 1; round <= 6; round++) {
+    const before = (await cupRef.get()).data();
+    assert.equal(before.currentRound, round);
+    const cycle = await runPyramidCupCycle();
+    assert.notEqual(cycle.integrityFailed, true, JSON.stringify({ round, cycle }));
+    assert.equal(cycle.advanced, 1, JSON.stringify({ round, cycle }));
+    const after = (await cupRef.get()).data();
+    assert.equal(after.currentRound, round + 1);
+    const roundFixtures = before.rounds[`r${round}`].filter(pairing => pairing.home && pairing.away);
+    const snapshots = await Promise.all(roundFixtures.map(pairing =>
+      db.collection('cup_matches').doc(pairing.matchId).get()
+    ));
+    assert.equal(snapshots.length, roundFixtures.length);
+    assert.ok(snapshots.every(snapshot =>
+      snapshot.exists && snapshot.get('isFinished') === true &&
+      snapshot.get('status') === 'finished' &&
+      snapshot.get('simulation') && Array.isArray(snapshot.get('simulation').games)
+    ), `Season 1 Cup round ${round} must resolve through Match Core`);
+  }
+
+  const finalCupBefore = (await cupRef.get()).data();
+  assert.equal(finalCupBefore.currentRound, 7);
+  const finalPairing = finalCupBefore.rounds.r7[0];
+  const finalCycle = await runPyramidCupCycle();
+  assert.equal(finalCycle.completed, true, JSON.stringify(finalCycle));
+  const completedCup = (await cupRef.get()).data();
+  assert.equal(completedCup.status, 'completed');
+  assert.ok([finalPairing.home.id, finalPairing.away.id].includes(completedCup.winnerId));
+  const sourceCupMatches = await db.collection('cup_matches').where('season', '==', 1).get();
+  assert.equal(sourceCupMatches.size, 119);
+  assert.ok(sourceCupMatches.docs.every(doc =>
+    /^[1-9][0-9]*$/.test(doc.id) &&
+    doc.get('isFinished') === true &&
+    doc.get('status') === 'finished' &&
+    doc.get('simulation') &&
+    Array.isArray(doc.get('simulation').games)
+  ));
+  const seasonOneIds = [...totalFixtures.map(fixture => fixture.matchId), ...sourceCupMatches.docs.map(doc => doc.id)];
+  assert.equal(new Set(seasonOneIds).size, 959, '840 league + 119 Cup Match IDs must be globally unique');
+  assert.ok(seasonOneIds.every(id => /^[1-9][0-9]*$/.test(id)));
+
+  // Restore the reviewed Season 1 rollover boundary after accelerating the Cup.
+  await configRef.update({
+    seasonStart: seasonStart.toISOString(),
+    nextSeasonStart: seasonBoundary.toISOString(),
+  });
+
+
+  assert.equal(sourceCupMatches.size, 119, 'Season 1 must retain all 119 authoritative completed Cup fixtures before rollover');
 
   const prepared = await ensureSeasonCalendar(2);
   assert.equal(prepared.success, true, JSON.stringify(prepared));
@@ -350,10 +394,10 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(retainedRolloverPlan.exists, true);
   assert.equal(humanProfile.exists, true);
   assert.equal(humanProfile.get('uid'), HUMAN_ID);
-  assert.equal(humanProfile.get('credits'), 5_000_000);
-  // The synthetic historical Cup bracket is won by a bot participant;
-  // the human club therefore receives only its league trophy in this fixture.
-  assert.equal(humanProfile.get('trophies').length, 1);
+  const expectedCupReward = completedCup.winnerId === HUMAN_ID ? Number(completedCup.championPrize || 0) : 0;
+  assert.equal(humanProfile.get('credits'), 5_000_000 + expectedCupReward);
+  assert.equal(humanProfile.get('trophies').some(trophy => trophy.id === 'pyramid-cup-season-1'), completedCup.winnerId === HUMAN_ID);
+  assert.equal(humanProfile.get('trophies').some(trophy => trophy.id === 'league-cup-season-1'), true);
   assert.equal(humanLedger.get('amount'), 4_000_000);
 
   const [visibleArchives, visiblePlans] = await Promise.all([
