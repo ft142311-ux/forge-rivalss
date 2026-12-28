@@ -11,50 +11,38 @@ function section(startMarker, endMarker) {
   return source.slice(start, end);
 }
 
-test('Pyramid Cup deadline fallback is transactional and fenced against a Season 1 reset', () => {
-  const fallback = section('async function finishTechnically', 'async function repairCurrentRoundFixtures');
-  assert.match(fallback, /db\.runTransaction\(async \(tx: any\) =>/);
-  assert.match(fallback, /stagingSeasonOneResetInProgress === true/);
-  assert.match(fallback, /stagingFreshSeasonOneReset === true/);
-  assert.match(fallback, /const snap = await tx\.get\(ref\)/);
-  assert.match(fallback, /if \(terminal && existing\.winnerId\)/);
-  assert.match(fallback, /if \(terminal\)/);
+test('a missed Pyramid Cup deadline never invents a winner or score', () => {
+  const unresolved = section('async function leaveCupMatchUnresolved', 'async function repairCurrentRoundFixtures');
+  assert.match(unresolved, /A deadline is an operational alert, not a sporting result/);
+  assert.match(unresolved, /Never invent[\\s\\S]*?score, winner, playedAt timestamp/);
+  assert.match(unresolved, /return false/);
+  assert.doesNotMatch(unresolved, /tx\\.set|tx\\.update|winnerId:|scoreA:|scoreB:|technicalDecision:/);
 });
 
-test('a completed knockout draw without a winner uses the stronger frozen seed and preserves its report', () => {
-  const fallback = section('async function finishTechnically', 'async function repairCurrentRoundFixtures');
-  assert.match(fallback, /const stronger = pairing\.home!\.seed < pairing\.away!\.seed \? pairing\.home! : pairing\.away!/);
-  assert.match(fallback, /if \(terminal\) \{[\s\S]*?winnerId: stronger\.id/);
-  assert.match(fallback, /technicalDecisionReason: 'Completed cup knockout draw resolved by deterministic seed tie-break'/);
-  assert.match(fallback, /reportStatus: existing\.reportStatus === 'viewed' \? 'viewed' : 'new'/);
-  assert.match(fallback, /seen: existing\.seen === true/);
-});
-
-test('missed BO1 and BO3 deadlines produce decisive technical results without affecting league standings', () => {
-  const fallback = section('async function finishTechnically', 'async function repairCurrentRoundFixtures');
-  assert.match(fallback, /const bestOf = round === ROUND_COUNT \? 3 : 1/);
-  assert.match(fallback, /const scoreA = bestOf === 3 \? \(homeWon \? 2 : 0\) : \(homeWon \? 1 : 0\)/);
-  assert.match(fallback, /const scoreB = bestOf === 3 \? \(homeWon \? 0 : 2\) : \(homeWon \? 0 : 1\)/);
-  assert.match(fallback, /technicalDecision: true/);
-  assert.match(fallback, /affectsLeagueStandings: false/);
-  assert.match(fallback, /technicalDecisionReason: 'Cup round deadline reached before match core completed'/);
-});
-
-test('Cup Match Core gets the opportunity to finish before the deterministic deadline fallback', () => {
+test('Cup Match Core is attempted before an overdue fixture remains unresolved', () => {
   const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
   const resolveCore = cycle.indexOf('resolveUniversalMatchDocument');
   const deadlineCheck = cycle.indexOf('now >= nextRoundDeadline');
-  const fallbackCall = cycle.indexOf('finishTechnically(db, season, round, pairing, matchCollection)');
-  assert.ok(resolveCore >= 0 && deadlineCheck > resolveCore && fallbackCall > deadlineCheck);
-  assert.match(cycle, /if \(Number\.isFinite\(startMs\) && startMs > now\) continue/);
+  const unresolvedCall = cycle.indexOf('leaveCupMatchUnresolved(db, season, round, pairing, matchCollection)');
+  assert.ok(resolveCore >= 0 && deadlineCheck > resolveCore && unresolvedCall > deadlineCheck);
   assert.match(cycle, /expectedCompetition: 'pyramid-cup'/);
+  assert.match(cycle, /if \\(!isMatchReportFinished\\(match\\) \\|\\| !match\\.winnerId\\)/);
 });
 
-test('a previously committed winner is never replaced by a later technical fallback retry', () => {
-  const fallback = section('async function finishTechnically', 'async function repairCurrentRoundFixtures');
-  const terminalWinner = fallback.indexOf('if (terminal && existing.winnerId)');
-  const drawTieBreak = fallback.indexOf('if (terminal) {', terminalWinner + 1);
-  const deadlineWinner = fallback.indexOf('const stronger =', drawTieBreak + 1);
-  assert.ok(terminalWinner >= 0 && drawTieBreak > terminalWinner && deadlineWinner > drawTieBreak);
-  assert.match(fallback, /return true;[\s\S]*?\/\/ A completed knockout draw still needs a bracket winner/);
+test('Cup final uses BO3 and every earlier round uses BO1', () => {
+  const start = source.indexOf('function buildCupRoundMatchData');
+  const end = source.indexOf('function cupFixtureTimestampMillis', start);
+  assert.ok(start >= 0 && end > start);
+  const builder = source.slice(start, end);
+  assert.match(builder, /const isFinal = round === ROUND_COUNT/);
+  assert.match(builder, /bestOf: isFinal \\? 3 : 1/);
+  assert.match(builder, /cupRoundLabel: isFinal \\? 'final'/);
+  assert.match(builder, /affectsLeagueStandings: false/);
+});
+
+test('a round cannot advance until every persisted pairing has a valid winner', () => {
+  const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
+  assert.match(cycle, /if \\(!isMatchReportFinished\\(match\\) \\|\\| !match\\.winnerId\\)/);
+  assert.match(cycle, /if \\(!isValidPyramidCupWinner\\(match, homeId, awayId\\)\\)/);
+  assert.match(cycle, /throw new Error\\('CUP_MATCH_WINNER_INVALID'\\)/);
 });
