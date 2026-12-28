@@ -94,3 +94,11 @@ test('Cup progression rejects foreign winners and requires the final result befo
   assert.match(cycle, /expectedCompetition: 'pyramid-cup'/);
   assert.match(source, /if \(!id \|\| !name \|\| typeof value\.isBot !== 'boolean'/);
 });
+
+test('both transactional Cup writers reject persisted or incoming finished pairings with invalid scores', () => {
+  assert.match(source, /export function isCanonicalFinishedCupPairingResult\(/);
+  assert.match(source, /isValidMatchSeriesResult\(bestOf as 1 \| 3, \{ a: scoreA, b: scoreB \}, winnerSide\)/);
+  assert.equal((source.match(/CUP_ROUND_PERSISTED_RESULT_INVALID/g) || []).length, 2);
+  assert.match(source, /persistedRound\.some\(\(pairing: any\) => pairing\?\.status === 'finished'[\s\S]*?isCanonicalFinishedCupPairingResult\(pairing, expectedRound\)/);
+  assert.match(source, /pairings\.some\(pairing => pairing\?\.status === 'finished'[\s\S]*?isCanonicalFinishedCupPairingResult\(pairing, expectedRound\)/);
+});
