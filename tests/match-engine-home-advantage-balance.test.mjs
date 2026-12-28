@@ -9,10 +9,10 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
     import('../src/app/lib/match-simulation.ts'),
   ]);
 
-  const makeClub = (id, overall) => ({
+  const makeClub = (id, overall, rosterSeed = id) => ({
     id,
     name: id,
-    players: createDeterministicBotSquad(id, overall).map((player, index) => ({
+    players: createDeterministicBotSquad(rosterSeed, overall).map((player, index) => ({
       ...player,
       id: `${id}_P${index + 1}`,
       form: 90,
@@ -34,7 +34,7 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
   });
 
   const cohorts = [
-    { label: 'equal-strength', a: makeClub('BALANCE_EQUAL_A', 65), b: makeClub('BALANCE_EQUAL_B', 65) },
+    { label: 'equal-strength', a: makeClub('BALANCE_EQUAL_A', 65, 'BALANCE_EQUAL_SHARED'), b: makeClub('BALANCE_EQUAL_B', 65, 'BALANCE_EQUAL_SHARED') },
     { label: 'moderate-gap', a: makeClub('BALANCE_GAP_A', 72), b: makeClub('BALANCE_GAP_B', 58) },
   ];
 
@@ -96,10 +96,10 @@ test('isolates the explicit 1.012 home multiplier from all other deterministic m
   timeout: 20 * 60 * 1000,
 }, async (t) => {
   const { simulateMatchCore, createDeterministicBotSquad } = await import('../src/app/lib/match-simulation.ts');
-  const makeClub = (id, overall) => ({
+  const makeClub = (id, overall, rosterSeed = id) => ({
     id,
     name: id,
-    players: createDeterministicBotSquad(id, overall).map((player, index) => ({
+    players: createDeterministicBotSquad(rosterSeed, overall).map((player, index) => ({
       ...player,
       id: `${id}_P${index + 1}`,
       form: 90,
@@ -115,7 +115,7 @@ test('isolates the explicit 1.012 home multiplier from all other deterministic m
   for (const bestOf of [1, 3]) {
     const sampleCount = bestOf === 1 ? 1000 : 400;
     for (const cohort of [
-      { label: 'equal', home: makeClub('HOME_FACTOR_EQUAL_A', 65), away: makeClub('HOME_FACTOR_EQUAL_B', 65) },
+      { label: 'equal', home: makeClub('HOME_FACTOR_EQUAL_A', 65, 'HOME_FACTOR_EQUAL_SHARED'), away: makeClub('HOME_FACTOR_EQUAL_B', 65, 'HOME_FACTOR_EQUAL_SHARED') },
       { label: 'moderate-gap', home: makeClub('HOME_FACTOR_GAP_A', 72), away: makeClub('HOME_FACTOR_GAP_B', 58) },
     ]) {
       let baselineHomeWins = 0;
