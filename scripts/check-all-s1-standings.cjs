@@ -52,7 +52,8 @@ async function main() {
         m.isFinished === true &&
         (m.status == null || m.status === "finished") &&
         Number.isInteger(Number(m.score?.home ?? m.seriesScore?.home ?? m.scoreA)) &&
-        Number.isInteger(Number(m.score?.away ?? m.seriesScore?.away ?? m.scoreB))
+        Number.isInteger(Number(m.score?.away ?? m.seriesScore?.away ?? m.scoreB)) &&
+        Number(m.score?.home ?? m.seriesScore?.home ?? m.scoreA) + Number(m.score?.away ?? m.seriesScore?.away ?? m.scoreB) === 2
       );
 
       const problems = [];
