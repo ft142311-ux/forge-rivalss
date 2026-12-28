@@ -248,3 +248,20 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Changes are on feature/beta-match-supervision-numeric-ids.
 - CI for the new commits is pending; do not mark these new tests passed until the run completes.
 - No live Beta/Production records, player rosters, staff records, academy candidates, balances or construction records were changed.
+
+
+### Team / roster follow-up — Shop player creation
+- Found and fixed FR-GI-049: the active Shop player-creation transaction previously used permissive array fallbacks for both rosters and did not validate the shared ownership boundary.
+- It now calls \`readManagerPlayerRosters(data)\` in the same transaction before capacity/name checks and the player/receipt/ledger writes.
+- Added regression assertion to \`tests/shop-player-idempotency.test.mjs\`; existing operation receipt and crystal debit semantics are preserved.
+- Remaining team audit: inspect every direct roster writer and any legacy exported action path, then run the cross-roster mutation matrix on a disposable Emulator.
+
+### Legacy team action review
+- \`src/app/actions/p2-management.ts\` contains older exported handlers for market purchase, daily training completion, youth promotion/release, and staff hire/fire. Repository-wide code search did not surface active callers outside that file.
+- Do not delete these handlers yet: confirm dynamic/server-action reachability and whether legacy routes still depend on them. If obsolete, remove or delegate them to canonical actions in a separate reviewed change.
+- Their direct array fallbacks and older staff/training rules are not considered validated by the canonical paths above.
+
+### Readiness update
+- The four core systems (Match Engine, League, Pyramid Cup, Tables & Schedule) remain in parallel validation.
+- Four additional domains (Team/Roster, Infrastructure, Staff, Youth Academy) are now active audit workstreams.
+- Source-level safeguards are improving, but no full season, cup, staff or youth lifecycle Emulator run is claimed until an isolated loopback Emulator run is observed.
