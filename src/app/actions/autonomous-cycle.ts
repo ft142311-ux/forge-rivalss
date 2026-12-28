@@ -840,7 +840,7 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
           homeUpdate.ownedPlayers = updatePostMatchPlayers(homePlayerData, 'home');
           tx.set(homeEffectRef!, {
             matchId: matchDoc.id, userId: homeId, effect: 'PLAYER_PROGRESSION',
-            clubCreatedAtMs: readClubGenerationMillis(homePlayerData.createdAt),
+            clubCreatedAtMs: Number(m.participantGenerationVersion || 0) === 1 ? Number(m.homeClubCreatedAtMs) : readClubGenerationMillis(homePlayerData.createdAt),
             appliedAt: FieldValue.serverTimestamp(),
           });
         }
@@ -848,7 +848,7 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
           awayUpdate.ownedPlayers = updatePostMatchPlayers(awayPlayerData, 'away');
           tx.set(awayEffectRef!, {
             matchId: matchDoc.id, userId: awayId, effect: 'PLAYER_PROGRESSION',
-            clubCreatedAtMs: readClubGenerationMillis(awayPlayerData.createdAt),
+            clubCreatedAtMs: Number(m.participantGenerationVersion || 0) === 1 ? Number(m.awayClubCreatedAtMs) : readClubGenerationMillis(awayPlayerData.createdAt),
             appliedAt: FieldValue.serverTimestamp(),
           });
         }
