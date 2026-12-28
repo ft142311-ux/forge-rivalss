@@ -139,3 +139,14 @@ test('universal resolver refuses report-only resolution for ordinary league fixt
   assert.ok(source.includes("throw new Error('LEAGUE_MATCH_REQUIRES_AUTONOMOUS_SETTLEMENT')"));
   assert.ok(source.includes('options?.rolloverLock'));
 });
+
+test('persisted BO2 standings results must agree with participant winner identity', () => {
+  const { isValidBo2ParticipantResult } = require('../src/app/lib/match-result-validation.ts');
+  const base = { homeScore: 2, awayScore: 0, homeId: 'home', awayId: 'away' };
+  assert.equal(isValidBo2ParticipantResult({ ...base, winnerId: 'home' }), true);
+  assert.equal(isValidBo2ParticipantResult({ ...base, winnerId: 'away' }), false);
+  assert.equal(isValidBo2ParticipantResult({ ...base, winnerId: 'foreign' }), false);
+  assert.equal(isValidBo2ParticipantResult({ ...base, winnerId: null }), true);
+  assert.equal(isValidBo2ParticipantResult({ ...base, homeScore: 1, awayScore: 1, winnerId: 'home' }), false);
+  assert.equal(isValidBo2ParticipantResult({ ...base, homeId: 'same', awayId: 'same' }), false);
+});
