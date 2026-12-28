@@ -339,3 +339,13 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Added an executable behavioral test suite that invokes \`simulateMatchCore()\` with concrete five-player snapshots. It checks repeatability for the same match identity, valid terminal score contracts for BO1/BO2/BO3 across a deterministic sample, and seed identity.
 - Added this suite to the Match Engine CI step. New head \`f10000058e1a2fb5ad9ed097aa22cc7e85d7b512\` triggered Match ID Validation run 52311945322, CodeQL run 52311945345 and Dependency Audit run 52311945340. They were pending/queued at the time of this note.
 - No gameplay rules or simulation balance values were changed; no Emulator, Production, reset, deployment or season transition was run.
+
+
+## Newly detected Match Engine defect — BO3 over-simulation
+
+- The first CI execution of the new behavioral simulation suite exposed a real defect: BO3 computed \`remainingGames=3\` once and did not stop after a team reached two wins. One deterministic sample produced a series result rejected by the shared BO3 result validator.
+- Fixed the simulation loop in \`src/app/lib/match-simulation.ts\`: BO3 now stops immediately once either side reaches two wins; BO2 remains fixed at two games.
+- The regression suite checks 12 deterministic seeds per format and validates final series score, winner metadata and game count.
+- Source fix commit: \`7c79c3f975a093f8e13dd3d65afeac9b14d4f474\`.
+- CI for that source commit was queued: Match ID Validation 52312739251, CodeQL 52312739163, Dependency Audit 52312739266. Results must be refreshed before declaring success.
+- The prior CI run for \`e9cb09dd6cbf2c1a12c7aa23fde145c09ea27502\` had CodeQL success; Match ID Validation failed only in the newly added BO3 behavioral assertion after 20/21 focused tests passed; the separate Control validation job passed. Dependency Audit remained red on known advisories.
