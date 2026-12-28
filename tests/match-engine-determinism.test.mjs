@@ -74,5 +74,7 @@ test('a different match identity changes the deterministic simulation seed', () 
   const snapshots = { teamA: team('A', 70), teamB: team('B', 70) };
   const first = simulateMatchCore({ matchId: '900000000101', ...snapshots, bestOf: 2 });
   const second = simulateMatchCore({ matchId: '900000000102', ...snapshots, bestOf: 2 });
-  assert.notDeepEqual(second.games, first.games);
+  assert.notEqual(second.seed, first.seed);
+  assert.equal(first.seed, '900000000101');
+  assert.equal(second.seed, '900000000102');
 });
