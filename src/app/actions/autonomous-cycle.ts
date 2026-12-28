@@ -118,8 +118,11 @@ export async function rebuildLeagueTablesFromFinishedMatches(db: any, currentSea
   const invalidFinishedMatches = finishedMatchDocs.filter((match: any) => {
     const home = Number(match.score?.home ?? match.seriesScore?.home ?? match.scoreA);
     const away = Number(match.score?.away ?? match.seriesScore?.away ?? match.scoreB);
-    return !Number.isInteger(home) || !Number.isInteger(away) || home < 0 || home > 2 || away < 0 || away > 2 ||
-      (home === 0 && away === 0) || (match.status !== undefined && String(match.status).toLowerCase() !== 'finished');
+    return !isValidBo2SeriesResult({
+      homeScore: home,
+      awayScore: away,
+      winnerSide: home === away ? 'draw' : home > away ? 'home' : 'away',
+    }) || (match.status !== undefined && String(match.status).toLowerCase() !== 'finished');
   });
   if (invalidFinishedMatches.length) {
     return {
