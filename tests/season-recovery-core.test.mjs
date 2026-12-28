@@ -53,7 +53,11 @@ test('builds a canonical S3 recovery schedule only from the validated S2→S3 pl
 });
 
 test('preserves only confirmed final scores as results', () => {
-  assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 2, scoreB: 1 }), true);
+  assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 2, scoreB: 1 }), false);
+  assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 1, scoreB: 1 }), true);
+  assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 2, scoreB: 0 }), true);
+  assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 0, scoreB: 2 }), true);
+  assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 1, scoreB: 0 }), false);
   assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 0, scoreB: 0 }), false);
   assert.equal(isValidSeasonTwoRecoveryResult({ status: 'processing', isFinished: false, scoreA: 2, scoreB: 0 }), false);
   assert.equal(isValidSeasonTwoRecoveryResult({ status: 'finished', isFinished: true, scoreA: 3, scoreB: 0 }), false);
