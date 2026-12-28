@@ -297,3 +297,32 @@ test('Firestore Emulator persists deterministic Youth Club career departures and
   assert.equal(saved.get('youthAcademyDepartureHistory').length, 1);
   assert.equal(saved.get('youthAcademyDepartureHistory')[0].id, 'youth-538');
 });
+
+test('Firestore Emulator blocks youth operations when a player ID exists in both senior and academy rosters', {
+  skip: !emulatorHost,
+}, async t => {
+  const db = await withIsolatedFirestore(t);
+  const uid = 'youth-duplicate-owner-' + randomUUID();
+  const nowMs = 1_800_000_000_000;
+  const duplicate = generateScoutedPlayer(0, 2, 'duplicate-owner', nowMs);
+  duplicate.isYouth = true;
+  await db.collection('players_v14').doc(uid).set({
+    ownedPlayers: [{ ...duplicate, isYouth: false }],
+    youthAcademyPlayers: [duplicate],
+    scoutingCandidates: [],
+    academy: { youthBootcampLevel: 0 },
+  });
+
+  await assert.rejects(
+    promoteYouthPlayerWithDb(db, uid, duplicate.id, nowMs),
+    /PLAYER_OWNERSHIP_AMBIGUOUS/,
+  );
+  await assert.rejects(
+    startDailyTrainingWithDb(db, uid, duplicate.id, 'damage', nowMs),
+    /PLAYER_OWNERSHIP_AMBIGUOUS/,
+  );
+
+  const saved = await db.collection('players_v14').doc(uid).get();
+  assert.equal(saved.get('ownedPlayers').length, 1);
+  assert.equal(saved.get('youthAcademyPlayers').length, 1);
+});
