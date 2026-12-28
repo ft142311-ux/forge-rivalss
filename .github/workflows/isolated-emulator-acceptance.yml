@@ -1,0 +1,70 @@
+name: Isolated season and match Emulator acceptance
+
+on:
+  push:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  pull_request:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+      - feature/beta-fresh-season-one
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  match-settlement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Run isolated Firestore match settlement acceptance
+        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-match-acceptance "node --conditions=react-server --import tsx --test tests/match-settlement-emulator.integration.test.mjs"
+
+  cup-lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Run isolated Firestore Pyramid Cup acceptance
+        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-cup-acceptance "node --conditions=react-server --import tsx --test tests/cup-preparation-emulator.integration.test.mjs"
+
+  season-rollover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Run isolated full Season 1 to Season 2 lifecycle acceptance
+        run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-season-acceptance "node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs"
