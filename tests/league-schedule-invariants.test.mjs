@@ -71,3 +71,34 @@ test('league calendar source fails closed on duplicate or mismatched persisted f
   assert.ok(source.includes("if (data.fixtureKey && String(data.fixtureKey) !== fixtureKey)"));
   assert.ok(source.includes("if (existingByFixtureKey.has(fixtureKey))"));
 });
+
+test('canonical 15-group league shape produces exactly 840 fixtures and 14 appearances per team', () => {
+  const start = new Date('2026-09-21T15:00:00.000Z');
+  const groups = [
+    ...Array.from({ length: 1 }, (_, i) => ({ tier: 1, group: i + 1 })),
+    ...Array.from({ length: 2 }, (_, i) => ({ tier: 2, group: i + 1 })),
+    ...Array.from({ length: 4 }, (_, i) => ({ tier: 3, group: i + 1 })),
+    ...Array.from({ length: 8 }, (_, i) => ({ tier: 4, group: i + 1 })),
+  ];
+  assert.equal(groups.length, 15);
+  let total = 0;
+  const identities = new Set();
+  for (const { tier, group } of groups) {
+    const fixtures = generateSeasonCalendar(teams(), tier, 'D' + tier + '-G' + group, start);
+    assert.equal(fixtures.length, 56);
+    const appearances = new Map(teams().map(team => [team.id, 0]));
+    for (const fixture of fixtures) {
+      assert.ok(fixture.homeId && fixture.awayId && fixture.homeId !== fixture.awayId);
+      assert.ok(fixture.tour >= 1 && fixture.tour <= 14);
+      const identity = [tier, group, fixture.tour, fixture.homeId, fixture.awayId].join('|');
+      assert.ok(!identities.has(identity), 'fixture identity must be unique across the full league');
+      identities.add(identity);
+      appearances.set(fixture.homeId, appearances.get(fixture.homeId) + 1);
+      appearances.set(fixture.awayId, appearances.get(fixture.awayId) + 1);
+    }
+    assert.ok([...appearances.values()].every(count => count === 14));
+    total += fixtures.length;
+  }
+  assert.equal(total, 840);
+  assert.equal(identities.size, 840);
+});
