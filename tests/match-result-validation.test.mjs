@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isValidBo2SeriesResult } from '../src/app/lib/match-result-validation.ts';
-import { getRemainingSeriesGames, resolveBestOfFormat } from '../src/app/lib/match-series-progress.ts';
+import { getRemainingSeriesGames, isValidMatchSeriesResult, resolveBestOfFormat } from '../src/app/lib/match-series-progress.ts';
 
 test('BO2 accepts a valid 1-1 draw and both decisive series outcomes', () => {
   assert.equal(isValidBo2SeriesResult({ homeScore: 1, awayScore: 1, winnerSide: 'draw' }), true);
@@ -84,7 +84,50 @@ test('simulation boundary uses strict best-of format resolution', () => {
 
 test('universal match resolver does not coerce malformed stored formats into BO2', () => {
   const source = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes("import { resolveBestOfFormat } from '@/app/lib/match-series-progress';"));
-  assert.ok(source.includes('bestOf: resolveBestOfFormat(match.bestOf)'));
+  assert.ok(source.includes("import { isValidMatchSeriesResult, resolveBestOfFormat } from '@/app/lib/match-series-progress';"));
+  assert.ok(source.includes('bestOf,\n    });'));
+  assert.ok(source.includes('isValidMatchSeriesResult(bestOf, { a: scoreA, b: scoreB }, simulation.winnerSide)'));
+  assert.ok(source.includes("throw new Error('SIMULATION_RESULT_INVALID')"));
+  assert.ok(source.includes("if (simulation.winnerSide !== 'draw' && !winnerId) throw new Error('SIMULATION_WINNER_MISSING')"));
   assert.doesNotMatch(source, /Number\(match\.bestOf\) === 1 \? 1 : Number\(match\.bestOf\) === 3 \? 3 : 2/);
+});
+
+test('shared series result contract validates BO1, BO2 and BO3 outcomes and winner metadata', () => {
+  const valid = [
+    [1, { a: 1, b: 0 }, 'home'],
+    [1, { a: 0, b: 1 }, 'away'],
+    [2, { a: 1, b: 1 }, 'draw'],
+    [2, { a: 2, b: 0 }, 'home'],
+    [2, { a: 0, b: 2 }, 'away'],
+    [3, { a: 2, b: 0 }, 'home'],
+    [3, { a: 2, b: 1 }, 'home'],
+    [3, { a: 0, b: 2 }, 'away'],
+    [3, { a: 1, b: 2 }, 'away'],
+  ];
+  for (const [bestOf, score, winner] of valid) assert.equal(isValidMatchSeriesResult(bestOf, score, winner), true);
+
+  const invalid = [
+    [1, { a: 0, b: 0 }, 'draw'],
+    [1, { a: 1, b: 1 }, 'draw'],
+    [1, { a: 1, b: 0 }, 'away'],
+    [2, { a: 0, b: 0 }, 'draw'],
+    [2, { a: 1, b: 0 }, 'home'],
+    [2, { a: 1, b: 1 }, 'home'],
+    [2, { a: 2, b: 0 }, 'away'],
+    [3, { a: 1, b: 1 }, 'draw'],
+    [3, { a: 2, b: 2 }, 'draw'],
+    [3, { a: 3, b: 0 }, 'home'],
+    [3, { a: 1, b: 2 }, 'home'],
+    [3, { a: -1, b: 2 }, 'away'],
+    [3, { a: 1.5, b: 1.5 }, 'draw'],
+  ];
+  for (const [bestOf, score, winner] of invalid) assert.equal(isValidMatchSeriesResult(bestOf, score, winner), false);
+});
+
+test('universal resolver validates completed series before writing the match report', () => {
+  const source = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
+  const validate = source.indexOf('isValidMatchSeriesResult(bestOf, { a: scoreA, b: scoreB }, simulation.winnerSide)');
+  const report = source.indexOf('const report: Record<string, any> = {');
+  assert.ok(validate >= 0 && report > validate);
+  assert.ok(source.includes('simulation.bestOf !== bestOf'));
 });
