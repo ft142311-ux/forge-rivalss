@@ -45,8 +45,10 @@ jobs:
         run: node --conditions=react-server --import tsx --test tests/trial-match-terminal.test.mjs
       - name: Run Friendly and Association supervision tests
         run: node --conditions=react-server --import tsx --test tests/friendly-match-terminal.test.mjs
-      - name: Run Match Engine result and league schedule invariants
-        run: node --conditions=react-server --import tsx --test tests/match-result-validation.test.mjs tests/league-schedule-invariants.test.mjs
+      - name: Run Match Engine result, roster and reward invariants
+        run: node --conditions=react-server --import tsx --test tests/match-result-validation.test.mjs tests/match-emergency-substitution-report.test.mjs tests/match-follow-up-kill-rewards.test.mjs
+      - name: Run league schedule and Pyramid Cup invariants
+        run: node --conditions=react-server --import tsx --test tests/league-schedule-invariants.test.mjs tests/cup-technical-decision.test.mjs tests/cup-technical-fallback.test.mjs tests/cup-bracket-integrity.test.mjs tests/cup-round-integrity.test.mjs tests/cup-round-state.test.mjs tests/cup-round-transition-fencing.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
 
