@@ -1005,3 +1005,21 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: lineup updates now call \`readManagerPlayerRosters(pData)\` before building the owned-ID set or writing the lineup. Invalid ownership state fails closed before writes.
 - Regression coverage: \`tests/foundation-roster-integrity.test.mjs\` asserts the canonical cross-roster reader is invoked before the lineup transaction write.
 - No player rosters or lineups were changed in live data.
+
+
+
+### FR-GI-043 — Youth operations did not consistently enforce cross-roster ownership uniqueness
+
+- Severity: Medium (roster integrity / progression).
+- Status: confirmed shared-boundary gap; youth service now uses the common senior+academy ownership reader, Emulator regression added, CI pending.
+- Evidence: \`readManagerPlayerRosters()\` already rejects malformed rosters and any player ID duplicated across \`ownedPlayers\` and \`youthAcademyPlayers\`, but the Youth Academy service had its own per-roster reader. Promotion, recruitment, training start/completion and scouting could therefore read and rewrite one roster without consistently validating the other as part of the same ownership boundary.
+- Correction: all Youth Academy write operations now obtain senior and academy rosters through \`readManagerPlayerRosters()\`. A cross-roster duplicate fails closed with \`PLAYER_OWNERSHIP_AMBIGUOUS\` before any profile write. Existing promotion/recruitment idempotency and age/market/training checks remain unchanged.
+- Regression coverage: \`tests/youth-academy-emulator.integration.test.mjs\` now seeds a duplicated player ID across both rosters and asserts promotion and training start fail without changing either roster. The test is guarded to run only against loopback Firestore Emulator project \`demo-forge-rivals\`; it has not yet been executed in this session.
+- No player rosters or live player documents were modified.
+
+### Additional domain review — Team, Infrastructure and Staff
+
+- Team / roster: \`player-care.ts\` already uses the shared cross-roster reader for senior/youth mutations. Youth service now uses it too. Transfer-market and match-selection cross-system reconciliation remains in scope.
+- Infrastructure: construction start, capacity expansion, acceleration and finalization are server-authoritative transactions with server-computed quotes, balance checks, reset fences and active/due-project blockers. The blocker prevents a second construction from overwriting an unfinished target. No confirmed construction double-charge path found in the reviewed functions; no operation-receipt scheme is present, but state preconditions provide the main replay protection.
+- Staff: hiring validates role, recruiter requirement, building level, HR capacity, candidate ownership/status and balance; candidate status, staff assignment, deterministic hire ledger key are committed together. Dismissal is keyed to the exact expected staff ID and has a deterministic history receipt. Daily payroll is separately receipt-backed. No confirmed duplicate-hire/dismissal path found in this source pass.
+- These are source-review findings, not full concurrency/Emulator sign-off.
