@@ -132,3 +132,10 @@ test('universal resolver validates completed series before writing the match rep
   assert.ok(validate >= 0 && report > validate);
   assert.ok(source.includes('simulation.bestOf !== bestOf'));
 });
+
+test('universal resolver refuses report-only resolution for ordinary league fixtures', () => {
+  const source = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes("if (collectionName === 'matches_v2' && matchType === 'league' && !options?.rolloverLock)"));
+  assert.ok(source.includes("throw new Error('LEAGUE_MATCH_REQUIRES_AUTONOMOUS_SETTLEMENT')"));
+  assert.ok(source.includes('options?.rolloverLock'));
+});
