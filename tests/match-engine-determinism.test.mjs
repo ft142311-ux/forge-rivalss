@@ -63,11 +63,27 @@ test('BO1, BO2 and BO3 simulations always return a complete valid series contrac
       });
       const [a, b] = result.seriesScore.split('-').map(Number);
       assert.equal(result.bestOf, bestOf);
+      assert.deepEqual(result.games.map((game) => game.gameNumber), Array.from({ length: result.games.length }, (_, gameIndex) => gameIndex + 1));
       assert.equal(isValidMatchSeriesResult(bestOf, { a, b }, result.winnerSide), true,
         'format ' + bestOf + ' must produce a valid terminal score');
       assert.equal(result.games.length, bestOf === 2 ? 2 : (bestOf === 1 ? 1 : (a === 2 || b === 2 ? 2 + (a === 1 || b === 1 ? 1 : 0) : 3)));
     }
   }
+});
+
+
+test('resumed BO3 simulations continue with sequential game numbers after an existing result', () => {
+  const result = simulateMatchCore({
+    matchId: '900000000199',
+    teamA: team('A', 74),
+    teamB: team('B', 71),
+    bestOf: 3,
+    existingScore: { a: 1, b: 0 },
+  });
+  assert.deepEqual(result.games.map((game) => game.gameNumber),
+    Array.from({ length: result.games.length }, (_, index) => index + 2));
+  const [a, b] = result.seriesScore.split('-').map(Number);
+  assert.equal(isValidMatchSeriesResult(3, { a, b }, result.winnerSide), true);
 });
 
 test('a different match identity changes the deterministic simulation seed', () => {
