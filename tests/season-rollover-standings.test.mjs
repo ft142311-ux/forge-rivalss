@@ -21,8 +21,8 @@ function completeFixtures() {
       fixtures.push({
         homeId: idsByRank[homeRank], homeRank,
         awayId: idsByRank[awayRank], awayRank,
-        scoreA: homeRank < awayRank ? 2 : 1,
-        scoreB: homeRank < awayRank ? 1 : 0,
+        scoreA: homeRank < awayRank ? 2 : 0,
+        scoreB: homeRank < awayRank ? 0 : 2,
         isFinished: true,
       });
     }
@@ -312,3 +312,16 @@ test('D3-G1 standings projection includes a late 14th finished result and recomp
 
 
 
+
+test('canonical BO2 standings preflight rejects partial and overlong series scores', () => {
+  for (const [scoreA, scoreB] of [[0, 0], [1, 0], [0, 1], [2, 1], [1, 2], [2, 2]]) {
+    const fixtures = completeFixtures();
+    fixtures[0] = { ...fixtures[0], scoreA, scoreB, isFinished: true, status: 'finished' };
+    assert.equal(hasCompleteCanonicalFixtureSet(fixtures), false, 'invalid BO2 score ' + scoreA + '-' + scoreB);
+  }
+  for (const [scoreA, scoreB] of [[2, 0], [1, 1], [0, 2]]) {
+    const fixtures = completeFixtures();
+    fixtures[0] = { ...fixtures[0], scoreA, scoreB, isFinished: true, status: 'finished' };
+    assert.equal(hasCompleteCanonicalFixtureSet(fixtures), true, 'valid BO2 score ' + scoreA + '-' + scoreB);
+  }
+});
