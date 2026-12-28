@@ -1051,3 +1051,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Evidence: \`scoutYouthCandidatesWithDb()\` writes a new candidate set and increments \`scoutingRevision\` on each authorized invocation. It records \`lastScoutDate\` but does not check it to enforce a daily or other cooldown, and the reviewed path does not charge a scouting fee.
 - Impact: if the intended rule is one scouting refresh per day, repeated requests can reroll the candidate pool. If scouting is intended to be freely repeatable, this is expected behavior and the unused date field is only informational.
 - Decision required: define whether scouting is daily, paid, infrastructure-limited or freely repeatable before adding a restriction. No player or candidate records were modified.
+
+
+
+### FR-GI-049 — Shop player creation bypassed the shared senior/youth roster ownership boundary
+
+- Severity: Medium (club roster integrity).
+- Status: confirmed active server-action gap; fixed and regression assertion added, CI pending.
+- Evidence: \`createShopPlayerAction()\` used local \`Array.isArray(...)?...:[]\` fallbacks for both \`ownedPlayers\` and \`youthAcademyPlayers\`. It checked squad capacity and duplicate names but did not reject malformed roster data or the same player ID existing in both senior and youth rosters.
+- Impact: a paid player-creation transaction could preserve an ambiguous cross-roster ownership state and continue adding another player, while other roster mutation paths fail closed.
+- Correction: Shop creation now reads both rosters through \`readManagerPlayerRosters(data)\` inside the same Firestore transaction before checking capacity/name and writing the new player. Existing operation receipt, crystal debit and ledger transaction remain atomic.
+- Regression coverage: \`tests/shop-player-idempotency.test.mjs\` asserts the shared ownership reader is used and the permissive array fallbacks are absent.
+- No live player profiles, crystals, or rosters were modified.
