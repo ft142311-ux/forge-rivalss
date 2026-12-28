@@ -56,7 +56,7 @@ test('corrupt or skipped Pyramid Cup rounds fail closed instead of advancing an 
 test('Pyramid Cup BO1 has exactly one decisive game and the final remains BO3', () => {
   const simulation = readFileSync(new URL('../src/app/lib/match-simulation.ts', import.meta.url), 'utf8');
   assert.match(source, /bestOf: isFinal \? 3 : 1/);
-  assert.match(simulation, /const totalGames=bestOf===3\?3:bestOf/);
+  assert.match(simulation, /const remainingGames=getRemainingSeriesGames\(bestOf/);
   assert.match(simulation, /if\(g\.winner==='home'\)winsA\+\+;else winsB\+\+/);
   assert.match(simulation, /const winnerSide=winsA>winsB\?'home':winsB>winsA\?'away':'draw'/);
 });
