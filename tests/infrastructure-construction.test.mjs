@@ -166,3 +166,10 @@ test('construction and acceleration validate persisted balances as non-negative 
   assert.doesNotMatch(source, /const credits = Number\(p\.credits \|\| 0\)/);
   assert.doesNotMatch(source, /const crystals = Number\(p\.crystals \|\| 0\)/);
 });
+
+test('infrastructure balance validation reuses strict currency parser instead of coercing booleans or blanks', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8');
+  assert.match(source, /return readCurrencyBalance\(value\);/);
+  assert.doesNotMatch(source, /const balance = Number\(value \?\? 0\)/);
+});
