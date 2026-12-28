@@ -1,3 +1,4 @@
+import { isValidBo2SeriesResult } from '@/app/lib/match-result-validation';
 import 'server-only';
 
 import { FieldValue } from 'firebase-admin/firestore';
@@ -34,7 +35,9 @@ const GROUPS = Array.from({ length: 15 }, (_, index) => {
 function confirmedScore(match: any) {
   const home = Number(match?.seriesScore?.home ?? match?.scoreA);
   const away = Number(match?.seriesScore?.away ?? match?.scoreB);
-  return match?.isFinished === true && match?.status === 'finished' && Number.isInteger(home) && Number.isInteger(away) && home >= 0 && away >= 0 && home <= 2 && away <= 2 && home + away > 0
+  const winnerSide = home === away ? 'draw' : home > away ? 'home' : 'away';
+  return match?.isFinished === true && match?.status === 'finished' &&
+    isValidBo2SeriesResult({ homeScore: home, awayScore: away, winnerSide })
     ? { home, away } : null;
 }
 
