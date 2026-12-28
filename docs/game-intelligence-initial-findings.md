@@ -832,3 +832,16 @@ The automatic five-player fallback remains in place pending a product decision a
 - Added \`tests/league-bo2-integrity.test.mjs\` and included it, the standings suite and recovery-core suite in CI coverage.
 - Additional paths found in the follow-up audit: the archive-only \`confirmedScore()\` helper in \`season-recovery.ts\` duplicated the permissive 0–2 check, and \`calculateGroupStandings()\` could aggregate numeric partial/overlong results when called on an incomplete fixture set. Both now use the same BO2 contract; invalid fixture scores are excluded from matches played, points, wins/draws/losses and differential. The incomplete-standings test fixture was corrected from impossible 2-1 to valid 2-0.
 - Added regression coverage to \`league-bo2-integrity.test.mjs\` for archive recovery and to \`season-rollover-standings.test.mjs\` for ensuring invalid scores never affect standings.
+
+
+
+### FR-GI-034 — report-only resolver could bypass authoritative league settlement
+
+- Severity: High (match integrity and economy).
+- Status: confirmed architectural bypass; guard added, regression test added, CI pending.
+- Affected systems: Match Engine, League, player progression, manager XP, matchday revenue and economy ledger.
+- Evidence: \`resolveUniversalMatchDocument()\` writes a terminal league report and manager XP inside its transaction, but does not execute the autonomous league settlement's player progression, match-player effect receipts, matchday revenue or corresponding economy receipt. The autonomous worker explicitly skips documents for which \`isMatchReportFinished()\` is already true. Thus a direct report-only resolution of an ordinary league fixture could cause the authoritative settlement worker to skip required side effects.
+- Call-site review: Pyramid Cup calls the universal resolver with \`expectedCompetition: 'pyramid-cup'\`; season-recovery paths call it with the active rollover owner/token. The ordinary league settlement path is \`resolveDailyMatches()\`.
+- Correction: ordinary \`matches_v2\` league fixtures are now rejected by the report-only resolver unless the call is explicitly fenced by the season rollover lease. Cup/other match modes remain routed through the shared Universal Match Core. Season recovery retains its lock-fenced path.
+- Regression coverage: \`tests/match-result-validation.test.mjs\` asserts the league guard and the rollover-lock exception. The test is included in Match Engine CI.
+- Remaining validation: run the existing disposable Emulator match-settlement integration suite and add a focused concurrent resolver/worker test before claiming the race case is fully proven. No live Beta/Production match or data was modified.
