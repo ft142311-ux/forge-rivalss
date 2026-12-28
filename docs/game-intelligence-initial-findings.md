@@ -935,3 +935,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Required product decision: define whether emergency substitutes are permitted in official League/Cup matches, which competitions may use them, maximum count, rating/contract treatment, report visibility and whether the match should instead be postponed/forfeited. Until then, preserve current behavior and do not silently change sporting rules.
 - Recommended next technical step after policy approval: add a preflight result describing eligible real-player count and emergency-substitute count; enforce the selected policy in the authoritative resolver before simulation; expose substitute identities in match reports; add League/Cup/Friendly/Trial regression coverage.
 - No match results or player rosters were modified.
+
+
+
+### FR-GI-041 — rollover standings aggregation did not validate persisted winner identity
+
+- Severity: Medium (final table / season rollover integrity).
+- Status: confirmed shared aggregation gap; corrected and regression coverage added, CI pending.
+- Evidence: the shared \`calculateGroupStandings()\` function validated BO2 score shape but did not compare an optional persisted \`winnerId\` to the home/away participant IDs. The live autonomous rebuild had a participant-aware preflight, but rollover/recovery/archive and other direct callers use the shared aggregator too. A contradictory persisted report could therefore contribute points in those paths.
+- Correction: \`hasCompleteCanonicalFixtureSet()\` now requires participant-aware result validity; \`calculateGroupStandings()\` skips score-valid fixtures with missing/duplicate participant IDs or a contradictory present winner ID. Legacy results without winnerId remain accepted when participants and score are valid.
+- Regression coverage: \`tests/season-rollover-standings.test.mjs\` verifies that a contradictory result blocks canonical completion and contributes no match appearance, win or points during aggregation.
+- No standings, archives, or live season records were modified.
