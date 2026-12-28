@@ -351,7 +351,9 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(humanProfile.exists, true);
   assert.equal(humanProfile.get('uid'), HUMAN_ID);
   assert.equal(humanProfile.get('credits'), 5_000_000);
-  assert.equal(humanProfile.get('trophies').length, 2);
+  // The synthetic historical Cup bracket is won by a bot participant;
+  // the human club therefore receives only its league trophy in this fixture.
+  assert.equal(humanProfile.get('trophies').length, 1);
   assert.equal(humanLedger.get('amount'), 4_000_000);
 
   const [visibleArchives, visiblePlans] = await Promise.all([
