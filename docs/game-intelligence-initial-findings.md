@@ -424,16 +424,14 @@ A fresh direct read of the current branch corrected two earlier assumptions and 
 
 ### Economy audit — gift accounting and association treasury payments — 2026-12-28
 
-#### FR-GI-022 — Gift ledger omission (withdrawn; current source already records monetary gift effects)
+#### FR-GI-022 — Gift ledger omission: previous finding withdrawn after branch reinspection
 
-- Severity: Withdrawn (the previously reported gap is not present in the current branch source).
-- Status: Earlier finding was based on stale source context. Reinspection of `src/app/actions/social.ts` shows `claimFriendGiftAction` now builds `monetaryLedgerEntry` for `grant` and `shard` gifts, then creates a deterministic `economy_transactions/friend_gift_{uid}_{giftId}` row in the same Firestore transaction as the profile balance update and `gift_claim_receipts_v1` receipt.
-- The ledger row includes amount, currency, `FRIEND_GIFT` type, gift reference, before/after balance, sender ID and timestamp. The receipt and ledger use deterministic identity, while the duplicate-claim guard prevents applying the effect twice.
-- `src/app/actions/finances-server.ts` maps ledger rows generically and `src/app/lib/finance-ledger-utils.ts` accepts both supported currencies and arbitrary non-empty types, so `FRIEND_GIFT` is not filtered out by the reviewed analytics normalizer.
-- Impact: the previously claimed missing-ledger issue is not supported by the current source and must not be counted as an open finding.
-- No source behavior changed during this correction; this is an audit-document correction only.
+- Status: **Not a current source defect on the audited branch**; previous finding superseded by implementation already present in `claimFriendGiftAction`.
+- Correction: The current branch writes a deterministic `economy_transactions/friend_gift_<uid>_<giftId>` row for monetary `grant` and `shard` gifts, including currency, amount, balance before/after, sender reference and `FRIEND_GIFT` type. The ledger row, profile balance mutation, gift removal/history, and claim receipt are committed in the same Firestore transaction. The deterministic row ID prevents a second monetary ledger record on replay; the claim receipt prevents the gift effect from being applied twice.
+- This means the earlier assertion that friend-gift credits/crystals are absent from the finance ledger was incorrect for the current branch snapshot. No code change was necessary.
+- Remaining validation: the reviewed test set did not expose a dedicated gift-claim Emulator concurrency/replay test. Add one that concurrently claims the same gift and verifies exactly one balance increment, one ledger row and one receipt, then verify that a repeated claim is a no-op. This is a coverage gap, not a confirmed accounting defect.
 
-#### FR-GI-023 — Association treasury payments are not operation-idempotent
+### FR-GI-023 — Association treasury payments are not operation-idempotent
 
 - Severity: Medium (duplicate-debit risk; UI reachability not established)
 - Status: Confirmed server action behavior; no call site for `associationTreasuryPaymentAction` was found in the repository search performed in this pass.
