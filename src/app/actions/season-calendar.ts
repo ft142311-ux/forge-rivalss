@@ -1047,6 +1047,12 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
         seasonNumber, LEAGUE_ID, tier, group,
         Number(data.tour), Number(data.homeRank), Number(data.awayRank),
       ]);
+      if (data.fixtureKey && String(data.fixtureKey) !== fixtureKey) {
+        throw new Error('LEAGUE_EXISTING_FIXTURE_KEY_MISMATCH');
+      }
+      if (existingByFixtureKey.has(fixtureKey)) {
+        throw new Error('LEAGUE_DUPLICATE_FIXTURE_IDENTITY');
+      }
       existingByFixtureKey.set(fixtureKey, { id: doc.id, data });
     }
     const existingReservations = [...existingByFixtureKey.entries()].map(([fixtureKey, existing]) => ({
