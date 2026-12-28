@@ -421,7 +421,9 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(retainedRolloverPlan.exists, true);
   assert.equal(humanProfile.exists, true);
   assert.equal(humanProfile.get('uid'), HUMAN_ID);
-  const expectedCupReward = completedCup.winnerId === HUMAN_ID ? Number(completedCup.championPrize || 0) : 0;
+  const expectedCupReward = completedCup.winnerId === HUMAN_ID
+    ? Number(completedCup.championPrize || 0)
+    : completedCup.finalistId === HUMAN_ID ? Number(completedCup.finalistPrize || 0) : 0;
   assert.equal(humanProfile.get('credits'), 5_000_000 + expectedCupReward);
   assert.equal(humanProfile.get('trophies').some(trophy => trophy.id === 'pyramid-cup-season-1'), completedCup.winnerId === HUMAN_ID);
   assert.equal(humanProfile.get('trophies').some(trophy => trophy.id === 'league-cup-season-1'), true);
