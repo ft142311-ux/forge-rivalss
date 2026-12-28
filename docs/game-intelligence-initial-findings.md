@@ -1403,3 +1403,20 @@ The automatic five-player fallback remains in place pending a product decision a
 - Match ID allocator validation: success.
 - Isolated season and match Emulator acceptance: success (8/8 jobs).
 - Dependency vulnerability audit: failure due to known dependency advisories; this remains a release blocker requiring a separately planned dependency remediation.
+
+
+### FR-GI-079 — deterministic home-favoring equality branches corrected
+
+- Severity: Medium (competitive balance).
+- Status: source correction committed; fresh CI validation pending.
+- The isolated neutral-multiplier experiment measured equal-strength home win rates of 50.5% BO1 and 57.5% BO3 at 1.000, increasing to 59.9% and 67.8% at 1.012.
+- Source review found objective-power ties, tower-siege ties, and exact final end-power ties always selected side index 0 (home).
+- Changed only exact-equality resolution to deterministic seeded 50/50 tie-breaks. Non-tied comparisons and default 1.012 home multiplier remain unchanged. Jungle tie-break was already seeded.
+- Do not tune the multiplier until the updated paired matrix is green and its neutral baseline has been reviewed.
+
+### FR-GI-080 — full-season schedule and standings coverage confirmed
+
+- The isolated acceptance workflow already contains a dedicated full-season-schedule-standings-matrix job. Its test validates all 15 groups, 840 fixtures, 120 standings rows, 14 appearances per club, four fixtures per round, double round-robin reversals, points/result consistency, goal-difference conservation and standings ordering.
+- A duplicate standalone test was created during parallel work and removed after discovering the existing broader test. No duplicate workflow job remains.
+- Source tie-break correction commit: 27ee22d09b331ebbb4b23e907f5a9646e302a799. Duplicate cleanup commit: a5285bb52bff1431fbb7e61745cd0e45e04abcda.
+- CI for the cleanup commit was pending at review time. Do not mark the tie-break correction validated until all four workflows finish.
