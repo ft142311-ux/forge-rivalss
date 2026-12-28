@@ -39,7 +39,7 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
   ];
 
   for (const bestOf of [1, 3]) {
-    const sampleCount = bestOf === 1 ? 1000 : 400;
+    const sampleCount = 1000;
     for (const cohort of cohorts) {
       let aWinsWhenHome = 0;
       let aWinsWhenAway = 0;
@@ -113,7 +113,7 @@ test('isolates the explicit 1.012 home multiplier from all other deterministic m
   });
 
   for (const bestOf of [1, 3]) {
-    const sampleCount = bestOf === 1 ? 1000 : 400;
+    const sampleCount = 1000;
     for (const cohort of [
       { label: 'equal', home: makeClub('HOME_FACTOR_EQUAL_A', 65, 'HOME_FACTOR_EQUAL_SHARED'), away: makeClub('HOME_FACTOR_EQUAL_B', 65, 'HOME_FACTOR_EQUAL_SHARED') },
       { label: 'moderate-gap', home: makeClub('HOME_FACTOR_GAP_A', 72), away: makeClub('HOME_FACTOR_GAP_B', 58) },
