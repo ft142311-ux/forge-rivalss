@@ -28,7 +28,7 @@ test('Pyramid Cup fixture IDs use contiguous canonical 1-based indexes in every 
 
 test('Cup prize settlement replays the exact credited amount from a matching ledger receipt', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   assert.ok(start >= 0 && end > start);
   const settlement = source.slice(start, end);
   assert.match(settlement, /resolveCupPrizeReplayAmount\(receipt/);
