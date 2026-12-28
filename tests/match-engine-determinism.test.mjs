@@ -86,6 +86,28 @@ test('resumed BO3 simulations continue with sequential game numbers after an exi
   assert.equal(isValidMatchSeriesResult(3, { a, b }, result.winnerSide), true);
 });
 
+
+test('player scoreboard kill and death totals reconcile with each simulated map score', () => {
+  for (let index = 0; index < 18; index++) {
+    const result = simulateMatchCore({
+      matchId: '9000000002' + String(index).padStart(3, '0'),
+      teamA: team('A', 68 + (index % 9)),
+      teamB: team('B', 67 + ((index * 2) % 11)),
+      bestOf: 3,
+    });
+    for (const game of result.games) {
+      const home = game.scoreboard.filter((player) => player.team === 'A');
+      const away = game.scoreboard.filter((player) => player.team === 'B');
+      assert.equal(home.length, 5);
+      assert.equal(away.length, 5);
+      assert.equal(home.reduce((sum, player) => sum + player.kills, 0), game.killScore.home);
+      assert.equal(away.reduce((sum, player) => sum + player.kills, 0), game.killScore.away);
+      assert.equal(home.reduce((sum, player) => sum + player.deaths, 0), game.killScore.away);
+      assert.equal(away.reduce((sum, player) => sum + player.deaths, 0), game.killScore.home);
+    }
+  }
+});
+
 test('a different match identity changes the deterministic simulation seed', () => {
   const snapshots = { teamA: team('A', 70), teamB: team('B', 70) };
   const first = simulateMatchCore({ matchId: '900000000101', ...snapshots, bestOf: 2 });
