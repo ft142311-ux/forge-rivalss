@@ -132,3 +132,33 @@ Eight active workstreams are now tracked: Match Engine, League, Pyramid Cup, Tab
 - CodeQL: passed.
 - Dependency audit: failed due to dependency advisories.
 - New infrastructure changes have not yet been validated by CI.
+
+
+## Expanded parallel audit — 2026-12-28
+
+Four additional domains have been added alongside Engine, League, Pyramid Cup and Tables/Schedule:
+
+### Team / roster
+- Audited shared senior/youth roster ownership helper and player-care write paths.
+- Found and fixed FR-GI-044: paid player energy/form recovery, injury treatment and squad energy recovery now validate both rosters and reject malformed or duplicate cross-roster ownership before writing.
+- Regression assertions added. Broader roster lifecycle, lineup, injuries, transfer locks and player-care Emulator concurrency remain to be tested.
+
+### Infrastructure
+- Reviewed construction quote/finalization helpers, arena capacity expansion and acceleration transaction paths.
+- Positive controls: server-computed quotes, one active/due project blocker, transactionally coupled balance debit and construction target writes, canonical 5,000-seat baseline with legacy support.
+- Remaining: full facility-level matrix, stale construction finalization/retry, concurrent start/accelerate/finalize Emulator tests, verify every infrastructure effect consumer.
+
+### Staff
+- Reviewed daily role candidate generation, hiring and dismissal.
+- Positive controls: stable daily candidate document, candidate status checked inside hire transaction, deterministic hire ledger key, role/building/HR capacity validation, dismissal bound to exact staff ID and immutable history.
+- Remaining: payroll/bonus integration with training and daily settlement, concurrent hire/dismiss/retry Emulator tests, candidate rollover and role capacity transitions.
+
+### Youth academy
+- Reviewed scouting, recruitment, training start/completion, promotion, roster capacity and market reservation checks.
+- Positive controls: scouting revision, deterministic candidate generation from scan identity/revision, transactionally checked capacity, promotion age and squad-limit checks, training/market/injury guards, senior/youth roster ownership checks in promotion and training paths.
+- Remaining: run guarded Emulator suite in isolated environment; test concurrent recruit/promote/train/market listing; verify scouting cooldown and candidate expiry policy; reconcile academy infrastructure bonuses with UI and actual training outcomes.
+
+### CI and safety
+- Previous HEAD \`21794b29\`: Match ID allocator validation and CodeQL were in progress when checked; Dependency Audit failed on dependency advisories.
+- Newest commits are pending CI; no new run is declared successful.
+- No Production deployment, live Beta data writes, reset or migrations performed.
