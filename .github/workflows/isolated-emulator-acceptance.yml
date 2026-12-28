@@ -18,6 +18,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  match-engine-incomplete-roster-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify deterministic emergency roster fallback and provenance
+        run: node --conditions=react-server --import tsx --test tests/match-engine-incomplete-roster-policy.test.mjs
+
   match-engine-home-advantage-balance:
     runs-on: ubuntu-latest
     timeout-minutes: 25
