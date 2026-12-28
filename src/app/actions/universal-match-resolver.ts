@@ -104,10 +104,20 @@ export async function resolveUniversalMatchDocument(
       return { success: true, finished: true, alreadyResolved: true, matchId };
     }
 
+    // Ordinary league fixtures must be finalized by the autonomous settlement worker.
+    // That path atomically commits the report, player progression, manager XP,
+    // matchday revenue and idempotency receipts. The universal report-only resolver
+    // is reserved for Cup/other modes and explicit season-recovery calls fenced by
+    // the rollover lease; otherwise a direct call could mark a league fixture finished
+    // and cause the settlement worker to skip its economic/player effects.
+    const matchType = String(match.matchType || match.type || 'league').toLowerCase();
+    if (collectionName === 'matches_v2' && matchType === 'league' && !options?.rolloverLock) {
+      throw new Error('LEAGUE_MATCH_REQUIRES_AUTONOMOUS_SETTLEMENT');
+    }
+
     // The universal resolver is also callable directly, so the daily worker's
     // offseason guard alone is insufficient. Re-check the authoritative season
     // boundary inside this transaction before any league simulation or writes.
-    const matchType = String(match.matchType || match.type || 'league').toLowerCase();
     if (collectionName === 'matches_v2' && matchType === 'league') {
       const config = resetConfig;
       const info = getGlobalSeasonInfo(new Date());
