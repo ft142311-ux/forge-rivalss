@@ -349,3 +349,12 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Source fix commit: \`7c79c3f975a093f8e13dd3d65afeac9b14d4f474\`.
 - CI for that source commit was queued: Match ID Validation 52312739251, CodeQL 52312739163, Dependency Audit 52312739266. Results must be refreshed before declaring success.
 - The prior CI run for \`e9cb09dd6cbf2c1a12c7aa23fde145c09ea27502\` had CodeQL success; Match ID Validation failed only in the newly added BO3 behavioral assertion after 20/21 focused tests passed; the separate Control validation job passed. Dependency Audit remained red on known advisories.
+
+
+## Follow-up Match Engine correction — sequential game identity
+
+- During review of the BO3 stop fix, found a second issue in the same loop: game number used the mutable wins total plus loop index. This double-counted earlier games, so a series could use game seeds 1, 3, 5 instead of 1, 2, 3.
+- Corrected by capturing the initial completed-game count once and assigning each newly simulated game \`initialPlayedGames + index + 1\`.
+- Added assertions for sequential game numbers in new BO1/BO2/BO3 runs and a resumed BO3 that starts from 1-0.
+- Source fix commit \`41ba1fbcee72b55e1e9d924969d87a5e0b3c029c\`; regression test commit \`3815a44b35ec45d6627839e4eb70bc056d17c6fc\`.
+- These changes follow the prior BO3 early-stop correction. CI is pending for the updated head; no success is claimed yet.
