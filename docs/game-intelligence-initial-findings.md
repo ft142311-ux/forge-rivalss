@@ -424,16 +424,14 @@ A fresh direct read of the current branch corrected two earlier assumptions and 
 
 ### Economy audit — gift accounting and association treasury payments — 2026-12-28
 
-#### FR-GI-022 — Claimed credit/crystal gifts change balances without a matching economy ledger row
+#### FR-GI-022 — Gift ledger omission (withdrawn; current source already records monetary gift effects)
 
-- Severity: Medium (financial audit/reporting completeness; no duplicate-grant defect established)
-- Status: Confirmed writer behavior and confirmed mismatch with the active ledger-backed Finance view.
-- File: `src/app/actions/social.ts`, `claimFriendGiftAction`
-- Evidence: The claim transaction reads a user-scoped `gift_claim_receipts_v1/{uid}_{giftId}`, applies the grant/shard to `players_v14.credits` or `crystals`, removes the received gift, updates gift history, and creates the claim receipt. It does **not** create an `economy_transactions` row for the monetary effect.
-- Impact: The balance changes, but the active Finance page's `economy_transactions` history and analytics cannot account for the gifted credits/crystals as a ledger event. The gift claim receipt stores `effect`, so evidence exists in a separate collection, but there is no unified financial ledger event for reconciliation.
-- Replay safety: The receipt and removal of the gift are in the same Firestore transaction. A repeated claim returns duplicate and does not apply the bonus twice. This is not a double-credit finding.
-- Recommendation: Add a deterministic ledger row in the same transaction for `grant` and `shard` gift effects, keyed by recipient UID and gift ID, with before/after balances, currency, gift type and sender reference. Preserve the existing gift receipt as the idempotency source. Extend Finance analytics and reconciliation tests to cover these ledger types.
-- No balances or gift behavior were changed.
+- Severity: Withdrawn (the previously reported gap is not present in the current branch source).
+- Status: Earlier finding was based on stale source context. Reinspection of `src/app/actions/social.ts` shows `claimFriendGiftAction` now builds `monetaryLedgerEntry` for `grant` and `shard` gifts, then creates a deterministic `economy_transactions/friend_gift_{uid}_{giftId}` row in the same Firestore transaction as the profile balance update and `gift_claim_receipts_v1` receipt.
+- The ledger row includes amount, currency, `FRIEND_GIFT` type, gift reference, before/after balance, sender ID and timestamp. The receipt and ledger use deterministic identity, while the duplicate-claim guard prevents applying the effect twice.
+- `src/app/actions/finances-server.ts` maps ledger rows generically and `src/app/lib/finance-ledger-utils.ts` accepts both supported currencies and arbitrary non-empty types, so `FRIEND_GIFT` is not filtered out by the reviewed analytics normalizer.
+- Impact: the previously claimed missing-ledger issue is not supported by the current source and must not be counted as an open finding.
+- No source behavior changed during this correction; this is an audit-document correction only.
 
 #### FR-GI-023 — Association treasury payments are not operation-idempotent
 
