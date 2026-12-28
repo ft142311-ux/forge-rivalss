@@ -1288,3 +1288,18 @@ The automatic five-player fallback remains in place pending a product decision a
 - Measured test duration: approximately 1.19 seconds (Node test duration 1.37 seconds including harness).
 - The same workflow run also passed match settlement Emulator, season rollover Emulator, Cup lifecycle, pristine Season 1 bootstrap, and missing-Cup fail-closed acceptance jobs.
 - This is verified CI evidence for deterministic simulation and the isolated acceptance suites. It is not a production load test and does not establish real-time multiplayer capacity.
+
+
+### FR-GI-066 — paired home-advantage balance matrix added
+
+- Status: committed; CI pending.
+- Added tests/match-engine-home-advantage-balance.test.mjs and a dedicated workflow job.
+- The test runs paired side-swapped simulations for equal-strength and moderate-strength-gap cohorts in BO1 and BO3, using identical match seeds for each pair. It reports each club's win rate and aggregate home/away win rates.
+- The test intentionally records measurements rather than enforcing an arbitrary balance threshold. A design threshold should be chosen only after reviewing the distribution and expected variance.
+- No home multiplier or game balance rule was changed.
+
+### FR-GI-067 — incomplete-roster emergency fallback regression added
+
+- Status: committed; CI pending; gameplay policy remains open.
+- Added a regression proving that a one-player roster deterministically receives four synthetic substitutes, retains the real player, uses unique IDs, and marks each substitute with isEmergencySubstitute and substitutionReason=incomplete-roster.
+- This makes the current fallback behavior explicit and testable. It does not decide whether human-controlled incomplete clubs should be allowed to play; that remains a product rule and no gameplay behavior was changed.
