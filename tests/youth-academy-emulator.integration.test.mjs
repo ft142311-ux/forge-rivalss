@@ -318,7 +318,7 @@ test('Firestore Emulator blocks youth operations when a player ID exists in both
     /PLAYER_OWNERSHIP_AMBIGUOUS/,
   );
   await assert.rejects(
-    startDailyTrainingWithDb(db, uid, duplicate.id, 'damage', nowMs),
+    startDailyTrainingWithDb(db, uid, duplicate.id, 'lastHitting', nowMs),
     /PLAYER_OWNERSHIP_AMBIGUOUS/,
   );
 
