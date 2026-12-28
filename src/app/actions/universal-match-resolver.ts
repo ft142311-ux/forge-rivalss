@@ -5,6 +5,14 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { SEASON_ROLLOVER_LOCK_ID, SEASON_ROLLOVER_LOCK_TTL_MS } from './season-rollover-lock';
 import { buildMatchTeamSnapshot } from '@/app/lib/match-simulation';
+
+function readClubGenerationMillis(value: any): number {
+  if (value && typeof value.toMillis === 'function') return Number(value.toMillis());
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim()) return Date.parse(value);
+  return Number.NaN;
+}
 import { runMatchEngine } from '@/app/lib/match-engine';
 import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import { isMatchReportFinished } from '@/app/lib/match-report-utils';
@@ -158,6 +166,33 @@ export async function resolveUniversalMatchDocument(
     ]);
     const homeData: any = homeSnap.exists ? homeSnap.data() || {} : {};
     const awayData: any = awaySnap.exists ? awaySnap.data() || {} : {};
+
+    // Manual/universal resolution enforces the same participant-generation
+    // fence as the autonomous worker.
+    if (Number(match.participantGenerationVersion || 0) === 1) {
+      const expectedHomeGeneration = Number(match.homeClubCreatedAtMs);
+      const expectedAwayGeneration = Number(match.awayClubCreatedAtMs);
+      const actualHomeGeneration = readClubGenerationMillis(homeData.createdAt);
+      const actualAwayGeneration = readClubGenerationMillis(awayData.createdAt);
+      const generationMatches =
+        Number.isSafeInteger(expectedHomeGeneration) && expectedHomeGeneration > 0 &&
+        Number.isSafeInteger(expectedAwayGeneration) && expectedAwayGeneration > 0 &&
+        homeSnap.exists && awaySnap.exists &&
+        actualHomeGeneration === expectedHomeGeneration &&
+        actualAwayGeneration === expectedAwayGeneration;
+      if (!generationMatches) {
+        t.update(matchRef, {
+          settlementBlocked: true,
+          settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
+          isProcessing: false,
+          processingStartedAt: FieldValue.delete(),
+          processingToken: FieldValue.delete(),
+          settlementBlockedAt: FieldValue.serverTimestamp(),
+        });
+        return { success: false, finished: false, status: 'participant_generation_changed', matchId };
+      }
+    }
+
     // The Cup contract was validated before the terminal fast path; never fall back
     // to mutable live rosters for a Cup fixture.
     const frozenCupHome = isPyramidCupMatch ? match.homeTeamSnapshot : null;
