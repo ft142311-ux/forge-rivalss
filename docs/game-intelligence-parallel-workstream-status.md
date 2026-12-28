@@ -320,3 +320,11 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Shop still uses the global boot loader while the game store initializes; do not replace this with a page skeleton until store hydration boundaries are measured and verified.
 - Broader optimization plan: inventory all 83 route pages, map loading/error/empty states, identify oversized client components and repeated Firestore subscriptions, then introduce route-specific skeletons and lazy boundaries in small batches. Measure bundle size, route transition time, Firestore reads and interaction responsiveness before/after.
 - No broad loader refactor or speculative performance rewrite was applied.
+
+
+## Follow-up verification and corrective fixes
+
+- CI for the preceding head \`55601a339320a45176390b243fdf6e0a89c8753a\` completed: CodeQL passed; Match ID allocator workflow failed at TypeScript validation; Dependency Audit failed because the existing vulnerable dependency graph remains.
+- The Match ID workflow's focused Node test step passed all 84 tests. The TypeScript failure was concrete: private chat referenced \`clubName\`, \`clubLogo\`, and \`isPremium\` without selecting them from GameState. Fixed the destructuring in \`src/app/chats/private/page.tsx\`.
+- Additional fan-page review found account-switch stale-data exposure and a failed-load state masked by the UID-scoped skeleton. Fixed with per-UID loaded state and a retryable error state.
+- New CI runs for head \`6bbbc0466db240111865a7041b51bcef66dd6758\` were queued/pending at review time: CodeQL run 52310461129, Dependency Audit 52310461076, Match ID validation 52310461023. No success is claimed yet.
