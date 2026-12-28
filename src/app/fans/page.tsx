@@ -12,6 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { foundationFanAction } from '@/app/actions/foundation-advanced';
 import { getFoundationFansAction } from '@/app/actions/foundation-management';
 import { LoadingScreen } from '@/components/game/LoadingScreen';
+import { Skeleton } from '@/components/ui/skeleton';
 
 export default function FansPage() {
   const { user, isUserLoading } = useUser();
@@ -40,7 +41,27 @@ export default function FansPage() {
     return () => { active = false; };
   }, [user, toast]);
 
-  if (isUserLoading || !isLoaded || !user || isFansLoading) return <LoadingScreen />;
+  if (isUserLoading || !isLoaded || !user) return <LoadingScreen />;
+  if (isFansLoading) {
+    return (
+      <div className="max-w-md mx-auto px-4 pt-8 pb-32 space-y-5" aria-busy="true" aria-label="Загрузка данных фан-базы">
+        <header className="mb-7 flex items-center gap-4">
+          <Skeleton className="h-10 w-10 rounded-full" />
+          <div className="flex-1 space-y-2"><Skeleton className="h-6 w-40" /><Skeleton className="h-3 w-56" /></div>
+        </header>
+        <section className="rounded-xl border border-white/5 p-5 space-y-4">
+          <div className="flex justify-between"><Skeleton className="h-3 w-24" /><Skeleton className="h-4 w-12" /></div>
+          <Skeleton className="h-2 w-full rounded-full" />
+          <div className="flex justify-between"><Skeleton className="h-3 w-28" /><Skeleton className="h-4 w-20" /></div>
+          <div className="flex justify-between"><Skeleton className="h-3 w-36" /><Skeleton className="h-4 w-16" /></div>
+        </section>
+        <section className="space-y-2">
+          {Array.from({ length: 4 }, (_, index) => <div key={index} className="rounded-xl border border-white/5 p-4 flex items-center gap-3"><Skeleton className="h-6 w-6 rounded-md" /><div className="flex-1 space-y-2"><Skeleton className="h-3 w-28" /><Skeleton className="h-2 w-40" /></div><Skeleton className="h-8 w-12 rounded-md" /></div>)}
+        </section>
+        <section className="space-y-2"><Skeleton className="h-3 w-48" /><div className="grid grid-cols-3 gap-2">{[0, 1, 2].map((item) => <Skeleton key={item} className="h-12 w-full rounded-lg" />)}</div></section>
+      </div>
+    );
+  }
   const ru = language === 'ru';
   const actions = [
     ['fan_groups', ru?'Фан-группы':'Fan groups', ru?'Организовать группу из 1000 болельщиков':'Organize a 1,000-fan group', Users],
