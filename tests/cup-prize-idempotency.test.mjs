@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.m
 
 test('Pyramid Cup prize replay validates the deterministic receipt and preserves the original credited amount', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   assert.ok(start >= 0 && end > start);
   const payout = source.slice(start, end);
   const playerGuard = payout.indexOf('if (!playerSnap.exists)');
@@ -26,7 +26,7 @@ test('Pyramid Cup prize replay validates the deterministic receipt and preserves
 
 test('Pyramid Cup reward balance and ledger are created in the same transaction', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const payout = source.slice(start, end);
   assert.match(payout, /return db\.runTransaction\(async \(tx: any\) =>/);
   assert.match(payout, /tx\.update\(playerRef, \{[\s\S]*credits: balance\.balanceAfter/);
@@ -42,7 +42,7 @@ test('Pyramid Cup preserves the existing division-based champion prize and final
 
 test('Pyramid Cup never pays bots and never creates a zero-value receipt', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const payout = source.slice(start, end);
   assert.match(payout, /team\.id\.startsWith\('BOT_'\)/);
   assert.match(payout, /if \(amount <= 0\) return 0/);
@@ -50,7 +50,7 @@ test('Pyramid Cup never pays bots and never creates a zero-value receipt', () =>
 
 test('Pyramid Cup champion receives one separate trophy in the same payout transaction; finalist receives none', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const payout = source.slice(start, end);
   assert.match(payout, /const trophyId = `pyramid-cup-season-\$\{season\}`/);
   assert.match(payout, /const shouldAddTrophy = place === 'champion' && !trophyState\.hasChampionTrophy/);
@@ -65,7 +65,7 @@ test('Pyramid Cup champion receives one separate trophy in the same payout trans
 
 test('Pyramid Cup uses the frozen bot flag and fails closed on invalid human reward data', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const payout = source.slice(start, end);
 
   assert.match(payout, /typeof team\.isBot !== 'boolean'/);
@@ -88,7 +88,7 @@ test('Pyramid Cup completion is committed only after both recipient settlements 
 
 test('Pyramid Cup requires the recipient profile before replay and repairs missing or malformed champion trophies', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const payout = source.slice(start, end);
   const playerGuard = payout.indexOf('if (!playerSnap.exists)');
   const receiptGuard = payout.indexOf('if (ledgerSnap.exists)');
@@ -116,7 +116,7 @@ test('Pyramid Cup persists the monotonic final pairing before either prize can b
 
 test('each Cup prize transaction verifies the persisted final pairing before receipt replay or credit', () => {
   const start = source.indexOf('async function payCupPrize');
-  const end = source.indexOf('async function finishTechnically', start);
+  const end = source.indexOf('async function leaveCupMatchUnresolved', start);
   const payout = source.slice(start, end);
   const cupRead = payout.indexOf('tx.get(cupRef)');
   const cupGuard = payout.indexOf('isCupFinalSettlementAuthorized(cupSnap.data(), expectedFinal)');
