@@ -82,3 +82,11 @@ test('crystal exchange retries reject reuse of an operation id for different amo
   assert.match(exchange, /Number\(receipt\.creditsAmount\) !== creditsAmount/);
   assert.match(exchange, /crystalsAmount: amount,[\s\S]*creditsAmount,/);
 });
+
+test('shop player creation validates senior and youth rosters as one ownership boundary', () => {
+  const start = action.indexOf('export async function createShopPlayerAction');
+  const createAction = action.slice(start);
+  assert.match(action, /import \{ readManagerPlayerRosters \} from '@\/app\/lib\/player-roster-integrity'/);
+  assert.match(createAction, /readManagerPlayerRosters\(data\)/);
+  assert.doesNotMatch(createAction, /Array\.isArray\(data\.(?:ownedPlayers|youthAcademyPlayers)\)/);
+});
