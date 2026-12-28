@@ -39,7 +39,7 @@ export default function PrivateMessagesPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const db = useFirestore();
-  const { language, isLoaded } = useGameState();
+  const { language, isLoaded, clubName, clubLogo, isPremium } = useGameState();
   
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [selectedChatName, setSelectedChatName] = useState<string>('');
