@@ -13,6 +13,7 @@ export interface MatchDraftSummary {
   version: 'forge-draft-v1';
   bans: { home: string[]; away: string[] };
   picks: { home: DraftPickSummary[]; away: DraftPickSummary[] };
+  firstPickSide: 'home' | 'away';
   notes: string[];
 }
 
@@ -95,6 +96,7 @@ export function resolveMatchDraft(home:any,away:any,seed:string):{homePlayers:an
   const bansHome=fillBans(home,homeBanIds,'home-ban'),bansAway=fillBans(away,awayBanIds,'away-ban');
   const allBanned=new Set([...bansHome,...bansAway]);
   const picksHome:any[]=[],picksAway:any[]=[];
+  const firstPickSide: 'home' | 'away' = (hash32(`${seed}:draft-first-side`) & 1) === 0 ? 'home' : 'away';
   const pickFor=(player:any,index:number,side:'home'|'away',enemyPicked:HeroDefinition[],used:Set<string>,team:any):any=>{
     const role=canonicalRole(player,index);const pool=playerPool(player,role).filter(h=>!allBanned.has(h.id));
     const candidates=pool.length?pool:HERO_CATALOG.filter(h=>h.roles.includes(role)&&!allBanned.has(h.id));
@@ -113,13 +115,14 @@ export function resolveMatchDraft(home:any,away:any,seed:string):{homePlayers:an
   // Alternate selections so each side's later picks can react to visible earlier picks.
   const max=Math.max(homePlayers.length,awayPlayers.length);
   for(let i=0;i<max;i++){
-    if(i<homePlayers.length){const enemy=picksAway.map(p=>heroById(p.selectedHero.id)).filter(Boolean) as HeroDefinition[];picksHome.push(pickFor(homePlayers[i],i,'home',enemy,usedHome,home));}
-    if(i<awayPlayers.length){const enemy=picksHome.map(p=>heroById(p.selectedHero.id)).filter(Boolean) as HeroDefinition[];picksAway.push(pickFor(awayPlayers[i],i,'away',enemy,usedAway,away));}
+    const pickHome=()=>{if(i<homePlayers.length){const enemy=picksAway.map(p=>heroById(p.selectedHero.id)).filter(Boolean) as HeroDefinition[];picksHome.push(pickFor(homePlayers[i],i,'home',enemy,usedHome,home));}};
+    const pickAway=()=>{if(i<awayPlayers.length){const enemy=picksHome.map(p=>heroById(p.selectedHero.id)).filter(Boolean) as HeroDefinition[];picksAway.push(pickFor(awayPlayers[i],i,'away',enemy,usedAway,away));}};
+    if(firstPickSide==='home'){pickHome();pickAway();}else{pickAway();pickHome();}
   }
   const toSummary=(p:any):DraftPickSummary=>({playerId:String(p?.id??p?.name??''),playerName:String(p?.name||'Игрок'),role:p._draftRole,heroId:p.selectedHero.id,heroName:p.selectedHero.name,mastery:p.selectedHero.mastery,counterBonus:Number(num(p._draftCounterBonus).toFixed(3))});
   const notes:string[]=[];
   for(const p of [...picksHome,...picksAway]){if(p._draftCounterBonus>=0.02)notes.push(`${p.name||p._draftRole}: ${p.selectedHero.name} получает преимущество контрпика.`);if(p.selectedHero.mastery>=60)notes.push(`${p.name||p._draftRole} хорошо освоил героя ${p.selectedHero.name}.`);}
-  const summary:MatchDraftSummary={version:'forge-draft-v1',bans:{home:bansHome,away:bansAway},picks:{home:picksHome.map(toSummary),away:picksAway.map(toSummary)},notes:notes.slice(0,8)};
+  const summary:MatchDraftSummary={version:'forge-draft-v1',bans:{home:bansHome,away:bansAway},picks:{home:picksHome.map(toSummary),away:picksAway.map(toSummary)},firstPickSide,notes:notes.slice(0,8)};
   return {homePlayers:picksHome.map(({_draftRole,_draftCounterBonus,...p})=>p),awayPlayers:picksAway.map(({_draftRole,_draftCounterBonus,...p})=>p),summary};
 }
 
