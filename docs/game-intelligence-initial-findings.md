@@ -1076,3 +1076,23 @@ The automatic five-player fallback remains in place pending a product decision a
 - Regression coverage: \`tests/firestore-social-security.test.mjs\` now verifies server-only creation, rate-limit enforcement and UI routing through the server action.
 - Caveat: server-side rate limiting is per sender, not per recipient; blocking/reporting and moderation workflows remain a separate product/security review.
 - No message records or user accounts were modified.
+
+
+
+### FR-GI-045 — production diamond orders have no verified payment-confirmation endpoint in the reviewed app routes
+
+- Severity: Medium (commerce completeness; not a balance-integrity defect).
+- Status: open verification item.
+- Evidence: \`purchaseDiamondPackAction()\` creates a \`shop_orders\` record with \`status: 'pending_payment'\` in non-Emulator environments and deliberately does not grant crystals. Emulator mode grants test crystals transactionally with an idempotency receipt.
+- Review: the current \`src/app/api\` route tree contains no route named for shop orders, diamond payments, payment confirmation or a payment webhook. This is a bounded route-tree inspection, not proof that no external/manual admin process exists.
+- Impact: production purchase orders remain pending unless another verified operator or external integration changes their status and grants the purchased crystals. A completed payment could therefore require manual fulfillment or remain unfulfilled.
+- Recommendation: document the intended payment provider/manual workflow and verify its trusted confirmation path before enabling real-money sales. Any payment callback must authenticate provider signatures, verify order amount/product/currency, be idempotent, and grant crystals plus ledger/receipt in one transaction. Never trust a client-supplied “paid” flag.
+- No payment, balance or order records were changed.
+
+### FR-GI-046 — fan metrics loading blocks the entire screen instead of showing page structure
+
+- Severity: Low (UX/perceived performance).
+- Status: fixed in source; CI pending.
+- Evidence: \`src/app/fans/page.tsx\` returned the full-screen \`LoadingScreen\` while waiting for the authenticated \`getFoundationFansAction()\` request, despite the page structure being known.
+- Correction: authentication/application boot still uses the global loader; once the user and game state are ready, the fan page renders a content-shaped skeleton for the summary, fan action rows and recent attendance while metrics load. Added \`aria-busy\` and a regression assertion.
+- Scope deliberately limited to the fan page. The global app loader remains unchanged; replacing it broadly requires page-by-page loading/error-state review to avoid hydration and stale-data regressions.
