@@ -39,7 +39,8 @@ test('Match Engine resolves real BO1, BO2 and BO3 series to valid terminal state
           (a === 2 && b === 0 && result.winnerSide === 'home') ||
           (a === 0 && b === 2 && result.winnerSide === 'away'));
       } else {
-        assert.ok((a === 2 && (b === 0 || b === 1)) || (b === 2 && a === 1));
+        assert.ok((a === 2 && (b === 0 || b === 1)) || (b === 2 && (a === 0 || a === 1)),
+          `invalid BO3 terminal score ${result.seriesScore} for ${matchId}`);
         assert.ok(result.winnerSide === 'home' || result.winnerSide === 'away');
       }
       const replay = runMatchEngine(request);
