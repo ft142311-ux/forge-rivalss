@@ -1420,3 +1420,19 @@ The automatic five-player fallback remains in place pending a product decision a
 - A duplicate standalone test was created during parallel work and removed after discovering the existing broader test. No duplicate workflow job remains.
 - Source tie-break correction commit: 27ee22d09b331ebbb4b23e907f5a9646e302a799. Duplicate cleanup commit: a5285bb52bff1431fbb7e61745cd0e45e04abcda.
 - CI for the cleanup commit was pending at review time. Do not mark the tie-break correction validated until all four workflows finish.
+
+
+### FR-GI-081 — standings and BO3 release-gate assertions expanded
+
+- Status: committed; fresh CI run required.
+- Strengthened the existing full-season schedule/standings matrix with explicit per-club points = wins × 3 + draws and aggregate points consistency.
+- Expanded the existing BO1/BO2/BO3 release gate to reject negative scores, scores beyond the BO3 terminal bound, incorrect winner metadata, and to accept valid away 2-0 and 2-1 BO3 wins.
+- Duplicate standalone test files were removed; existing release-gate jobs remain the single source of CI coverage.
+
+### FR-GI-082 — current branch validation must be rerun after final source and test commits
+
+- The earlier baseline commit 59ee684376fd376d648bed42aac8c92df83eab18 passed CodeQL, Match ID validation, and all eight isolated Emulator jobs; dependency audit failed.
+- A subsequent source change removed deterministic home-favoring equality branches in objective, tower siege, and exact end-power tie resolution, replacing them with seeded 50/50 tie-breaks. The default home multiplier remains 1.012.
+- This correction is intended to remove an unintended systematic home bias from exact ties. It is not yet validated by a fresh complete CI run.
+- The latest branch head at this update is f015a6c296a1caf4714ed281c3d17bc4888dd34d. Its previous CI attempts were cancelled by later pushes; Match ID validation passed, but CodeQL and Emulator acceptance were cancelled before completion.
+- Do not use the prior home-win-rate measurements as post-fix measurements. Re-run the paired side-swap and multiplier-isolation matrix on the corrected source before making a balance decision.
