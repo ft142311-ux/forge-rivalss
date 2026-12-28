@@ -51,3 +51,9 @@ test('player lifecycle action repairs malformed birth dates before computing age
   assert.match(action, /birthDate !== player\.birthDate/);
   assert.match(action, /ageFromBirthDate\(birthDate, nowMs\)/);
 });
+
+test('lifecycle sync uses the shared cross-roster integrity guard before rewriting the senior roster', () => {
+  assert.match(action, /readManagerPlayerRosters\(data\)/);
+  assert.match(action, /import \{ readManagerPlayerRosters \} from '@\/app\/lib\/player-roster-integrity'/);
+  assert.doesNotMatch(action, /Array\.isArray\(data\.ownedPlayers\)\s*\?\s*data\.ownedPlayers\s*:\s*\[\]/);
+});
