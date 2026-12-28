@@ -68,7 +68,7 @@ test('existing next-round cup fixtures must match the complete immutable match c
   const compatibility = source.slice(helperStart, helperEnd);
   assert.match(compatibility, /isCanonicalPyramidCupMatchContract\(expected, expectedId\)/);
   assert.match(compatibility, /isCanonicalPyramidCupMatchContract\(existing, expectedId\)/);
-  assert.match(compatibility, /\['id', 'type', 'cupId', 'homeId', 'awayId'\]/);
+  assert.match(compatibility, /\['id', 'matchId', 'fixtureKey', 'type', 'cupId', 'homeId', 'awayId'\]/);
   assert.match(compatibility, /\['season', 'cupRound', 'bestOf'\]/);
   assert.match(compatibility, /\['scheduledAt', 'startTime', 'scheduledStartAt'\]/);
   assert.match(compatibility, /return \['scheduled', 'processing', 'finished', 'completed', 'resolved'\]/);
