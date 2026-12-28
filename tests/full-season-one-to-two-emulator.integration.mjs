@@ -270,6 +270,14 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   const sourceCupMatches = await db.collection('cup_matches').where('season', '==', 1).get();
   assert.equal(sourceCupMatches.size, 119, 'Season 1 must retain all 119 authoritative completed Cup fixtures before rollover');
 
+  // This lifecycle fixture represents a reviewed legacy-world inventory whose
+  // historical match documents predate the current allocator registry. Reserve
+  // a fresh, disjoint numeric range for all fixtures created in Season 2.
+  await db.collection('system_v1').doc('match_id_sequence_v1').set({
+    initialized: true,
+    nextId: '1000000',
+  }, { merge: true });
+
   const prepared = await ensureSeasonCalendar(2);
   assert.equal(prepared.success, true, JSON.stringify(prepared));
   assert.equal(prepared.prepared, true);
