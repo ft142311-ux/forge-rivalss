@@ -43,6 +43,14 @@ import {
 const LEAGUE_ID = 'ALPHA';
 const CALENDAR_REVISION = 4;
 const FIRST_SEASON_START_ISO = '2026-09-21T15:00:00.000Z'; // 18:00 MSK
+
+function clubGenerationMillis(value: any): number {
+  if (value && typeof value.toMillis === 'function') return Number(value.toMillis());
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim()) return Date.parse(value);
+  return Number.NaN;
+}
 const BATCH_LIMIT = 450;
 
 /**
@@ -309,6 +317,11 @@ async function ensureBotClubs(db: any, teams: any[], state: { count: number; set
     });
     if (!valid) {
       state.set(ref, buildBotClub(id, String(team?.name || id)));
+      if (state.count >= BATCH_LIMIT) await state.commit();
+    } else if (!data.createdAt) {
+      // Legacy bot clubs need a generation marker before new fixtures can
+      // safely bind to their current roster identity.
+      state.set(ref, { createdAt: new Date().toISOString() });
       if (state.count >= BATCH_LIMIT) await state.commit();
     }
   }
@@ -1031,6 +1044,20 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
     };
     await ensureBotClubs(db, teams, botBatchState);
     batchCount = botBatchState.count;
+    // Flush bot profile creation/generation markers before reading the exact
+    // participant generations that new fixtures will bind to.
+    await commitBatch();
+    const teamGenerationById = new Map<string, number>();
+    const teamProfiles = await Promise.all(teams.map((team: any) =>
+      db.collection('players_v14').doc(String(team.id)).get()
+    ));
+    teams.forEach((team: any, index: number) => {
+      const profile = teamProfiles[index];
+      const generation = profile.exists ? clubGenerationMillis(profile.data()?.createdAt) : Number.NaN;
+      if (Number.isSafeInteger(generation) && generation > 0) {
+        teamGenerationById.set(String(team.id), generation);
+      }
+    });
 
     // Only create missing matches. Existing scheduled/finished matches are immutable.
     const existingMatches = await db.collection('matches_v2')
@@ -1105,6 +1132,11 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
         season: seasonNumber,
         version: 140,
         calendarRevision: CALENDAR_REVISION,
+        ...(teamGenerationById.has(String(match.homeId)) && teamGenerationById.has(String(match.awayId)) ? {
+          participantGenerationVersion: 1,
+          homeClubCreatedAtMs: teamGenerationById.get(String(match.homeId)),
+          awayClubCreatedAtMs: teamGenerationById.get(String(match.awayId)),
+        } : {}),
       };
 
       if (!existing) {
