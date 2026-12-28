@@ -371,3 +371,15 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Pyramid Cup tests assert 56/32/16/8/4/2/1 pairings (119 total), 112 opening participants with D1 rest, no byes, BO1 rounds, BO3 final, persisted winner/result consistency and fail-closed round progression.
 - Season rollover code has read-only preflight for canonical league groups and all 119 Cup results before archive/rollover publication. These are source/test findings, not proof of a real Beta season has been built.
 - Season build remains **not authorized / not executed**. Before launch: verify Beta project and branch, confirm intended Season 1 reset vs normal rollover, verify active season/config and expected start boundary, ensure all 896 match IDs (840 league + 56 Cup) pass the shared allocator registry audit, run disposable Emulator integration/concurrency/recovery tests, verify calendar/table/Cup projections, then request explicit user approval for the exact Beta build/reset action. Production must remain untouched.
+
+
+## Isolated Emulator acceptance added
+
+- Added \`.github/workflows/isolated-emulator-acceptance.yml\` with separate Firestore Emulator jobs for:
+  1. match settlement and replay/recovery;
+  2. full Pyramid Cup preparation, concurrent round progression and BO3 final;
+  3. full Season 1 → Season 2 rollover, publication, activation and cleanup.
+- Aligned each emulator CLI project ID with the hard-coded test fixture project ID after inspecting test setup. This avoids accidental project mismatch.
+- Each job uses Java 21, Node 24, \`npm ci\`, and the repository's existing Firebase CLI dependency. No credentials/secrets or external Firebase project are used.
+- Workflow run for branch head \`bfab1363992ac7c3546c5f12ba411988577c285a\`: isolated Emulator acceptance run 52315998057; Match ID validation 52315997954; dependency audit 52315997951; CodeQL 52315998027. All were pending at note time.
+- Season launch remains blocked until Emulator acceptance succeeds, the exact Beta target/reset mode is verified, and the 896 initial public Match IDs pass the real registry audit.
