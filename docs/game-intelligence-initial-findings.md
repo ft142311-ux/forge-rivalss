@@ -856,3 +856,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: \`isCanonicalFinishedLeagueMatchResult()\` now accepts only terminal finished/completed status plus a valid BO2 score; when \`winnerId\` is present, it must match the score-derived participant. Draws cannot carry a winner ID. Legacy results without a winnerId remain accepted if their terminal state and BO2 score are valid.
 - Regression coverage: \`tests/season-rollover-preflight-integrity.test.mjs\` covers valid BO2 scores, partial/overlong scores, stale status, correct/foreign/contradictory winner IDs and draw metadata. Added to Match ID validation CI.
 - Scope: read-only preflight only. No match documents, standings or season data were modified.
+
+
+
+### FR-GI-036 — tournament report projection accepted non-canonical numeric IDs
+
+- Severity: Medium (global match identity consistency).
+- Status: confirmed source-level validation gap; fixed by reusing the shared allocator assertion; regression test added and CI pending.
+- Evidence: \`tournament-system.ts\` validated the public report projection ID with \`/^[0-9]+$/\`, which accepted zero and leading-zero aliases such as \`00042\`. The global allocator's canonical positive decimal contract is \`/^[1-9][0-9]*$/\`.
+- Impact: a malformed/legacy tournament fixture could project an ID that does not belong to the canonical public namespace, creating inconsistent report identity and undermining cross-type uniqueness assumptions.
+- Correction: report projection now calls \`assertNumericMatchId()\` from the shared allocator and maps its validation failure to \`TOURNAMENT_PUBLIC_MATCH_ID_INVALID\`.
+- Regression coverage: \`tests/tournament-public-match-id.test.mjs\` accepts canonical positive decimal IDs and rejects empty, zero, leading-zero, signed, decimal, exponent and non-numeric forms. Included in Match Engine CI.
+- No tournament documents or reports were rewritten.
