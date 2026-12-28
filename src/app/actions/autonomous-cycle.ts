@@ -838,11 +838,19 @@ export async function resolveDailyMatches(options: { allowOffseasonRecovery?: bo
         if (awayManagerXp) Object.assign(awayUpdate, awayManagerXp.profilePatch);
         if (homeRef && homeSnap?.exists && !homeEffectSnap?.exists) {
           homeUpdate.ownedPlayers = updatePostMatchPlayers(homePlayerData, 'home');
-          tx.set(homeEffectRef!, { matchId: matchDoc.id, userId: homeId, effect: 'PLAYER_PROGRESSION', appliedAt: FieldValue.serverTimestamp() });
+          tx.set(homeEffectRef!, {
+            matchId: matchDoc.id, userId: homeId, effect: 'PLAYER_PROGRESSION',
+            clubCreatedAtMs: readClubGenerationMillis(homePlayerData.createdAt),
+            appliedAt: FieldValue.serverTimestamp(),
+          });
         }
         if (awayRef && awaySnap?.exists && !awayEffectSnap?.exists) {
           awayUpdate.ownedPlayers = updatePostMatchPlayers(awayPlayerData, 'away');
-          tx.set(awayEffectRef!, { matchId: matchDoc.id, userId: awayId, effect: 'PLAYER_PROGRESSION', appliedAt: FieldValue.serverTimestamp() });
+          tx.set(awayEffectRef!, {
+            matchId: matchDoc.id, userId: awayId, effect: 'PLAYER_PROGRESSION',
+            clubCreatedAtMs: readClubGenerationMillis(awayPlayerData.createdAt),
+            appliedAt: FieldValue.serverTimestamp(),
+          });
         }
 
         if (homeRef && homeSnap?.exists && economyTxSnap?.exists) {
