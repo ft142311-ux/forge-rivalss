@@ -52,7 +52,7 @@ export default function FansPage() {
   }, [user, toast, fanLoadAttempt]);
 
   if (isUserLoading || !isLoaded || !user) return <LoadingScreen />;
-  if (isFansLoading || fansLoadedForUid !== user.uid) {
+  if (isFansLoading || (fansLoadedForUid !== user.uid && !fanLoadError)) {
     return (
       <div className="max-w-md mx-auto px-4 pt-8 pb-32 space-y-5" aria-busy="true" aria-label="Загрузка данных фан-базы">
         <header className="mb-7 flex items-center gap-4">
