@@ -181,7 +181,7 @@ export async function resolveUniversalMatchDocument(
         actualHomeGeneration === expectedHomeGeneration &&
         actualAwayGeneration === expectedAwayGeneration;
       if (!generationMatches) {
-        t.update(matchRef, {
+        t.update(ref, {
           settlementBlocked: true,
           settlementBlockedReason: 'MATCH_PARTICIPANT_GENERATION_CHANGED',
           isProcessing: false,
