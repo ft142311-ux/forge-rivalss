@@ -981,3 +981,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: added \`readInfrastructureBalance()\`, requiring a non-negative safe integer before either charge. Missing balances retain the legacy default of zero. Construction expansion already had its own safe-integer credits validation.
 - Regression coverage: \`tests/infrastructure-construction.test.mjs\` asserts the shared validator is used by both credit construction and crystal acceleration.
 - No club balances, construction projects or infrastructure levels were modified.
+
+
+
+### FR-GI-044 — paid player-care actions bypassed the shared senior/youth roster ownership guard
+
+- Severity: Medium (roster integrity / player state).
+- Status: confirmed code-path gap; corrected in player-care actions and regression coverage added, CI pending.
+- Evidence: \`readManagerPlayerRosters()\` validates both senior and youth rosters and rejects duplicate player IDs across the two stores, but \`player-care.ts\` did not use it. Paid energy/form recovery accepted \`ownedPlayers\` through local array fallback; injury treatment similarly defaulted malformed senior or youth storage to an empty array; squad energy recovery also bypassed the cross-roster ownership boundary.
+- Impact: malformed roster state could be silently treated as empty during a paid operation, and duplicate ownership across senior/youth storage could be mutated without the common guard. Injury treatment writes both rosters, so silently defaulting one malformed roster could overwrite it with an empty array.
+- Correction: all three player-care mutations now call \`readManagerPlayerRosters(profile)\` inside the same transaction before applying the mutation. Malformed senior/youth roster data and duplicate cross-roster IDs fail closed with the shared integrity errors.
+- Regression coverage: \`tests/player-care-roster-safety.test.mjs\` asserts that all three mutation paths use the shared ownership guard and no longer coerce persisted roster arrays with local \`Array.isArray(...)?...: []\` fallbacks.
+- No player rosters, energy, injuries, balances or market records were modified.
