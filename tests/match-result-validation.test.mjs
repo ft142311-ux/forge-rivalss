@@ -64,7 +64,9 @@ test('Match Engine uses the remaining-game contract instead of replaying the ful
   assert.ok(source.includes("import { getRemainingSeriesGames, resolveBestOfFormat } from './match-series-progress';"));
   assert.ok(source.includes('const remainingGames=getRemainingSeriesGames(bestOf,{a:winsA,b:winsB});'));
   assert.ok(source.includes('for(let i=0;i<remainingGames;i++)'));
-  assert.ok(source.includes('const gameNumber=winsA+winsB+i+1;'));
+  assert.ok(source.includes('const firstGameNumber=winsA+winsB+1;'));
+  assert.ok(source.includes('const gameNumber=firstGameNumber+i;'));
+  assert.ok(source.includes("if(bestOf===3&&(winsA===2||winsB===2))break;"));
 });
 
 test('only an omitted series format defaults to BO2; invalid runtime values fail closed', () => {
