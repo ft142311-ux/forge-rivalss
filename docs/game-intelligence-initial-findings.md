@@ -1096,3 +1096,23 @@ The automatic five-player fallback remains in place pending a product decision a
 - Evidence: \`src/app/fans/page.tsx\` returned the full-screen \`LoadingScreen\` while waiting for the authenticated \`getFoundationFansAction()\` request, despite the page structure being known.
 - Correction: authentication/application boot still uses the global loader; once the user and game state are ready, the fan page renders a content-shaped skeleton for the summary, fan action rows and recent attendance while metrics load. Added \`aria-busy\` and a regression assertion.
 - Scope deliberately limited to the fan page. The global app loader remains unchanged; replacing it broadly requires page-by-page loading/error-state review to avoid hydration and stale-data regressions.
+
+
+
+### FR-GI-047 — private chat page referenced undeclared GameState identity fields
+
+- Severity: Medium (build blocker).
+- Status: fixed in source; CI pending.
+- Evidence: \`src/app/chats/private/page.tsx\` rendered the sender's current club name, logo and premium badge from \`clubName\`, \`clubLogo\` and \`isPremium\`, but its \`useGameState()\` destructuring only selected \`language\` and \`isLoaded\`.
+- Impact: TypeScript validation failed with TS2304 for all three names; the Match ID validation workflow failed at its repository-wide TypeScript step even though its 84 focused tests passed.
+- Correction: select the three fields from the existing GameState context. No data model or message authorization behavior changed.
+- CI evidence before correction: Match ID allocator workflow failed only at TypeScript validation; its 84 Node tests passed. A new run was queued after the correction; success is not yet confirmed.
+
+### FR-GI-048 — fan page could briefly expose previous account metrics and hide load errors
+
+- Severity: Medium (cross-account data isolation / UX correctness).
+- Status: fixed in source; CI pending.
+- Evidence: \`src/app/fans/page.tsx\` kept the prior \`fans\` state when the authenticated user changed, and the previous implementation stopped showing the loading screen after a failed request, leaving default values on screen without a recovery action.
+- Impact: during account switching in a still-mounted page, the prior manager's fan metrics could remain visible until the next request completed. A failed request could also be mistaken for valid default fan metrics.
+- Correction: associate loaded fan data with the authenticated UID; keep the skeleton visible until data for the current UID is loaded; expose a distinct error state and retry action. The error branch is evaluated before the UID-mismatch loading guard so failures cannot leave the page in an endless skeleton.
+- Regression assertions cover UID scoping, error state and retry. No Firestore data was changed.
