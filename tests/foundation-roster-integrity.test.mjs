@@ -164,3 +164,11 @@ test('daily cycle preserves an existing resolved event and never overwrites payr
   assert.match(resolver, /eventData\.resolvedAt !== undefined && eventData\.resolvedAt !== null/);
   assert.match(resolver, /resolvedAt: FieldValue\.serverTimestamp\(\), applied: choice === 'accept'/);
 });
+
+test('lineup updates validate both player rosters before rewriting senior lineup state', () => {
+  const gameplay = readFileSync(new URL('src/app/actions/gameplay.ts', root), 'utf8');
+  const lineup = actionBlock(gameplay, 'updateLineupAction');
+  assert.match(gameplay, /import \{ readManagerPlayerRosters \} from '@\/app\/lib\/player-roster-integrity'/);
+  assert.match(lineup, /readManagerPlayerRosters\(pData\)/);
+  assert.ok(lineup.indexOf('readManagerPlayerRosters(pData)') < lineup.indexOf('t.update(playerRef'));
+});
