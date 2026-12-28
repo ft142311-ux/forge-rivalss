@@ -10,23 +10,45 @@ function buildGroup(groupIndex, season = 1) {
   }));
   const fixtures = [];
   let matchId = groupIndex * 1000 + 1;
-  for (let home = 0; home < clubs.length; home += 1) {
-    for (let away = 0; away < clubs.length; away += 1) {
-      if (home === away) continue;
+  let rotation = [...clubs];
+  const firstLeg = [];
+  for (let round = 1; round <= 7; round += 1) {
+    const roundFixtures = [];
+    for (let slot = 0; slot < 4; slot += 1) {
+      roundFixtures.push({
+        round,
+        home: rotation[slot],
+        away: rotation[7 - slot],
+      });
+    }
+    firstLeg.push(roundFixtures);
+    rotation = [rotation[0], rotation[7], ...rotation.slice(1, 7)];
+  }
+  const schedule = [
+    ...firstLeg,
+    ...firstLeg.map((roundFixtures, index) => roundFixtures.map(fixture => ({
+      round: index + 8,
+      home: fixture.away,
+      away: fixture.home,
+    }))),
+  ];
+  for (const roundFixtures of schedule) {
+    assert.equal(roundFixtures.length, 4);
+    for (const fixture of roundFixtures) {
       fixtures.push({
         id: String(matchId),
         matchId: String(matchId),
         season,
         groupId: `G${groupIndex}`,
-        round: Math.floor((matchId - groupIndex * 1000 - 1) / 4) + 1,
-        homeId: clubs[home].id,
-        awayId: clubs[away].id,
-        homeName: clubs[home].name,
-        awayName: clubs[away].name,
-        homeRank: clubs[home].rank,
-        awayRank: clubs[away].rank,
+        round: fixture.round,
+        homeId: fixture.home.id,
+        awayId: fixture.away.id,
+        homeName: fixture.home.name,
+        awayName: fixture.away.name,
+        homeRank: fixture.home.rank,
+        awayRank: fixture.away.rank,
         score: { home: 2, away: 0 },
-        winnerId: clubs[home].id,
+        winnerId: fixture.home.id,
         status: 'finished',
         isFinished: true,
       });
@@ -48,6 +70,15 @@ test('all 15 league groups reconcile 56 finished fixtures and 8 canonical slots 
   for (let group = 1; group <= 15; group += 1) {
     const input = buildGroup(group);
     assert.equal(input.fixtures.length, 56);
+    const appearances = new Map(Array.from({ length: 8 }, (_, index) => [index + 1, 0]));
+    for (let round = 1; round <= 14; round += 1) {
+      const roundFixtures = input.fixtures.filter(fixture => fixture.round === round);
+      assert.equal(roundFixtures.length, 4, `group ${group} round ${round}`);
+      const participants = roundFixtures.flatMap(fixture => [fixture.homeRank, fixture.awayRank]);
+      assert.equal(new Set(participants).size, 8, `group ${group} round ${round} must use every club exactly once`);
+      participants.forEach(rank => appearances.set(rank, appearances.get(rank) + 1));
+    }
+    assert.ok([...appearances.values()].every(count => count === 14));
     const result = inspectGroupReconciliation(input.sourceStats, input.fixtures, input.slots, 8);
     assert.equal(result.ready, true, `group ${group}: ${result.reasons.join(',')} ${JSON.stringify(result.slotConflicts)}`);
     assert.equal(result.completeFixtures, true);
