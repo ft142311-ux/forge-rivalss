@@ -1496,3 +1496,21 @@ The automatic five-player fallback remains in place pending a product decision a
 
 - Latest code/test commits: 4651c557d1d1085b25c2d7d7a9193f7ceac4aa78 (seeded first-pick rotation), 222bad70ae16eb1d33e0ed216baf5344c13cab6b (draft-order regression), bfd6a3bae31f196830b45fc84a172a51048b6e3c (workflow job), and 8d9bf6746aaa088e6884570c172eacd002c43e34 (BO3 assertion correction).
 - A fresh CI run is expected after these changes. In the previous Emulator run, 9 of 11 jobs passed and 2 failed for the test issues documented above. Match ID validation passed; CodeQL was still running when last inspected. The dependency audit failed due to dependency advisories.
+
+
+### FR-GI-089 — asymmetric map-control updates discarded away-side gains
+
+- Severity: High (competitive balance; authoritative match outcomes).
+- Status: source correction committed; fresh Emulator validation pending.
+- Root cause: the simulator enforces `state.control[1] = 100 - state.control[0]` after each minute, which assumes all control changes are zero-sum. Kill and follow-up-kill paths changed both sides symmetrically, but save, objective, neutral jungle camp and tower paths increased only the event winner/actor side.
+- When the away side gained control from one of those events, its increment was overwritten by the complement assignment. The equivalent home-side increment remained in `state.control[0]`, creating a structural home-side advantage even with home multiplier 1.000 and balanced draft order.
+- Correction: introduced `shiftControl(state, side, delta)`, which adds the delta to the gaining side and subtracts it from the opponent. Applied it to kills, saves, objectives, jungle camps and tower captures. The existing bounded complementary control normalization can now operate on a valid zero-sum state.
+- Added neutral-cohort diagnostics reporting first-pick split and home win rate conditional on first-pick side. The cohort now uses identical player attributes on both sides, rather than separately seeded squads with equal displayed overall ratings.
+- Do not tune the default 1.012 home multiplier until the corrected neutral BO1/BO3 matrix passes and paired side-swapped measurements are reviewed.
+
+### FR-GI-090 — finance Firestore client-write boundary confirmed
+
+- `firestore.rules` restricts `players_v14` reads to the authenticated owner and denies all client writes.
+- No explicit `economy_transactions` or `gift_claim_receipts_v1` match rule exists in the reviewed rules file, so these collections fall under Firestore's default deny behavior.
+- Balance and ledger mutations reviewed in Shop, daily rewards, player-care, finance operations and gifts therefore rely on trusted server-side actions rather than direct client writes.
+- This confirms the direct Firestore client boundary only. It does not replace authorization review of every callable Server Action/API route or service-account path.
