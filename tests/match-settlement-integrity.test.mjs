@@ -8,6 +8,8 @@ const source = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', im
 const start = source.indexOf('export async function resolveDailyMatches()');
 const end = source.indexOf('export async function ', start + 1);
 const resolver = source.slice(start, end === -1 ? undefined : end);
+const universalSource = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
+
 
 test('league settlement claims a per-attempt processing token transactionally', () => {
   assert.ok(resolver.includes('const processingToken = randomUUID();'));
@@ -64,4 +66,13 @@ test('completed matches are terminal and cannot be claimed, recovered, or settle
   assert.equal(isMatchReportFinished({ isFinished: false, status: 'resolved' }), true);
   assert.equal(isMatchReportFinished({ isFinished: false, status: 'completed' }), true);
   assert.equal(isMatchReportFinished({ isFinished: false, status: 'scheduled' }), false);
+});
+
+test('both authoritative resolvers quarantine fixtures whose club generation changed', () => {
+  for (const [name, content] of [['autonomous', resolver], ['universal', universalSource]]) {
+    assert.ok(content.includes('participantGenerationVersion'), `${name} resolver must inspect the fixture generation version`);
+    assert.ok(content.includes('homeClubCreatedAtMs'), `${name} resolver must verify the home club generation`);
+    assert.ok(content.includes('awayClubCreatedAtMs'), `${name} resolver must verify the away club generation`);
+    assert.ok(content.includes('MATCH_PARTICIPANT_GENERATION_CHANGED'), `${name} resolver must fail closed on replacement`);
+  }
 });
