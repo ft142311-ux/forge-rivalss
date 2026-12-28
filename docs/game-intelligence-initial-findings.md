@@ -946,3 +946,15 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: \`hasCompleteCanonicalFixtureSet()\` now requires participant-aware result validity; \`calculateGroupStandings()\` skips score-valid fixtures with missing/duplicate participant IDs or a contradictory present winner ID. Legacy results without winnerId remain accepted when participants and score are valid.
 - Regression coverage: \`tests/season-rollover-standings.test.mjs\` verifies that a contradictory result blocks canonical completion and contributes no match appearance, win or points during aggregation.
 - No standings, archives, or live season records were modified.
+
+
+
+### FR-GI-042 — standings aggregation could count a scheduled fixture carrying stale valid score fields
+
+- Severity: Medium (table correctness during recovery/rebuild).
+- Status: confirmed state-validation gap; fixed in shared standings aggregation and selector, regression coverage added, CI pending.
+- Evidence: \`selectFinishedFixtures()\` previously selected solely on \`isFinished === true\`, while \`calculateGroupStandings()\` aggregated any score-valid fixture passed to it without checking terminal status. A contradictory document with \`isFinished: true\`, \`status: 'scheduled'\` and stale BO2 score fields could contribute appearances and points in active rebuilds and direct callers.
+- Correction: added \`isTerminalStandingsFixture()\`. Only explicitly finished fixtures with absent legacy status, \`finished\`, or \`completed\` status are eligible. Scheduled, pending, resolved/unknown, and contradictory terminal states are excluded. Both the shared selector and aggregation loop apply the same guard.
+- Compatibility: legacy fixtures with \`isFinished === true\` and no status remain accepted; canonical rollover completion continues to require its stricter explicit finished status.
+- Regression coverage: \`tests/season-rollover-standings.test.mjs\` verifies that a scheduled fixture carrying a stale valid 2-0 score contributes no match or points, while a finished fixture does.
+- No live standings or match records were modified.
