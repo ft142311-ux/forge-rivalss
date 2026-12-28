@@ -211,19 +211,19 @@ export function isCanonicalPyramidCupMatchContract(value: unknown, matchId: stri
   const id = String(matchId || '').trim();
   if (!id || !value || typeof value !== 'object' || Array.isArray(value)) return false;
   const match = value as Record<string, unknown>;
-  const identity = /^cup_S([1-9]\d*)_R([1-7])_M(\d{2})$/.exec(id);
-  if (!identity || match.id !== id) return false;
+  // Match IDs are globally allocated numeric identifiers. Competition
+  // identity is carried by immutable fixture metadata, not encoded in the ID.
+  if (!/^[1-9][0-9]*$/.test(id) || match.id !== id || match.matchId !== id) return false;
 
-  const season = Number(identity[1]);
-  const round = Number(identity[2]);
-  const index = Number(identity[3]);
+  const season = Number(match.season);
+  const round = Number(match.cupRound);
   const pairingCounts = [56, 32, 16, 8, 4, 2, 1];
   const homeId = String(match.homeId ?? '').trim();
   const awayId = String(match.awayId ?? '').trim();
 
   return Number.isSafeInteger(season) && season >= 1 &&
-    Number.isInteger(index) && index >= 1 && index <= pairingCounts[round - 1] &&
-    Number(match.season) === season &&
+    Number.isInteger(round) && round >= 1 && round <= 7 &&
+    Boolean(String(match.fixtureKey || '').trim()) &&
     Number(match.cupRound) === round &&
     Number(match.bestOf) === (round === 7 ? 3 : 1) &&
     match.type === 'cup' &&
