@@ -162,10 +162,6 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
         });
       }
       for (const fixture of fixtures) {
-        seedWrites.push({
-          ref: db.collection('matches_v2').doc(fixture.matchId),
-          data: fixture,
-        });
         totalFixtures.push(fixture);
       }
     }
