@@ -1523,3 +1523,12 @@ The automatic five-player fallback remains in place pending a product decision a
 - First-pick allocation was exactly balanced: 1,000 home-first and 1,000 away-first for each format. Home wins conditional on first pick were 477/1,000 vs 516/1,000 in BO1 and 499/1,000 vs 493/1,000 in BO3.
 - This confirms the asymmetric control update was a real root cause and the zero-sum correction restores neutral outcomes within the 45–55% acceptance band.
 - The paired test's earlier `equal-strength` cohort used independently seeded squads with the same displayed overall but different underlying skill attributes. It was not a truly identical-strength cohort. The test now shares one deterministic roster seed across both teams; recalibration of the 1.012 multiplier is pending a fresh run.
+
+
+### FR-GI-092 — home-advantage multiplier calibration measured on identical rosters
+
+- Validation run 52361656840, job match-engine-home-advantage-balance passed.
+- In identical-roster multiplier isolation, BO1 home wins were 47.9% at 1.000 and 56.0% at 1.012 (81/1,000 outcomes changed). BO3 home wins were 53.0% at 1.000 and 64.8% at 1.012 (47/400 outcomes changed).
+- The separate 2,000-match neutral cohort measured 49.65% BO1 and 49.60% BO3 at 1.000, supporting the zero-sum map-control correction.
+- Interpretation: 1.012 is a meaningful advantage, especially in BO3. It remains a game-design decision rather than a correctness defect. No default multiplier change was made.
+- Increased both paired and multiplier-isolation BO3 samples from 400 to 1,000 to reduce sampling noise; the larger matrix is pending CI validation.
