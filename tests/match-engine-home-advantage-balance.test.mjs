@@ -56,8 +56,11 @@ test('home advantage balance matrix reports paired side-swapped win rates for BO
           teamA: cohort.a,
           teamB: cohort.b,
         });
+        // Use an independent deterministic seed for the swapped fixture.
+        // Reusing the same seed binds the same side-index random stream to the
+        // home position and can confound team identity with side-index effects.
         const homeB = runMatchEngine({
-          matchId,
+          matchId: `${matchId}:SWAPPED`,
           mode: 'league',
           bestOf,
           teamA: cohort.b,
@@ -132,5 +135,47 @@ test('isolates the explicit 1.012 home multiplier from all other deterministic m
       assert.ok(adjustedHomeWins >= 0 && adjustedHomeWins <= sampleCount);
       assert.ok(changedOutcomes >= 0 && changedOutcomes <= sampleCount);
     }
+  }
+});
+
+
+test('neutral equal-strength cohorts do not retain a systematic home-side skew', {
+  timeout: 20 * 60 * 1000,
+}, async (t) => {
+  const { simulateMatchCore, createDeterministicBotSquad } = await import('../src/app/lib/match-simulation.ts');
+  const makeClub = id => ({
+    id,
+    name: id,
+    players: createDeterministicBotSquad(id, 65).map((player, index) => ({
+      ...player,
+      id: `${id}_P${index + 1}`,
+      form: 90,
+      fatigue: 95,
+      chemistryMatches: 30,
+      proStats: Object.fromEntries([
+        'lastHitting','reflexes','ganking','positioning','mapAwareness',
+        'objectiveControl','communication','tiltResistance','versatility','manaManagement',
+      ].map(key => [key, 65])),
+    })),
+  });
+  const a = makeClub('NEUTRAL_SIDE_A');
+  const b = makeClub('NEUTRAL_SIDE_B');
+  for (const bestOf of [1, 3]) {
+    const sampleCount = 2000;
+    let homeWins = 0;
+    for (let index = 0; index < sampleCount; index += 1) {
+      const result = simulateMatchCore({
+        matchId: `NEUTRAL_SIDE_${bestOf}_${String(index).padStart(5, '0')}`,
+        teamA: a,
+        teamB: b,
+        bestOf,
+        homeAdvantageMultiplier: 1,
+      });
+      homeWins += Number(result.winnerSide === 'home');
+    }
+    const homeWinRate = homeWins / sampleCount;
+    t.diagnostic(`Neutral ${bestOf === 1 ? 'BO1' : 'BO3'} equal-strength home win rate: ${(homeWinRate * 100).toFixed(2)}%`);
+    assert.ok(homeWinRate >= 0.45 && homeWinRate <= 0.55,
+      `neutral equal-strength ${bestOf === 1 ? 'BO1' : 'BO3'} home win rate ${(homeWinRate * 100).toFixed(2)}% is outside 45–55%`);
   }
 });
