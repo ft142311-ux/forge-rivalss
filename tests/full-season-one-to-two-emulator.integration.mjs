@@ -367,7 +367,7 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(completeRegistry.size, 1799);
   const sequenceAfterS2 = (await db.collection('system_v1').doc('match_id_sequence_v1').get()).data();
   assert.equal(sequenceAfterS2.initialized, true);
-  assert.ok(BigInt(sequenceAfterS2.nextId) > 0n);
+  assert.equal(sequenceAfterS2.nextId, '1800');
   const s2HumanSlots = s2Slots.docs.filter(doc => doc.get('occupantId') === HUMAN_ID);
   assert.equal(s2HumanSlots.length, 1);
   assert.equal(s2HumanSlots[0].get('status'), 'OCCUPIED');
@@ -388,6 +388,15 @@ test('Full isolated Emulator journey: Season 1 rollover, Season 2 world and Pyra
   assert.equal(seasonTwoCup.get('openingRoundRestCount'), 8);
   assert.equal(seasonTwoCup.get('byeCount'), 0);
   assert.equal(seasonTwoCup.get('rounds.r1').length, 56);
+  const s2CupIds = seasonTwoCup.get('rounds.r1').map(pairing => pairing.matchId);
+  assert.equal(s2CupIds.length, 56);
+  assert.ok(s2CupIds.every(id => /^[1-9][0-9]*$/.test(id)));
+  assert.equal(new Set([...seasonOneIds, ...s2Ids, ...s2CupIds]).size, 1855,
+    'Season 1 league/Cup and Season 2 league/Cup opening fixtures must share one unique numeric ID namespace');
+  const registryAfterS2Cup = await db.collection('match_id_registry_v1').get();
+  assert.equal(registryAfterS2Cup.size, 1855);
+  const sequenceAfterS2Cup = (await db.collection('system_v1').doc('match_id_sequence_v1').get()).data();
+  assert.equal(sequenceAfterS2Cup.nextId, '1856');
   const seasonTwoCupSnapshots = await db.collection('cup_participant_snapshots_v1').doc('cup_s2_lALPHA').collection('teams').get();
   assert.equal(seasonTwoCupSnapshots.size, 120);
 
