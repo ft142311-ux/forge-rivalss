@@ -383,3 +383,26 @@ The audit now tracks eight coordinated domains. A source guard is not equivalent
 - Each job uses Java 21, Node 24, \`npm ci\`, and the repository's existing Firebase CLI dependency. No credentials/secrets or external Firebase project are used.
 - Workflow run for branch head \`bfab1363992ac7c3546c5f12ba411988577c285a\`: isolated Emulator acceptance run 52315998057; Match ID validation 52315997954; dependency audit 52315997951; CodeQL 52315998027. All were pending at note time.
 - Season launch remains blocked until Emulator acceptance succeeds, the exact Beta target/reset mode is verified, and the 896 initial public Match IDs pass the real registry audit.
+
+
+## Season 1 → Season 2 acceptance — 2026-12-28
+
+### Confirmed CI run for commit `5aee3b97d53a1b57a51039a49db6237b204eeecf`
+- Isolated season and match Emulator acceptance: **passed**, 12/12 jobs.
+- Match ID allocator validation: **passed**.
+- CodeQL: **passed**.
+- Dependency vulnerability audit: **failed** on the existing dependency advisory findings; Control compatibility and Control dependency audit subjobs passed.
+
+### Full lifecycle evidence
+- The disposable Emulator scenario completed Season 1 league/Cup processing, rollover, Season 2 world preparation, Cup preparation, publication, activation, and cleanup.
+- Season 1: 840 league fixtures + 119 Cup fixtures; all 959 IDs canonical, globally unique and backed by allocator registry reservations.
+- Season 2: 840 league fixtures prepared; 56 opening Cup fixtures allocated in the same global namespace. The integration test verifies 1,855 unique IDs and sequence nextId = 1856.
+- Added post-activation assertions that the Season 1 archive retains all 840 finished league results, all 119 authoritative Cup match documents, completed Cup champion identity, and all 15 historical league tables.
+- The new archive-retention assertions passed in the full Emulator run.
+
+### Remaining release blockers
+- Cross-resolver concurrency (autonomous league worker vs universal match resolver) still needs a dedicated Emulator test.
+- Fault injection during archive chunking/publication and restart recovery needs a direct end-to-end Emulator test; current lease/chunk unit coverage is not equivalent.
+- Final Beta build/runtime smoke test has not been run as part of this acceptance pass.
+- Dependency advisories remain open; no blanket force-upgrade was performed.
+- This is not authorization to reset, publish, activate or deploy a real Beta world. Only the disposable Emulator world was exercised.
