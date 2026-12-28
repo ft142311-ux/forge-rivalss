@@ -879,3 +879,11 @@ The automatic five-player fallback remains in place pending a product decision a
 - Correction: \`isCanonicalFinishedCupMatchResult()\` now enforces BO1 for rounds 1–6 and BO3 for the final, validates the completed series score through \`isValidMatchSeriesResult()\`, and verifies the score-derived winner ID. Both the already-finished pairing path and the freshly-resolved report path use it before bracket advancement.
 - Regression coverage: \`tests/cup-bracket-integrity.test.mjs\` asserts the persisted-result validation and both progression call sites.
 - No existing Cup result was modified; invalid persisted results now fail closed and block advancement.
+
+
+
+### FR-GI-036 follow-up — regression assertion updated
+
+- The first CI run after the Cup guard change correctly exposed two stale source-structure assertions in \`tests/cup-technical-decision.test.mjs\`: they expected the old winner-only helper call, which the new stronger BO1/BO3 validator intentionally replaced.
+- Updated the assertion to require \`isCanonicalFinishedCupMatchResult(match, round, homeId, awayId)\` and the new fail-closed error \`CUP_MATCH_RESULT_INVALID\`.
+- This was a test expectation mismatch, not a runtime failure. The updated CI run is pending.
