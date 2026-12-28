@@ -41,3 +41,31 @@ export function getRemainingSeriesGames(bestOf: 1 | 2 | 3, score: ExistingSeries
   }
   return a === 2 || b === 2 ? 0 : 3 - a - b;
 }
+
+export type MatchSeriesWinnerSide = 'home' | 'away' | 'draw';
+
+/**
+ * Validates a completed BO1/BO2/BO3 score and its winner metadata.
+ * BO2 is fixed-length and may draw 1-1; BO1 and BO3 must be decisive.
+ */
+export function isValidMatchSeriesResult(
+  bestOf: 1 | 2 | 3,
+  score: ExistingSeriesScore,
+  winnerSide: MatchSeriesWinnerSide,
+): boolean {
+  const { a, b } = score;
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return false;
+
+  if (bestOf === 1) {
+    if (a + b !== 1 || a > 1 || b > 1) return false;
+  } else if (bestOf === 2) {
+    if (a + b !== 2 || a > 2 || b > 2) return false;
+  } else if (bestOf === 3) {
+    if (a > 2 || b > 2 || (a !== 2 && b !== 2) || a + b < 2 || a + b > 3) return false;
+  } else {
+    return false;
+  }
+
+  if (a === b) return bestOf === 2 && winnerSide === 'draw';
+  return a > b ? winnerSide === 'home' : winnerSide === 'away';
+}
