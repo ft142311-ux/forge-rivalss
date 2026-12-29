@@ -50,10 +50,16 @@ jobs:
       - name: Core match, identity and economy tests
         run: node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs tests/match-settlement-integrity.test.mjs tests/match-economy-idempotency.test.mjs tests/match-engine-series-matrix.test.mjs tests/match-series-formats-release-gate.test.mjs
       - name: Full Season 1 to Season 2 Emulator lifecycle
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
         run: npm run test:season:lifecycle:emulator
       - name: Pyramid Cup Emulator lifecycle
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
         run: npm run test:cup:emulator
       - name: Registration and season activation Emulator regression
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
         run: npm run test:registration:emulator
       - name: Upload candidate lockfile and security report
         if: always()
