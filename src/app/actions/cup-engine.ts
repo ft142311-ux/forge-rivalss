@@ -1164,7 +1164,7 @@ function assertValidCupRoundPairings(pairings: Pairing[], round: number) {
   return { pairings: pairings.length, byes: 0, teams: teamIds.size };
 }
 
-export async function runPyramidCupCycle() {
+async function runPyramidCupCycleUnlocked() {
   const db = getAdminDb();
   const resetConfig = await db.collection('system_v1').doc('season_config').get();
   const resetState = resetConfig.exists ? resetConfig.data() || {} : {};
@@ -1450,4 +1450,60 @@ export async function runPyramidCupCycle() {
     db, cup.ref, season, seasonStart, round, pairings, nextRound, nextPairs,
   );
   return { generated: false, resolved, advanced: committed ? 1 : 0, currentRound: committed ? nextRound : round, stale: !committed, advancingTeams: winners.length };
+}
+
+
+/**
+ * Serialize the complete Pyramid Cup scheduler tick per season.
+ *
+ * A stale concurrent invocation must not observe the next round after another
+ * worker advances the bracket and immediately process that round in the same
+ * scheduler tick. The lease is separate from the bracket so it also protects
+ * first-time Cup generation and all early-return paths.
+ */
+export async function runPyramidCupCycle() {
+  const db = getAdminDb();
+  const context = await readActiveCupSeasonContext(db);
+  if (!context.ready) return runPyramidCupCycleUnlocked();
+
+  const season = context.season;
+  const leaseRef = db.collection('cup_cycle_leases_v1').doc(cupId(season));
+  const ownerToken = `cup-cycle-${season}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const leaseMs = 10 * 60 * 1000;
+  const claimed = await db.runTransaction(async (tx: any) => {
+    const snap = await tx.get(leaseRef);
+    const current = snap.exists ? snap.data() || {} : {};
+    const expiresAt = current.expiresAt?.toMillis?.() ?? 0;
+    if (typeof current.ownerToken === 'string' && current.ownerToken &&
+        Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+      return false;
+    }
+    tx.set(leaseRef, {
+      season,
+      ownerToken,
+      expiresAt: Timestamp.fromMillis(Date.now() + leaseMs),
+      acquiredAt: FieldValue.serverTimestamp(),
+    });
+    return true;
+  });
+  if (!claimed) {
+    return {
+      generated: false,
+      resolved: 0,
+      advanced: 0,
+      skipped: true,
+      reason: 'CUP_CYCLE_ALREADY_RUNNING',
+    };
+  }
+
+  try {
+    return await runPyramidCupCycleUnlocked();
+  } finally {
+    await db.runTransaction(async (tx: any) => {
+      const snap = await tx.get(leaseRef);
+      if (snap.exists && snap.get('ownerToken') === ownerToken) {
+        tx.delete(leaseRef);
+      }
+    });
+  }
 }
