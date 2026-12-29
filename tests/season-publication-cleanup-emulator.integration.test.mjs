@@ -583,6 +583,7 @@ test('Firestore Emulator validates retained history and clears cleanup markers w
 
   const completed = makeCompletedArchive(5);
   const retainedArchiveRef = track(db.collection('league_season_archives_v1').doc('S5'));
+  archiveRefs.set(5, retainedArchiveRef);
   await retainedArchiveRef.set(completed.archive);
   for (let offset = 0; offset < completed.matches.length; offset += 400) {
     const batch = firestore.batch();
