@@ -294,7 +294,7 @@ test('Firestore Emulator retains recovered archive and durable player awards dur
 test('Firestore Emulator permanently retains completed and recovered archives after S6 activation', {
   skip: !emulatorHost,
 }, async t => {
-  const { db, doc, firestore, collectionName } = await withIsolatedFirestore(t);
+  const { doc, firestore, collectionName } = await withIsolatedFirestore(t);
   const configRef = doc('season_config');
   const archiveCollection = firestore.collection(`${collectionName}_rolling_archives`);
   const historyCollection = firestore.collection(`${collectionName}_rolling_history`);
