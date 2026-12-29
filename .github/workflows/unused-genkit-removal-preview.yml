@@ -1,0 +1,95 @@
+name: Unused Genkit removal preview
+
+on:
+  push:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  pull_request:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unused-genkit-removal-preview-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Verify removal of unused Genkit scaffold
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install committed dependency graph
+        run: npm ci
+      - name: Remove Genkit packages in the isolated CI workspace
+        run: |
+          npm uninstall genkit @genkit-ai/google-genai genkit-cli
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'package.json';
+          const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+          delete pkg.scripts['genkit:dev'];
+          delete pkg.scripts['genkit:watch'];
+          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+          NODE
+          rm -f src/ai/genkit.ts src/ai/dev.ts
+      - name: Ensure no application source still imports Genkit
+        run: |
+          if grep -R -n -E "from ['\"](@genkit-ai/|genkit)['\"]|require\(['\"](@genkit-ai/|genkit)['\"]\)" src functions tests; then
+            echo "Unexpected Genkit import remains in application source."
+            exit 1
+          fi
+      - name: Capture candidate dependency audit
+        if: always()
+        run: |
+          npm audit --json > genkit-removal-audit.json || true
+          node -e "const r=require('./genkit-removal-audit.json'); const v=r.metadata?.vulnerabilities||{}; console.log(JSON.stringify({vulnerabilities:v,affected:Object.keys(r.vulnerabilities||{})},null,2)); if ((v.high||0)+(v.critical||0)>0) process.exit(1)"
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: Production build
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-build-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: forge-rivals-beta.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: forge-rivals-beta
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+        run: npm run build
+      - name: Core and regression tests
+        run: |
+          npm run test:core
+          npm run test:match-ids
+          npm test
+      - name: Full season lifecycle Emulator acceptance
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-season-lifecycle-test
+        run: npm run test:season:lifecycle:emulator
+      - name: Pyramid Cup Emulator acceptance
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-cup-test
+        run: npm run test:cup:emulator
+      - name: Registration and season activation Emulator regression
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals
+        run: npm run test:registration:emulator
+      - name: Upload isolated removal candidate
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unused-genkit-removal-candidate
+          path: |
+            package.json
+            package-lock.json
+            genkit-removal-audit.json
+          if-no-files-found: warn
+          retention-days: 7
