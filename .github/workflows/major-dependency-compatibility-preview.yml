@@ -43,7 +43,7 @@ jobs:
         run: npm install --no-save --package-lock=false ${{ matrix.package }}
       - name: Report resolved candidate and audit summary
         run: |
-          npm ls ${{ matrix.target }} --depth=0
+          node -e "const p=require('./node_modules/${{ matrix.target }}/package.json'); console.log('${{ matrix.target }} candidate version:',p.version)"
           npm audit --json > candidate-audit.json || true
           node -e "const r=require('./candidate-audit.json'); console.log(JSON.stringify({vulnerabilities:r.metadata?.vulnerabilities, affected:Object.keys(r.vulnerabilities||{})}, null, 2))"
       - name: Validate TypeScript
