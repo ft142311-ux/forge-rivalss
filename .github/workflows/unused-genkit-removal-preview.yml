@@ -38,7 +38,7 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
           delete pkg.scripts['genkit:dev'];
           delete pkg.scripts['genkit:watch'];
-          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\\n');
+          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
           NODE
           rm -f src/ai/genkit.ts src/ai/dev.ts
       - name: Ensure no application source still imports Genkit
@@ -124,7 +124,7 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
           delete pkg.scripts['genkit:dev'];
           delete pkg.scripts['genkit:watch'];
-          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\\n');
+          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
           NODE
           rm -f src/ai/genkit.ts src/ai/dev.ts
       - name: Verify no Genkit imports remain
