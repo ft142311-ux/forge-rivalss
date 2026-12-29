@@ -94,7 +94,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     const code = String(error?.message || 'WORLD_STATUS_DIAGNOSTICS_FAILED')
       .replace(/[^a-zA-Z0-9_:-]/g, '_').slice(0, 120);
-    console.error('[WORLD STATUS DIAGNOSTICS] Failed:', code);
-    return respond(503, { success: false, error: code });
+    console.error('[WORLD STATUS DIAGNOSTICS] Failed:', { code });
+    return respond(503, { success: false, error: 'WORLD_STATUS_DIAGNOSTICS_FAILED' });
   }
 }
