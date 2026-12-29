@@ -397,7 +397,7 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
     configRef.get(),
     humanProfileRef.get(),
     humanSlotRef.get(),
-    db.collection('matches_v2').doc('S1_D1_G1_M01').get(),
+    db.collection('matches_v2').doc(matchWrites[0].data.matchId).get(),
   ]);
   assert.equal(activatedConfig.get('activeSeasonNumber'), 2);
   assert.equal(activatedConfig.get('historyCleanupPending'), true);
