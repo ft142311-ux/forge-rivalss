@@ -11,7 +11,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:core": "node scripts/test-v2-core.cjs",
-    "test": "tsx --test tests/*.test.mjs",
+    "test": "node --conditions=react-server --import tsx --test tests/*.test.mjs",
     "scheduler:local": "node scripts/local-match-scheduler.cjs",
     "test:registration:emulator": "firebase emulators:exec --only auth,firestore --project demo-forge-rivals \"node --conditions=react-server --import tsx --test --test-concurrency=1 tests/registration-emulator.integration.test.mjs tests/registration-api.integration.test.mjs tests/club-inactivity-emulator.integration.test.mjs tests/season-activation-emulator.integration.test.mjs tests/season-one-to-two-lifecycle-emulator.integration.test.mjs tests/season-publication-cleanup-emulator.integration.test.mjs tests/auction-expiry-emulator.integration.test.mjs tests/youth-academy-emulator.integration.test.mjs tests/tournament-cycle-health-emulator.integration.mjs\"",
     "test:cup:emulator": "firebase emulators:exec --only firestore --project demo-forge-rivals-cup-test \"node --conditions=react-server --import tsx --test tests/cup-preparation-emulator.integration.test.mjs\"",
