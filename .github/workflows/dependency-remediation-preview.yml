@@ -1,0 +1,54 @@
+name: Dependency remediation preview
+
+on:
+  push:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  pull_request:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-remediation-preview-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview-compatible-fixes:
+    name: Preview non-breaking dependency fixes
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install committed dependency graph
+        run: npm ci
+      - name: Apply compatible fixes in the temporary CI workspace only
+        run: npm audit fix
+      - name: Capture post-fix audit report
+        if: always()
+        run: |
+          npm audit --json > dependency-audit-after-fix.json || true
+          node -e "const r=require('./dependency-audit-after-fix.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, advisories:Object.keys(r.vulnerabilities||{})}, null, 2))"
+      - name: Validate TypeScript after dependency changes
+        run: npm run typecheck
+      - name: Validate production build after dependency changes
+        run: npm run build
+      - name: Validate match identity and standings integrity tests
+        run: node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs tests/match-settlement-integrity.test.mjs
+      - name: Upload preview lockfile and audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-remediation-preview
+          path: |
+            package-lock.json
+            dependency-audit-after-fix.json
+          if-no-files-found: warn
+          retention-days: 7
