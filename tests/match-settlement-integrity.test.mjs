@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { isMatchReportFinished } from '../src/app/lib/match-report-utils.ts';
 
 const source = readFileSync(new URL('../src/app/actions/autonomous-cycle.ts', import.meta.url), 'utf8');
-const start = source.indexOf('export async function resolveDailyMatches()');
+const start = source.indexOf('export async function resolveDailyMatches(');
 const end = source.indexOf('export async function ', start + 1);
 const resolver = source.slice(start, end === -1 ? undefined : end);
 const universalSource = readFileSync(new URL('../src/app/actions/universal-match-resolver.ts', import.meta.url), 'utf8');
