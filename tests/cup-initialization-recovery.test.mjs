@@ -68,8 +68,10 @@ test('Pyramid Cup scheduler fences stale round ticks and serializes concurrent i
   const cycle = source.slice(start);
   assert.match(cycle, /cup_cycle_leases_v1/);
   assert.match(cycle, /CUP_CYCLE_ALREADY_RUNNING/);
-  assert.match(cycle, /cooldownUntil/);
-  assert.match(cycle, /releasedAt \+ 5000/);
+  assert.match(cycle, /observedRound/);
+  assert.match(cycle, /CUP_CYCLE_STALE_TICK/);
+  assert.match(cycle, /expectedRound: observedRound/);
+  assert.doesNotMatch(cycle, /cooldownUntil/);
   assert.match(cycle, /runPyramidCupCycleUnlocked\(\)/);
 });
 
