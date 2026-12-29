@@ -499,6 +499,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   // the recipient-profile guard, even though the credits were already posted.
   await cupRef.update({ status: 'active' });
   await db.collection('players_v14').doc(humanUid).delete();
+  await cupCycleLeaseRef.delete();
   await assert.rejects(
     () => runPyramidCupCycle(),
     /CUP_PRIZE_RECIPIENT_PROFILE_MISSING/,
