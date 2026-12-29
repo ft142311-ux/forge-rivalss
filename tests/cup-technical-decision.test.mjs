@@ -22,7 +22,7 @@ test('a missed Pyramid Cup deadline never invents a winner or score', () => {
 });
 
 test('Cup Match Core is attempted before an overdue fixture remains unresolved', () => {
-  const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
+  const cycle = source.slice(source.indexOf('async function runPyramidCupCycleUnlocked'));
   const resolveCore = cycle.indexOf('resolveUniversalMatchDocument');
   const deadlineCheck = cycle.indexOf('now >= nextRoundDeadline');
   const unresolvedCall = cycle.indexOf('leaveCupMatchUnresolved(db, season, round, pairing, matchCollection)');
@@ -43,7 +43,7 @@ test('Cup final uses BO3 and every earlier round uses BO1', () => {
 });
 
 test('a round cannot advance until every persisted pairing has a valid winner', () => {
-  const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
+  const cycle = source.slice(source.indexOf('async function runPyramidCupCycleUnlocked'));
   assert.ok(cycle.includes('isCanonicalFinishedCupMatchResult(match, round, homeId, awayId)'));
   assert.ok(cycle.includes("throw new Error('CUP_MATCH_RESULT_INVALID')"));
 });
