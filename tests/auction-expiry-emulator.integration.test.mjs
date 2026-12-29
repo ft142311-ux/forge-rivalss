@@ -1334,6 +1334,7 @@ test('Firestore Emulator creates distinct standard listing IDs for same-millisec
   const { db } = await withIsolatedFirestore(t);
   const now = 1_800_000_000_000;
   await db.collection('players_v14').doc('listing-seller').set({
+    createdAt: new Date(now - 60_000).toISOString(),
     displayName: 'Listing Seller',
     ownedPlayers: [
       { id: 'standard-player-a', name: 'Standard A', overallRating: 60, proStats: {} },
@@ -1375,6 +1376,7 @@ test('Firestore Emulator rejects duplicate standard ownership and malformed mark
   const { db } = await withIsolatedFirestore(t);
   const now = 1_800_000_000_000;
   await db.collection('players_v14').doc('ambiguous-seller').set({
+    createdAt: new Date(now - 60_000).toISOString(),
     ownedPlayers: [
       { id: 'duplicate-player', overallRating: 50, proStats: {} },
       { id: 'duplicate-player', overallRating: 60, proStats: {} },
