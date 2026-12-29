@@ -1467,35 +1467,43 @@ export async function runPyramidCupCycle() {
   if (!context.ready) return runPyramidCupCycleUnlocked();
 
   const season = context.season;
+  const cupRef = db.collection('cup_pyramid_v1').doc(cupId(season));
   const leaseRef = db.collection('cup_cycle_leases_v1').doc(cupId(season));
+  const observedCup = await cupRef.get();
+  const observedRound = observedCup.exists
+    ? Number(observedCup.get('currentRound') || 1)
+    : null;
   const ownerToken = `cup-cycle-${season}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const leaseMs = 10 * 60 * 1000;
-  const claimed = await db.runTransaction(async (tx: any) => {
-    const snap = await tx.get(leaseRef);
-    const current = snap.exists ? snap.data() || {} : {};
+  const claim = await db.runTransaction(async (tx: any) => {
+    const [leaseSnap, cupSnap] = await Promise.all([tx.get(leaseRef), tx.get(cupRef)]);
+    const current = leaseSnap.exists ? leaseSnap.data() || {} : {};
     const now = Date.now();
     const expiresAt = current.expiresAt?.toMillis?.() ?? 0;
-    const cooldownUntil = current.cooldownUntil?.toMillis?.() ?? 0;
-    if ((typeof current.ownerToken === 'string' && current.ownerToken &&
-        Number.isFinite(expiresAt) && expiresAt > now) ||
-        (Number.isFinite(cooldownUntil) && cooldownUntil > now)) {
-      return false;
+    if (typeof current.ownerToken === 'string' && current.ownerToken &&
+        Number.isFinite(expiresAt) && expiresAt > now) {
+      return 'running' as const;
+    }
+    const currentRound = cupSnap.exists ? Number(cupSnap.get('currentRound') || 1) : null;
+    if (currentRound !== observedRound) {
+      return 'stale' as const;
     }
     tx.set(leaseRef, {
       season,
       ownerToken,
-      expiresAt: Timestamp.fromMillis(Date.now() + leaseMs),
+      expiresAt: Timestamp.fromMillis(now + leaseMs),
       acquiredAt: FieldValue.serverTimestamp(),
+      expectedRound: observedRound,
     });
-    return true;
+    return 'claimed' as const;
   });
-  if (!claimed) {
+  if (claim !== 'claimed') {
     return {
       generated: false,
       resolved: 0,
       advanced: 0,
       skipped: true,
-      reason: 'CUP_CYCLE_ALREADY_RUNNING',
+      reason: claim === 'stale' ? 'CUP_CYCLE_STALE_TICK' : 'CUP_CYCLE_ALREADY_RUNNING',
     };
   }
 
@@ -1505,11 +1513,9 @@ export async function runPyramidCupCycle() {
     await db.runTransaction(async (tx: any) => {
       const snap = await tx.get(leaseRef);
       if (snap.exists && snap.get('ownerToken') === ownerToken) {
-        const releasedAt = Date.now();
         tx.update(leaseRef, {
           ownerToken: null,
-          expiresAt: Timestamp.fromMillis(releasedAt),
-          cooldownUntil: Timestamp.fromMillis(releasedAt + 5000),
+          expiresAt: Timestamp.fromMillis(Date.now()),
           releasedAt: FieldValue.serverTimestamp(),
         });
       }
