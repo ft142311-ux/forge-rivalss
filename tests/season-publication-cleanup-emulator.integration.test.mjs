@@ -438,6 +438,20 @@ test('Firestore Emulator permanently retains completed and recovered archives af
   assert.equal((await retainedRef.collection('matches').get()).size, 840);
 });
 
+function expectedGroupKeys() {
+  return expectedRolloverGroups();
+}
+
+function makeStartingParticipants(sourceSeason) {
+  return Object.fromEntries(expectedRolloverGroups().map(group => [
+    group,
+    Array.from({ length: 8 }, (_, index) => ({
+      id: `S${sourceSeason}-${group}-CLUB-${index + 1}`,
+      rank: index + 1,
+    })),
+  ]));
+}
+
 function makeCompletedArchive(sourceSeason) {
   const matches = [];
   const standings = {};
