@@ -575,6 +575,7 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
       updateUser: (...args) => auth.updateUser(...args),
       revokeRefreshTokens: (...args) => auth.revokeRefreshTokens(...args),
     };
+    await cupRef.update({ status: 'completed' });
     const retirement = await retireInactiveClub({
       db,
       auth: retirementAuth,
