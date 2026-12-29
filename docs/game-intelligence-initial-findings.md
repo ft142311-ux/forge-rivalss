@@ -1594,3 +1594,13 @@ The automatic five-player fallback remains in place pending a product decision a
 - Match ID allocator validation run `52512053390` succeeded. CodeQL run `52512053375` succeeded.
 - Root dependency audit run `52512053393` failed; Control dependency audit and compatibility validation passed, while the main app dependency audit remains unresolved.
 - No Beta/Production database, live season, or deployment was accessed or mutated.
+
+
+### FR-GI-100 — Dependency remediation preview reduced one advisory but exposed missing CI build configuration
+
+- Preview run `52519665263` installed the committed lockfile in an isolated runner, ran non-forced `npm audit fix`, and changed only the temporary CI workspace: 6 packages removed, 3 changed. The audit count moved from 77 (68 moderate, 9 high) to 76 (67 moderate, 9 high). No high-severity count reduction was achieved.
+- The preview then reached production build and failed during static prerender of `/shop` because Firebase Web environment variables were absent. This is a CI environment configuration gap, not evidence that the dependency changes broke application code.
+- Follow-up commit `3aba07616e88a96bf23c5da4989ba480e3f80ae5` supplies clearly non-secret build-only Firebase placeholders for the preview build. They do not point to a real Firebase project or enable runtime access. Re-run pending.
+- The original committed `package-lock.json` was not changed by the preview workflow; its post-fix temporary copy was uploaded as a workflow artifact for inspection.
+- Season acceptance run `52519665467` again passed all 13 jobs, including full Season 1 → Season 2 Emulator lifecycle, 840-match schedule/standings matrix, Cup lifecycle and match settlement. Match ID allocator and CodeQL passed. Root dependency audit failed; Control dependency audit and compatibility validation passed.
+- Do not merge any temporary lockfile changes until exact package diffs, full audit output, app/control build compatibility and season Emulator acceptance are reviewed.
