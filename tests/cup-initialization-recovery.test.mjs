@@ -55,11 +55,22 @@ test('interrupted cup initialization recreates only missing fixtures and preserv
 });
 
 test('Pyramid Cup cycle repairs fixtures before attempting to resolve the current round', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
-  const cycle = source.slice(start);
+  const start = source.indexOf('async function runPyramidCupCycleUnlocked');
+  const end = source.indexOf('export async function runPyramidCupCycle', start);
+  const cycle = source.slice(start, end);
   const repair = cycle.indexOf('repairCurrentRoundFixtures(db, cup, activeSeasonStart)');
   const round = cycle.indexOf('const round = Number(cup.data.currentRound || 1)');
   assert.ok(repair >= 0 && round > repair);
+});
+
+test('Pyramid Cup scheduler serializes invocations and applies a post-release cooldown', () => {
+  const start = source.indexOf('export async function runPyramidCupCycle');
+  const cycle = source.slice(start);
+  assert.match(cycle, /cup_cycle_leases_v1/);
+  assert.match(cycle, /CUP_CYCLE_ALREADY_RUNNING/);
+  assert.match(cycle, /cooldownUntil/);
+  assert.match(cycle, /releasedAt \+ 5000/);
+  assert.match(cycle, /runPyramidCupCycleUnlocked\(\)/);
 });
 
 test('Pyramid Cup uses the active season config instead of the hard-coded global calendar', () => {
