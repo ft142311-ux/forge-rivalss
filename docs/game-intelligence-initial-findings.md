@@ -1573,7 +1573,7 @@ The automatic five-player fallback remains in place pending a product decision a
 ### FR-GI-097 — combined Season 1 league + Pyramid Cup + Season 2 end-to-end journey still pending
 
 - The strengthened test `tests/full-season-one-to-two-emulator.integration.mjs` now generates and runs the actual 119-fixture Season 1 Cup, resolves its BO3 final, allocates the 840 league fixtures and Cup fixtures through one numeric ID allocator, archives Season 1, prepares and activates Season 2, and validates 1,799 unique IDs through Season 2 league publication.
-- This combined lifecycle test is distinct from the 12 passing jobs in run 52377903058. Its status must be confirmed from the newer CI run before calling the complete season transition validated.
+- Validation confirmed in isolated acceptance run 52512053403: the `season-rollover` job ran `tests/full-season-one-to-two-emulator.integration.mjs` and passed. This is separate from the earlier 12-job acceptance run.
 
 
 ### FR-GI-098 — concurrent standings rebuild could overwrite newer results
@@ -1584,4 +1584,13 @@ The automatic five-player fallback remains in place pending a product decision a
 - Impact: standings could temporarily or persistently omit an already-settled match until a later rebuild. This did not indicate duplicate rewards; the match result, progression and revenue were committed.
 - Fix: each group's standings are now recalculated from fresh group match and slot queries inside the same Firestore transaction that writes that group's table. Concurrent match changes conflict with the transaction and cause a retry. Added composite indexes for the group queries.
 - Regression coverage: the existing Emulator concurrency scenario asserts one match settlement and both teams' standings contribution. Added a static integrity test requiring transactional reads of table, matches and slots before the projection write.
-- Status: fix committed in `05775bf2e3fdc4dffd646936f3f2ac7f3228938e`, indexes in `a3dfc3eadecffe9691dc53910fe5712b93c42782`, regression assertion in `fa4473d91d0f51930bc898fe54b601ad13498390`. New CI validation is pending. Do not close this finding until Emulator concurrency and full season acceptance pass.
+- Status: fix committed in `05775bf2e3fdc4dffd646936f3f2ac7f3228938e`, indexes in `a3dfc3eadecffe9691dc53910fe5712b93c42782`, regression assertion in `fa4473d91d0f51930bc898fe54b601ad13498390`. Validated in acceptance run 52512053403: `match-settlement` and the complete 13-job isolated acceptance workflow passed. The concurrent standings assertions now pass. Closed for this reproduced race; retain ongoing monitoring in later runs.
+
+
+### FR-GI-099 — final 13-job acceptance rerun passed after transactional standings fix
+
+- Branch head: `4a7cfef274716c172791816c74a22b03d9275893`.
+- Isolated season and match Emulator acceptance run: `52512053403`; all 13 jobs succeeded, including `match-settlement`, the full Season 1 → Season 2 lifecycle test, 840-match schedule/standings matrix, Cup lifecycle, engine matrices, and main-app TypeScript/production build.
+- Match ID allocator validation run `52512053390` succeeded. CodeQL run `52512053375` succeeded.
+- Root dependency audit run `52512053393` failed; Control dependency audit and compatibility validation passed, while the main app dependency audit remains unresolved.
+- No Beta/Production database, live season, or deployment was accessed or mutated.
