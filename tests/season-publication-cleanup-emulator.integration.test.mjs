@@ -416,8 +416,6 @@ test('Firestore Emulator permanently retains completed and recovered archives af
   }
   const initialPlan = resolveArchivePrunePlan(initialArchives, 6, 5);
   assert.equal(initialPlan.ready, true, JSON.stringify(initialPlan));
-  assert.deepEqual(initialPlan.pruneIds, ['S1', 'S2', 'S3', 'S4']);
-
   assert.equal(initialPlan.ready, true, JSON.stringify(initialPlan));
   assert.deepEqual(initialPlan.pruneIds, []);
 
@@ -516,31 +514,6 @@ function makeRolloverPlan(sourceSeason, targetSeason, groups, skippedSeasons = [
     groups,
     skippedSeasons,
   };
-}
-
-function failOnceOnArchiveMatchDelete(db, firestore, physicalArchiveCollection, archiveId, failAfterDeletes = 0) {
-  let interrupted = false;
-  let deletedMatches = 0;
-  const wrappedDb = {
-    collection: name => db.collection(name),
-    runTransaction: (callback, options) => firestore.runTransaction(tx => callback({
-      get: (...args) => tx.get(...args),
-      set: (...args) => tx.set(...args),
-      update: (...args) => tx.update(...args),
-      delete: ref => {
-        const failedPath = physicalArchiveCollection + '/' + archiveId + '/matches/';
-        if (ref.path.startsWith(failedPath)) {
-          if (!interrupted && deletedMatches >= failAfterDeletes) {
-            interrupted = true;
-            throw new Error('SIMULATED_SEASON_HISTORY_CLEANUP_INTERRUPTION');
-          }
-          deletedMatches++;
-        }
-        return tx.delete(ref);
-      },
-    }), options),
-  };
-  return { db: wrappedDb, wasInterrupted: () => interrupted };
 }
 
 test('Firestore Emulator validates retained history and clears cleanup markers without deleting archives', {
