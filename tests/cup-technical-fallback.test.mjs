@@ -17,7 +17,7 @@ test('Cup deadline handling is intentionally read-only and leaves unresolved fix
 });
 
 test('overdue fixtures remain unhealthy and scheduled pairings block advancement', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
+  const start = source.indexOf('async function runPyramidCupCycleUnlocked');
   const cycle = source.slice(start);
   assert.ok(cycle.includes('overdueUnfinished++'));
   assert.ok(cycle.includes('success: overdueUnfinished === 0 && undatedUnfinished === 0'));
