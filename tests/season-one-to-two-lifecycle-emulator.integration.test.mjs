@@ -238,9 +238,9 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
     db,
     cupFixtureRecords.map(fixture => ({ fixtureKey: fixture.fixtureKey })),
   );
-  const cupRounds = Object.fromEntries(cupRoundSizes.map((count, index) => [
+  const cupRounds = Object.fromEntries(cupRoundSizes.map((_, index) => [
     `r${index + 1}`,
-    cupFixtureRecords.filter(fixture => fixture.round === index + 1).map((fixture, fixtureIndex) => {
+    cupFixtureRecords.filter(fixture => fixture.round === index + 1).map(fixture => {
       const allocation = cupAllocations[cupFixtureRecords.indexOf(fixture)];
       return {
         id: allocation.matchId,
