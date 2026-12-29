@@ -695,6 +695,7 @@ test('a required Pyramid Cup missing after its initialization window fails close
   const season = 3;
   const configRef = db.collection('system_v1').doc('season_config');
   const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
+  const cupCycleLeaseRef = db.collection('cup_cycle_leases_v1').doc(cupRef.id);
   const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
   const dayMs = 24 * 60 * 60 * 1000;
   const now = Date.now();
@@ -710,6 +711,7 @@ test('a required Pyramid Cup missing after its initialization window fails close
     await Promise.all([
       configRef.delete().catch(() => undefined),
       cupRef.delete().catch(() => undefined),
+      cupCycleLeaseRef.delete().catch(() => undefined),
     ]);
     if (app) await deleteApp(app).catch(() => undefined);
   });
@@ -732,6 +734,7 @@ test('a required Pyramid Cup missing after its initialization window fails close
   assert.equal((await cupRef.get()).exists, false);
 
   await configRef.update({ pyramidCupReady: true });
+  await cupCycleLeaseRef.delete();
   const missingActiveCup = await runPyramidCupCycle();
   assert.equal(missingActiveCup.integrityFailed, true, JSON.stringify(missingActiveCup));
   assert.equal(missingActiveCup.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
@@ -739,6 +742,7 @@ test('a required Pyramid Cup missing after its initialization window fails close
   assert.equal((await cupRef.get()).exists, false);
 
   await configRef.update(seasonWindow(15));
+  await cupCycleLeaseRef.delete();
   const missingOffseasonCup = await runPyramidCupCycle();
   assert.equal(missingOffseasonCup.integrityFailed, true, JSON.stringify(missingOffseasonCup));
   assert.equal(missingOffseasonCup.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
@@ -746,6 +750,7 @@ test('a required Pyramid Cup missing after its initialization window fails close
   assert.equal((await cupRef.get()).exists, false);
 
   await configRef.update(seasonWindow(13));
+  await cupCycleLeaseRef.delete();
   const recoverableWindow = await runPyramidCupCycle();
   assert.equal(recoverableWindow.waitingForLeague, true, JSON.stringify(recoverableWindow));
   assert.notEqual(recoverableWindow.integrityFailed, true);
