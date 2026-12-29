@@ -1639,3 +1639,12 @@ The automatic five-player fallback remains in place pending a product decision a
 - Match ID allocator validation run `52526463493` passed both allocator and Control validation. CodeQL run `52526463514` passed. Dependency remediation preview run `52526463631` passed.
 - Main application dependency audit run `52526463599` remains failed at 77 vulnerabilities (68 moderate, 9 high); Control audit and compatibility validation passed. Do not equate candidate compatibility with advisory remediation. Candidate installs were isolated; committed package manifest and lockfile were not upgraded.
 - Next: prepare a dedicated dependency-upgrade branch/PR for Zod v4 and Firebase CLI v16 with reviewed lockfile diff, then rerun the complete acceptance matrix. Separately remediate the remaining nine high advisories and retest. No production/Beta live data or deployment was accessed.
+
+
+### FR-GI-104 — latest Firebase CLI v16 and full season rerun
+
+- On branch head `7a3658dee2f63ee67bb1250bff6e8f54afa6b78d`, Firebase CLI v16 compatibility job in run `52527545318` completed successfully, including Firestore Emulator startup and smoke command.
+- Full isolated season/match acceptance run `52527545309` passed all 13 jobs, including main TypeScript/production build, match settlement, 840-match schedule/standings, Cup lifecycle and Season 1 → Season 2 rollover.
+- Match ID allocator, CodeQL and non-forced dependency remediation preview all passed on this head. Main dependency audit remains failed at 77 findings (68 moderate, 9 high); Control audit and compatibility validation passed.
+- Zod v4 compatibility rerun was still in progress at the time of this note; do not mark it passed based on the prior candidate run alone. Candidate package installs remain isolated and committed manifests/lockfile are unchanged.
+- No production/Beta live data, deployments, resets or live season transitions were performed.
