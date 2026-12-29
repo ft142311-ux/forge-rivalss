@@ -425,8 +425,9 @@ async function initializeTournament(db: any, tournamentId: string, now: number) 
 
     // Normalize legacy/malformed registration data, but never silently drop
     // valid managers when the persisted roster exceeds the tournament limit.
-    const registeredIds = normalizeTournamentRegisteredIds(tournament.registeredIds);
-    const registrationContract = resolveTournamentRegistrationContract(tournament);
+    const data = tournament;
+    const registeredIds = normalizeTournamentRegisteredIds(data.registeredIds);
+    const registrationContract = resolveTournamentRegistrationContract(data);
     if (registrationContract === 'unsupported') throw new Error('TOURNAMENT_REGISTRATION_VERSION_UNSUPPORTED');
     const registeredClubGenerations = normalizeTournamentClubGenerations(tournament.registeredClubGenerations);
     if (registrationContract === 'generation_v1' &&
