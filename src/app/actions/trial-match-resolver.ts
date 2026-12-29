@@ -94,6 +94,8 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
     const playedAt = new Date().toISOString();
     const report: Record<string, any> = {
       id: matchId,
+      matchId,
+      fixtureKey,
       type: 'trial',
       matchType: 'trial',
       isTrial: true,
