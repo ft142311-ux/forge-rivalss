@@ -30,7 +30,7 @@ jobs:
       - name: Install committed dependency graph
         run: npm ci
       - name: Apply compatible fixes in the temporary CI workspace only
-        run: npm audit fix
+        run: npm audit fix || echo "Compatible remediation did not fully resolve the audit; continuing to compatibility tests and artifact capture."
       - name: Capture post-fix audit report
         if: always()
         run: |
