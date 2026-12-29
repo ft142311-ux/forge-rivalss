@@ -43,10 +43,29 @@ jobs:
           rm -f src/ai/genkit.ts src/ai/dev.ts
       - name: Ensure no application source still imports Genkit
         run: |
-          if grep -R -n -E "from ['\\"](@genkit-ai/|genkit)['\\"]|require\\(['\\"](@genkit-ai/|genkit)['\\"]\\)" src functions tests; then
-            echo "Unexpected Genkit import remains in application source."
-            exit 1
-          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const pattern = /(?:\bfrom\s*['"](?:@genkit-ai\/[^'"]+|genkit)['"]|\brequire\(\s*['"](?:@genkit-ai\/[^'"]+|genkit)['"]\s*\))/;
+          const matches = [];
+          function walk(dir) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const file = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(file);
+              else if (/\.(?:[cm]?js|tsx?)$/.test(entry.name)) {
+                const source = fs.readFileSync(file, 'utf8');
+                if (pattern.test(source)) matches.push(file);
+              }
+            }
+          }
+          for (const root of ['src', 'functions', 'tests']) {
+            if (fs.existsSync(root)) walk(root);
+          }
+          if (matches.length) {
+            console.error('Unexpected Genkit imports:', matches.join('\n'));
+            process.exit(1);
+          }
+          NODE
       - name: Capture candidate dependency audit
         if: always()
         run: |
@@ -129,10 +148,29 @@ jobs:
           rm -f src/ai/genkit.ts src/ai/dev.ts
       - name: Verify no Genkit imports remain
         run: |
-          if grep -R -n -E "from ['\\"](@genkit-ai/|genkit)['\\"]|require\\(['\\"](@genkit-ai/|genkit)['\\"]\\)" src functions tests; then
-            echo "Unexpected Genkit import remains."
-            exit 1
-          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const pattern = /(?:\bfrom\s*['"](?:@genkit-ai\/[^'"]+|genkit)['"]|\brequire\(\s*['"](?:@genkit-ai\/[^'"]+|genkit)['"]\s*\))/;
+          const matches = [];
+          function walk(dir) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const file = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(file);
+              else if (/\.(?:[cm]?js|tsx?)$/.test(entry.name)) {
+                const source = fs.readFileSync(file, 'utf8');
+                if (pattern.test(source)) matches.push(file);
+              }
+            }
+          }
+          for (const root of ['src', 'functions', 'tests']) {
+            if (fs.existsSync(root)) walk(root);
+          }
+          if (matches.length) {
+            console.error('Unexpected Genkit imports:', matches.join('\n'));
+            process.exit(1);
+          }
+          NODE
       - name: Security audit gate
         run: npm audit --audit-level=high
       - name: TypeScript validation
