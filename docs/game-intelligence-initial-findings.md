@@ -1628,3 +1628,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Genkit is used by `src/ai/genkit.ts` and the repo contains a Genkit skill/reference corpus. `genkit`/provider packages are direct runtime dependencies; Genkit CLI is a direct development dependency. Avoid removing these by assumption; trace flow entry points and deployment use before deciding.
 - The preview completed TypeScript, production build and targeted identity/standings tests successfully with its temporary lockfile, but the audit remains 76 (67 moderate, 9 high). The original committed lockfile was not changed.
 - Recommended remediation is split into isolated changes: (1) assess Zod v4 compatibility against all schema imports and Genkit APIs; (2) test `firebase-tools` 16 in a dedicated Emulator-only CI matrix; (3) inspect Genkit CLI and OpenTelemetry advisory chains and determine whether optional CLI telemetry can be removed/disabled or needs an aligned upgrade. Re-run the complete 13-job season acceptance after each dependency family change.
+
+
+### FR-GI-103 — Zod v4 and Firebase CLI v16 compatibility previews passed
+
+- Branch head `afea700db60cc7deac1aa5f17fcc2d4d9b0391c9` passed both matrix jobs in workflow run `52526463588`.
+- Zod v4 candidate `zod@4.6.6`: TypeScript, production build and targeted match identity/settlement/economy tests passed after changing `rolePreferences` from one-argument `z.record(valueSchema)` to explicit `z.record(z.string(), valueSchema)` in `src/app/actions/gameplay.ts`.
+- Firebase CLI candidate `firebase-tools@16.0.1`: TypeScript, production build, targeted tests and Firestore Emulator CLI smoke test passed using demo project `demo-forge-rivals-dependency-preview`.
+- The isolated season/match Emulator acceptance run `52526463557` passed all 13 jobs, including 840-match schedule/standings matrix, Cup lifecycle, match settlement, full Season 1 → Season 2 rollover, TypeScript and production build.
+- Match ID allocator validation run `52526463493` passed both allocator and Control validation. CodeQL run `52526463514` passed. Dependency remediation preview run `52526463631` passed.
+- Main application dependency audit run `52526463599` remains failed at 77 vulnerabilities (68 moderate, 9 high); Control audit and compatibility validation passed. Do not equate candidate compatibility with advisory remediation. Candidate installs were isolated; committed package manifest and lockfile were not upgraded.
+- Next: prepare a dedicated dependency-upgrade branch/PR for Zod v4 and Firebase CLI v16 with reviewed lockfile diff, then rerun the complete acceptance matrix. Separately remediate the remaining nine high advisories and retest. No production/Beta live data or deployment was accessed.
