@@ -11,13 +11,15 @@ const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const require = createRequire(import.meta.url);
 const { retireInactiveClub } = require('../functions/club-inactivity-sweep.js');
 
-function createRegistrationCup(season) {
+function createRegistrationCup(season, registrationBotId) {
   const participants = [];
   for (let level = 1; level <= 4; level += 1) {
     for (let group = 1; group <= Math.pow(2, level - 1); group += 1) {
       for (let rank = 1; rank <= 8; rank += 1) {
         participants.push({
-          id: 'api-cup-d' + level + '-g' + group + '-r' + rank,
+          id: level === 4 && group === 8 && rank === 8
+            ? registrationBotId
+            : 'api-cup-d' + level + '-g' + group + '-r' + rank,
           name: 'D' + level + ' G' + group + ' R' + rank,
           level,
           group,
@@ -360,7 +362,7 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
     assert.equal(missingCupBody.error, 'WORLD_INITIALIZING');
     assert.equal((await playerRef.get()).exists, false);
 
-    const validCup = createRegistrationCup(season);
+    const validCup = createRegistrationCup(season, botId);
     const malformedCup = {
       ...validCup,
       rounds: {
