@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: reviewed-dependency-candidate-${{ github.workflow }}-${{ github.ref }}
@@ -75,3 +75,15 @@ jobs:
             candidate-audit.json
           if-no-files-found: warn
           retention-days: 7
+      - name: Commit reviewed dependency candidate to Beta
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[apply-dependency-candidate]')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "No reviewed dependency changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(deps): apply reviewed Zod v4 and Firebase CLI v16 candidate"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
