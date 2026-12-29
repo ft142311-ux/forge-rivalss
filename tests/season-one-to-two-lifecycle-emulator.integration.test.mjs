@@ -8,6 +8,8 @@ import { commitSeasonActivation } from '../src/app/actions/season-activation-com
 import { calculateGroupStandings } from '../src/app/actions/season-rollover-standings.ts';
 import { validateRolloverPlan } from '../src/app/actions/season-rollover-plan.ts';
 import { isRolloverPlanPublicationReady } from '../src/app/actions/season-awards-policy.ts';
+import { allocateNumericMatchIds } from '../src/app/lib/match-id-allocator.ts';
+import { buildMatchFixtureKey } from '../src/app/lib/match-fixture-identity.ts';
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = process.env.GCLOUD_PROJECT || 'demo-forge-rivals';
@@ -126,7 +128,7 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
     calendarRevision: 4,
     historyCleanupPending: false,
   });
-  await db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA').set({ winnerId: humanId, status: 'completed' });
+  const cupRef = db.collection('cup_pyramid_v1').doc('cup_s1_lALPHA');
   await humanProfileRef.set({
     id: humanId,
     uid: humanId,
@@ -193,6 +195,104 @@ test('Firestore Emulator completes the 840-match Season 1 rollover, settles awar
     }
   }
   assert.equal(totalFixtures, 840);
+
+  // The rollover fixture uses the same durable numeric namespace as every
+  // production match domain. Allocate in bounded Firestore transaction batches.
+  await db.collection('system_v1').doc('match_id_sequence_v1').set({
+    initialized: true,
+    nextId: '1',
+  });
+  const leagueFixtureKeys = matchWrites.map(({ data }) => buildMatchFixtureKey('league', [
+    Number(data.season), String(data.leagueId), Number(data.level), Number(data.groupId),
+    Number(data.tour), String(data.homeId), String(data.awayId),
+  ]));
+  const leagueAllocations = [];
+  for (let offset = 0; offset < leagueFixtureKeys.length; offset += 400) {
+    leagueAllocations.push(...await allocateNumericMatchIds(
+      db,
+      leagueFixtureKeys.slice(offset, offset + 400).map(fixtureKey => ({ fixtureKey })),
+    ));
+  }
+  matchWrites.forEach((write, index) => {
+    write.data.matchId = leagueAllocations[index].matchId;
+    write.data.fixtureKey = leagueAllocations[index].fixtureKey;
+    write.ref = db.collection('matches_v2').doc(leagueAllocations[index].matchId);
+  });
+
+  // Seed the completed 119-match Pyramid Cup required by the rollover gate.
+  // Its IDs continue immediately after the 840 league fixtures.
+  const cupRoundSizes = [56, 32, 16, 8, 4, 2, 1];
+  const cupFixtureRecords = cupRoundSizes.flatMap((count, roundIndex) =>
+    Array.from({ length: count }, (_, matchIndex) => {
+      const round = roundIndex + 1;
+      const homeId = round === 7 ? humanId : `CUP_S1_R${round}_M${matchIndex + 1}_HOME`;
+      const awayId = `CUP_S1_R${round}_M${matchIndex + 1}_AWAY`;
+      const winnerId = round === 7 ? humanId : homeId;
+      const fixtureKey = buildMatchFixtureKey('pyramid-cup', [
+        1, 'ALPHA', round, matchIndex + 1, homeId, awayId,
+      ]);
+      return { round, index: matchIndex + 1, homeId, awayId, winnerId, fixtureKey };
+    }),
+  );
+  const cupAllocations = await allocateNumericMatchIds(
+    db,
+    cupFixtureRecords.map(fixture => ({ fixtureKey: fixture.fixtureKey })),
+  );
+  const cupRounds = Object.fromEntries(cupRoundSizes.map((count, index) => [
+    `r${index + 1}`,
+    cupFixtureRecords.filter(fixture => fixture.round === index + 1).map((fixture, fixtureIndex) => {
+      const allocation = cupAllocations[cupFixtureRecords.indexOf(fixture)];
+      return {
+        id: allocation.matchId,
+        matchId: allocation.matchId,
+        fixtureKey: allocation.fixtureKey,
+        index: fixture.index,
+        status: 'finished',
+        winnerId: fixture.winnerId,
+        homeId: fixture.homeId,
+        awayId: fixture.awayId,
+        home: { id: fixture.homeId },
+        away: { id: fixture.awayId },
+        bestOf: fixture.round === 7 ? 3 : 1,
+      };
+    }),
+  ]));
+  const cupMatchWrites = cupFixtureRecords.map((fixture, index) => {
+    const allocation = cupAllocations[index];
+    return {
+      ref: db.collection('cup_matches').doc(allocation.matchId),
+      data: {
+        id: allocation.matchId,
+        matchId: allocation.matchId,
+        fixtureKey: allocation.fixtureKey,
+        cupId: cupRef.id,
+        season: 1,
+        status: 'finished',
+        isFinished: true,
+        winnerId: fixture.winnerId,
+        homeId: fixture.homeId,
+        awayId: fixture.awayId,
+        bestOf: fixture.round === 7 ? 3 : 1,
+        scoreA: 2,
+        scoreB: 0,
+      },
+    };
+  });
+  await cupRef.set({
+    id: cupRef.id,
+    season: 1,
+    leagueId: 'ALPHA',
+    status: 'completed',
+    winnerId: humanId,
+    totalParticipants: 120,
+    totalMatches: 119,
+    rounds: cupRounds,
+  });
+  for (let offset = 0; offset < cupMatchWrites.length; offset += 400) {
+    const batch = firestore.batch();
+    cupMatchWrites.slice(offset, offset + 400).forEach(write => batch.set(write.ref, write.data));
+    await batch.commit();
+  }
 
   const writes = [...tableWrites, ...slotWrites, ...matchWrites];
   for (let offset = 0; offset < writes.length; offset += 400) {
