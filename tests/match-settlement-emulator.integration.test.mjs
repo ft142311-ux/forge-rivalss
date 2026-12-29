@@ -301,13 +301,11 @@ test('daily league settlement recovers a generation-quarantined fixture and atom
     // the match rather than committing a result against the stale profile snapshot.
     await awayProfileRef.update({ createdAt: Timestamp.fromMillis(awayCreatedAtMs) });
     const originalRunTransaction = db.runTransaction;
-    let transactionCall = 0;
     let profileChangedDuringSettlement = false;
     db.runTransaction = function (updateFunction, options) {
-      transactionCall += 1;
-      if (transactionCall !== 2) {
-        return originalRunTransaction.call(db, updateFunction, options);
-      }
+      // The resolver now runs additional standings transactions before the
+      // match settlement transaction. Target the semantic read, not a brittle
+      // global transaction ordinal that changes as safe transactions are added.
       return originalRunTransaction.call(db, async tx => {
         const guardedTx = new Proxy(tx, {
           get(target, property) {
