@@ -1604,3 +1604,16 @@ The automatic five-player fallback remains in place pending a product decision a
 - The original committed `package-lock.json` was not changed by the preview workflow; its post-fix temporary copy was uploaded as a workflow artifact for inspection.
 - Season acceptance run `52519665467` again passed all 13 jobs, including full Season 1 → Season 2 Emulator lifecycle, 840-match schedule/standings matrix, Cup lifecycle and match settlement. Match ID allocator and CodeQL passed. Root dependency audit failed; Control dependency audit and compatibility validation passed.
 - Do not merge any temporary lockfile changes until exact package diffs, full audit output, app/control build compatibility and season Emulator acceptance are reviewed.
+
+
+### FR-GI-101 — latest isolated acceptance and dependency preview results
+
+- Branch head `5a106ad45465e481d088a446a3ef2be9e9120964` completed all five workflows.
+- Isolated season/match Emulator acceptance run `52521641658`: all 13 jobs succeeded, including `match-settlement`, the 840-match season schedule/standings matrix, Cup lifecycle/pristine S1/missing-gate checks, match format/engine matrices, Season 1 → Season 2 rollover, TypeScript and production build.
+- Match ID allocator validation run `52521641514`: both allocator and Control validation jobs passed.
+- CodeQL run `52521641532`: passed.
+- Dependency remediation preview run `52521641506`: passed its compatibility pipeline, including production build and targeted match identity/standings tests. In the temporary CI workspace `npm audit fix` removed 6 packages and changed 3; audit count moved from 77 (68 moderate, 9 high) to 76 (67 moderate, 9 high). The 9 high findings remain. The committed root lockfile was not changed.
+- Main dependency audit run `52521641645`: failed as expected due to remaining advisories. Control dependency audit and compatibility validation passed.
+- The earlier stale static test extraction was corrected by matching `resolveDailyMatches(` including its options parameter. The new targeted tests pass.
+- Remaining non-blocking lint warnings seen during build include a custom-font placement warning and an unused `Building2` import in `fresh-season-one-world-builder.ts`; track for cleanup, not a season correctness blocker.
+- No production data, Beta live data, live season, or deployment was accessed or mutated.
