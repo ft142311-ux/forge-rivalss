@@ -197,8 +197,9 @@ export function buildCarryForwardGroups(
     });
   }
 
-  if (Object.keys(sourceGroups || {}).some(key => !expected.includes(key))) {
-    return { ready: false, reason: 'CARRY_FORWARD_UNEXPECTED_GROUP' };
+  const unexpectedGroup = Object.keys(sourceGroups || {}).find(key => !expected.includes(key));
+  if (unexpectedGroup) {
+    return { ready: false, reason: 'CARRY_FORWARD_UNEXPECTED_GROUP', group: unexpectedGroup };
   }
   return { ready: true, groups };
 }
