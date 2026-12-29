@@ -209,11 +209,10 @@ test('Firestore Emulator clears the cleanup marker only for the active target an
 });
 
 
-test('Firestore Emulator rolling archive deletion preserves durable player awards and trophies', {
+test('Firestore Emulator retains recovered archive and durable player awards during legacy cleanup preflight', {
   skip: !emulatorHost,
 }, async t => {
-  const { db, doc, firestore, collectionName } = await withIsolatedFirestore(t);
-  const configRef = doc('season_config');
+  const { firestore, collectionName } = await withIsolatedFirestore(t);
   const archiveRef = firestore.collection(`${collectionName}_archives`).doc('S1');
   const archivedMatchRef = archiveRef.collection('matches').doc('legacy-match');
   const historyRef = firestore.collection(`${collectionName}_history`).doc('S1');
@@ -252,12 +251,6 @@ test('Firestore Emulator rolling archive deletion preserves durable player award
   };
 
   await Promise.all([
-    configRef.set({
-      activeSeasonNumber: 3,
-      worldReady: true,
-      historyCleanupPending: true,
-      historyCleanupTargetSeason: 3,
-    }),
     archiveRef.set(recoveredArchive),
     archivedMatchRef.set({ matchId: 'legacy-match', season: 1, score: { home: 2, away: 1 } }),
     historyRef.set({ status: 'SKIPPED', targetSeason: 3 }),
@@ -278,57 +271,27 @@ test('Firestore Emulator rolling archive deletion preserves durable player award
     ]);
   });
 
-  const archiveData = (await archiveRef.get()).data();
   const cleanupPlan = resolveArchivePrunePlan([{
     id: 'S1',
-    archive: archiveData,
+    archive: (await archiveRef.get()).data(),
     matches: [],
     historyStatus: (await historyRef.get()).get('status'),
   }], 3, null);
   assert.equal(cleanupPlan.ready, true);
-  assert.deepEqual(cleanupPlan.pruneIds, ['S1']);
+  assert.deepEqual(cleanupPlan.pruneIds, []);
+  assert.equal((await archiveRef.get()).exists, true);
+  assert.equal((await archivedMatchRef.get()).exists, true);
+  assert.equal((await historyRef.get()).get('status'), 'SKIPPED');
 
-  const lease = await acquireSeasonCalendarBuildLock(db, 2, 3);
-  assert.equal(lease.acquired, true);
-  try {
-    await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 3, [{
-      ref: archiveRef,
-      data: {
-        pruneStatus: 'PRUNING',
-        pruneTargetSeason: 3,
-        pruneRetainedArchiveSeason: 0,
-        prunePolicyVersion: 1,
-      },
-      options: { merge: true },
-    }]);
-    await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 3, [], [archivedMatchRef]);
-    await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 3, [], [archiveRef]);
-
-    assert.equal((await archivedMatchRef.get()).exists, false);
-    assert.equal((await archiveRef.get()).exists, false);
-    assert.equal((await historyRef.get()).get('status'), 'SKIPPED');
-
-    const lifetime = (await lifetimeProfileRef.get()).data();
-    assert.equal(lifetime.credits, 98765);
-    assert.deepEqual(lifetime.seasonAwards.S1, { season: 1, rank: 1, prize: 5000 });
-    assert.deepEqual(lifetime.trophies, [{ id: 'league-cup-season-1', season: 1, type: 'league_champion' }]);
-    assert.deepEqual(lifetime.career, { matchesPlayed: 140, wins: 91 });
-    assert.deepEqual(lifetime.achievements, ['first-title', 'season-one-champion']);
-  } finally {
-    await releaseSeasonCalendarBuildLock(db, lease.ownerId, lease.token);
-  }
+  const lifetime = (await lifetimeProfileRef.get()).data();
+  assert.equal(lifetime.credits, 98765);
+  assert.deepEqual(lifetime.seasonAwards.S1, { season: 1, rank: 1, prize: 5000 });
+  assert.deepEqual(lifetime.trophies, [{ id: 'league-cup-season-1', season: 1, type: 'league_champion' }]);
+  assert.deepEqual(lifetime.career, { matchesPlayed: 140, wins: 91 });
+  assert.deepEqual(lifetime.achievements, ['first-title', 'season-one-champion']);
 });
 
-
-async function writeDocsInBatches(firestore, docs) {
-  for (let offset = 0; offset < docs.length; offset += 400) {
-    const batch = firestore.batch();
-    for (const { ref, data } of docs.slice(offset, offset + 400)) batch.set(ref, data);
-    await batch.commit();
-  }
-}
-
-test('Firestore Emulator prunes S1-S4 after S6 activation, retains verified S5, and resumes interrupted deletion', {
+test('Firestore Emulator permanently retains completed and recovered archives after S6 activation', {
   skip: !emulatorHost,
 }, async t => {
   const { db, doc, firestore, collectionName } = await withIsolatedFirestore(t);
@@ -455,108 +418,27 @@ test('Firestore Emulator prunes S1-S4 after S6 activation, retains verified S5, 
   assert.equal(initialPlan.ready, true, JSON.stringify(initialPlan));
   assert.deepEqual(initialPlan.pruneIds, ['S1', 'S2', 'S3', 'S4']);
 
-  const lease = await acquireSeasonCalendarBuildLock(db, 5, 6);
-  assert.equal(lease.acquired, true);
-  try {
-    for (const season of initialPlan.pruneIds.map(id => Number(id.slice(1)))) {
-      await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 6, [{
-        ref: archiveRefs.get(season),
-        data: {
-          pruneStatus: 'PRUNING',
-          pruneTargetSeason: 6,
-          pruneRetainedArchiveSeason: 5,
-          prunePolicyVersion: 1,
-        },
-        options: { merge: true },
-      }]);
-    }
+  assert.equal(initialPlan.ready, true, JSON.stringify(initialPlan));
+  assert.deepEqual(initialPlan.pruneIds, []);
 
-    // Simulate a crash after deleting S1/S2 and 400 of S4's 840 match snapshots.
-    for (const season of [1, 2]) {
-      await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 6, [], matchRefs.get(season));
-      await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 6, [], [archiveRefs.get(season)]);
-    }
-    assert.equal((await archiveRefs.get(1).get()).exists, false);
-    assert.equal((await archiveRefs.get(2).get()).exists, false);
-    await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 6, [], matchRefs.get(4).slice(0, 400));
-    assert.equal((await archiveRefs.get(4).get()).exists, true);
-    assert.equal((await archiveRefs.get(4).collection('matches').get()).size, 440);
-
-    // The retry must trust matching PRUNING intents, even after match deletion.
-    const resumedArchives = [];
-    for (const season of [3, 4, 5]) {
-      const archiveRef = archiveRefs.get(season);
-      const archiveSnap = await archiveRef.get();
-      const matchesSnap = season === 5
-        ? await archiveRef.collection('matches').get()
-        : null;
-      resumedArchives.push({
-        id: `S${season}`,
-        archive: archiveSnap.data(),
-        matches: matchesSnap ? matchesSnap.docs.map(snapshot => ({ ...snapshot.data(), matchId: snapshot.id })) : [],
-        historyStatus: season <= 3 ? 'SKIPPED' : '',
-      });
-    }
-    const resumedPlan = resolveArchivePrunePlan(resumedArchives, 6, 5);
-    assert.equal(resumedPlan.ready, true, JSON.stringify(resumedPlan));
-    assert.deepEqual(resumedPlan.pruneIds, ['S3', 'S4']);
-
-    for (const season of resumedPlan.pruneIds.map(id => Number(id.slice(1)))) {
-      const matchesSnap = await archiveRefs.get(season).collection('matches').get();
-      const refs = matchesSnap.docs.map(snapshot => snapshot.ref);
-      for (let offset = 0; offset < refs.length; offset += 400) {
-        await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 6, [], refs.slice(offset, offset + 400));
-      }
-      await commitSeasonHistoryCleanupWrites(db, lease.ownerId, lease.token, 6, [], [archiveRefs.get(season)]);
-    }
-
-    const postflightMatches = await retainedRef.collection('matches').get();
-    const postflight = resolveArchivePrunePlan([{
-      id: 'S5',
-      archive: (await retainedRef.get()).data(),
-      matches: postflightMatches.docs.map(snapshot => ({ ...snapshot.data(), matchId: snapshot.id })),
-      historyStatus: '',
-    }], 6, 5);
-    assert.equal(postflight.ready, true, JSON.stringify(postflight));
-    assert.deepEqual(postflight.pruneIds, []);
-    assert.equal(postflightMatches.size, 840);
-    for (const season of [1, 2, 3, 4]) {
-      assert.equal((await archiveRefs.get(season).get()).exists, false, `S${season} archive should be pruned`);
-    }
-    for (const season of [1, 2, 3]) {
-      assert.equal((await historyRefs.get(season).get()).get('status'), 'SKIPPED');
-    }
-    assert.equal((await retainedRef.get()).exists, true);
-    const lifetime = (await lifetimeProfileRef.get()).data();
-    assert.equal(lifetime.credits, 98765);
-    assert.deepEqual(lifetime.seasonAwards.S1, { season: 1, rank: 1, prize: 5000 });
-    assert.deepEqual(lifetime.seasonAwards.S5, { season: 5, rank: 1, prize: 9000 });
-    assert.equal(lifetime.trophies.length, 2);
-    assert.deepEqual(lifetime.career, { matchesPlayed: 700, wins: 451 });
-    assert.deepEqual(lifetime.achievements, ['first-title', 'season-five-champion']);
-  } finally {
-    await releaseSeasonCalendarBuildLock(db, lease.ownerId, lease.token);
+  // Completed archives, recovered-season snapshots, and rollover decisions
+  // are permanent history. Cleanup may validate them, but never deletes them.
+  for (let season = 1; season <= 5; season++) {
+    const archiveRef = archiveRefs.get(season);
+    assert.equal((await archiveRef.get()).exists, true, `S${season} archive must be retained`);
+    const matchesSnap = await archiveRef.collection('matches').get();
+    assert.equal(matchesSnap.size, season === 4 || season === 5 ? 840 : 1);
   }
+  for (const season of [1, 2, 3]) {
+    assert.equal((await historyRefs.get(season).get()).get('status'), 'SKIPPED');
+  }
+  const lifetime = (await lifetimeProfileRef.get()).data();
+  assert.equal(lifetime.credits, 98765);
+  assert.deepEqual(lifetime.seasonAwards.S1, { season: 1, rank: 1, prize: 5000 });
+  assert.deepEqual(lifetime.seasonAwards.S5, { season: 5, rank: 1, prize: 9000 });
+  assert.equal((await retainedRef.get()).exists, true);
+  assert.equal((await retainedRef.collection('matches').get()).size, 840);
 });
-
-
-function expectedGroupKeys() {
-  const groups = [];
-  for (let level = 1; level <= 4; level++) {
-    for (let group = 1; group <= 2 ** (level - 1); group++) groups.push('D' + level + '-G' + group);
-  }
-  return groups;
-}
-
-function makeStartingParticipants(season) {
-  return Object.fromEntries(expectedGroupKeys().map(group => [
-    group,
-    Array.from({ length: 8 }, (_, index) => ({
-      id: 'S' + season + '-' + group + '-CLUB-' + (index + 1),
-      rank: index + 1,
-    })),
-  ]));
-}
 
 function makeCompletedArchive(sourceSeason) {
   const matches = [];
@@ -661,7 +543,7 @@ function failOnceOnArchiveMatchDelete(db, firestore, physicalArchiveCollection, 
   return { db: wrappedDb, wasInterrupted: () => interrupted };
 }
 
-test('Firestore Emulator prunes S1-S4 after S6 activation, retains S5 and resumes interrupted cleanup', {
+test('Firestore Emulator validates retained history and clears cleanup markers without deleting archives', {
   skip: !emulatorHost,
 }, async t => {
   const { db, track, firestore, collectionName } = await withIsolatedFirestore(t);
@@ -766,7 +648,7 @@ test('Firestore Emulator prunes S1-S4 after S6 activation, retains S5 and resume
   await corruptedRetainedMatchRef.update({ score: { home: 0, away: 0 } });
   await assert.rejects(
     () => pruneSeasonHistoryAfterActivation(db, 6, 5),
-    /RETAINED_ARCHIVE_INVALID/,
+    /HISTORICAL_ARCHIVE_INVALID/,
   );
   for (const seasonNumber of [1, 2, 3, 4]) {
     assert.equal((await archiveRefs.get(seasonNumber).get()).exists, true);
@@ -780,52 +662,26 @@ test('Firestore Emulator prunes S1-S4 after S6 activation, retains S5 and resume
   assert.equal((await retainedArchiveRef.get()).exists, true);
   await corruptedRetainedMatchRef.update({ score: completed.matches[0].score });
 
-  // Fail during S4 child deletion after S1-S3 were removed and the first 400
-  // of S4's 840 completed-match snapshots were durably deleted.
-  const interrupted = failOnceOnArchiveMatchDelete(
-    db,
-    firestore,
-    collectionName + '_league_season_archives_v1',
-    'S4',
-    400,
-  );
-  await assert.rejects(
-    () => pruneSeasonHistoryAfterActivation(interrupted.db, 6, 5),
-    /SIMULATED_SEASON_HISTORY_CLEANUP_INTERRUPTION/,
-  );
-  assert.equal(interrupted.wasInterrupted(), true);
-  for (const seasonNumber of [1, 2, 3]) {
-    assert.equal((await archiveRefs.get(seasonNumber).get()).exists, false);
-    assert.equal((await archiveRefs.get(seasonNumber).collection('matches').get()).size, 0);
-  }
-  assert.equal((await archiveRefs.get(4).get()).get('pruneStatus'), 'PRUNING');
-  assert.equal((await archiveRefs.get(4).collection('matches').get()).size, 440);
-  assert.equal((await retainedArchiveRef.get()).exists, true);
-  assert.equal((await retainedArchiveRef.collection('matches').get()).size, 840);
-  assert.equal((await planRefs.get(6).get()).exists, true);
-  assert.equal((await planRefs.get(1).get()).exists, true);
-
-  const resumed = await pruneSeasonHistoryAfterActivation(db, 6, 5);
-  assert.deepEqual(resumed, {
-    deletedArchives: 1,
-    deletedArchiveMatches: 440,
-    deletedRolloverPlans: 5,
+  const retainedResult = await pruneSeasonHistoryAfterActivation(db, 6, 5);
+  assert.deepEqual(retainedResult, {
+    deletedArchives: 0,
+    deletedArchiveMatches: 0,
+    deletedRolloverPlans: 0,
     retainedArchiveSeason: 5,
   });
 
-  for (const seasonNumber of [1, 2, 3, 4]) {
-    assert.equal((await archiveRefs.get(seasonNumber).get()).exists, false);
-    assert.equal((await archiveRefs.get(seasonNumber).collection('matches').get()).size, 0);
+  for (const seasonNumber of [1, 2, 3, 4, 5]) {
+    assert.equal((await archiveRefs.get(seasonNumber).get()).exists, true);
+    assert.equal((await archiveRefs.get(seasonNumber).get()).get('pruneStatus'), undefined);
+    const matches = await archiveRefs.get(seasonNumber).collection('matches').get();
+    assert.equal(matches.size, seasonNumber === 4 || seasonNumber === 5 ? 840 : 1);
   }
   for (const seasonNumber of [1, 2, 3]) {
     assert.equal((await historyRefs.get(seasonNumber).get()).get('status'), 'SKIPPED');
   }
-  assert.equal((await retainedArchiveRef.get()).exists, true);
-  assert.equal((await retainedArchiveRef.collection('matches').get()).size, 840);
-  for (const seasonNumber of [1, 2, 3, 4, 5]) {
-    assert.equal((await planRefs.get(seasonNumber).get()).exists, false);
+  for (let seasonNumber = 1; seasonNumber <= 6; seasonNumber++) {
+    assert.equal((await planRefs.get(seasonNumber).get()).exists, true);
   }
-  assert.equal((await planRefs.get(6).get()).exists, true);
 
   assert.deepEqual((await playerRef.get()).data(), lifetimeProfile);
   assert.deepEqual((await durableBackupRef.get()).data(), {
