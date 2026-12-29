@@ -76,3 +76,16 @@ test('both authoritative resolvers quarantine fixtures whose club generation cha
     assert.ok(content.includes('MATCH_PARTICIPANT_GENERATION_CHANGED'), `${name} resolver must fail closed on replacement`);
   }
 });
+
+test('standings writes re-read each group inside the same transaction as the projection update', () => {
+  const rebuildStart = source.indexOf('export async function rebuildLeagueTablesFromFinishedMatches');
+  const rebuildEnd = source.indexOf('export async function recoverStuckSeason1MatchAction', rebuildStart);
+  const rebuild = source.slice(rebuildStart, rebuildEnd);
+  assert.ok(rebuild.includes('await db.runTransaction(async (tx: any) => {'));
+  assert.ok(rebuild.includes('tx.get(matchesQuery)'));
+  assert.ok(rebuild.includes('tx.get(slotsQuery)'));
+  assert.ok(rebuild.includes('tx.get(tableRef)'));
+  assert.ok(rebuild.includes('tx.set(tableRef, {'));
+  assert.ok(rebuild.includes('calculateGroupStandings('));
+  assert.doesNotMatch(rebuild, /const writes = new FirestoreBatcher\(db\);/);
+});
