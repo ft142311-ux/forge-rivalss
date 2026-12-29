@@ -1554,3 +1554,23 @@ The automatic five-player fallback remains in place pending a product decision a
 - All clock changes and Firestore writes occur only in the dedicated demo Firestore Emulator test project. No Beta or Production data is accessed.
 - Status: implementation committed in `95161e69a30da27ac51aa373c0d92cc4f883e965` and follow-up registry assertions in `6959990e6a67fea0cf89cbf2d127a93eac821e4e`. Latest CI for the follow-up commit is queued/in progress; this combined scenario is **not yet validated**.
 - This replaces the earlier weaker lifecycle evidence where the Season 1 Cup was synthetically pre-completed and legacy text IDs were deliberately excluded from allocator coverage.
+
+
+### FR-GI-095 — full parallel engine/league/Cup acceptance run passed
+
+- Validation commit: 0d6d3c7f4a441f754c510512eedef5c2a070432f; isolated acceptance run 52377903058.
+- All 12 isolated Emulator acceptance jobs passed, including: neutral home/away balance, deterministic draft side order, incomplete-roster handling, concurrent match settlement, actual BO1/BO2/BO3 engine matrix, series-format gate, full 840-fixture schedule and 120-row standings matrix, 840-match season engine matrix, Cup lifecycle, season rollover, missing-Cup gate and pristine Season 1 Cup setup.
+- Neutral multiplier=1.000 results: BO1 home win rate 49.65%, BO3 49.60%; first-pick side split exactly 1000/1000 for each 2000-sample cohort. Conditional results also remained close to neutral.
+- Paired identical-seed multiplier isolation: equal-strength BO1 home win rate 47.9% at 1.000 versus 56.0% at 1.012; BO3 51.9% versus 63.4%. This confirms 1.012 is a material home advantage. No default tuning change was made; this remains a product balance decision.
+
+### FR-GI-096 — security and Match ID gates passed; root dependency audit remains release blocker
+
+- On commit 0d6d3c7f4a441f754c510512eedef5c2a070432f, CodeQL succeeded and Match ID allocator validation succeeded.
+- Control dependency audit succeeded and Control compatibility validation succeeded.
+- Root app dependency audit still failed: 77 vulnerabilities (68 moderate, 9 high). High findings include node-tar symlink/path containment advisories. This remains unresolved; no force upgrade was applied.
+- The isolated acceptance pass does not replace a real Beta smoke test with disposable season data, a full browser registration/club setup flow, and operational observation of one complete season lifecycle.
+
+### FR-GI-097 — combined Season 1 league + Pyramid Cup + Season 2 end-to-end journey still pending
+
+- The strengthened test `tests/full-season-one-to-two-emulator.integration.mjs` now generates and runs the actual 119-fixture Season 1 Cup, resolves its BO3 final, allocates the 840 league fixtures and Cup fixtures through one numeric ID allocator, archives Season 1, prepares and activates Season 2, and validates 1,799 unique IDs through Season 2 league publication.
+- This combined lifecycle test is distinct from the 12 passing jobs in run 52377903058. Its status must be confirmed from the newer CI run before calling the complete season transition validated.
