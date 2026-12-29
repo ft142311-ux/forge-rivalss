@@ -1648,3 +1648,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - Match ID allocator, CodeQL and non-forced dependency remediation preview all passed on this head. Main dependency audit remains failed at 77 findings (68 moderate, 9 high); Control audit and compatibility validation passed.
 - Zod v4 compatibility rerun was still in progress at the time of this note; do not mark it passed based on the prior candidate run alone. Candidate package installs remain isolated and committed manifests/lockfile are unchanged.
 - No production/Beta live data, deployments, resets or live season transitions were performed.
+
+
+### FR-GI-105 — Zod v4 and Firebase CLI v16 final compatibility rerun passed
+
+- Compatibility workflow run `52527545318` completed successfully for both candidate jobs.
+- Zod `4.6.6`: TypeScript, production build and 49 targeted tests passed (49/49), including Match ID allocator, match settlement integrity and match-economy idempotency.
+- Firebase CLI `16.0.1`: TypeScript, production build, same 49 targeted tests and Firestore Emulator startup/smoke test passed. The CLI smoke test used disposable project `demo-forge-rivals-dependency-preview`.
+- Full season/match Emulator acceptance run `52527545309` passed all 13 jobs, including 840-match schedule/standings, Cup lifecycle, match settlement, incomplete-roster policy, match-engine series and home-advantage matrices, and full S1 → S2 rollover.
+- Match ID allocator validation, CodeQL, and isolated non-forced dependency remediation preview all passed. Root dependency audit remains failing at 77 findings (68 moderate, 9 high); Control audit and compatibility validation passed.
+- Both candidate package installs were temporary CI workspace changes. `package.json` and committed `package-lock.json` were not upgraded. No Beta live data, Production, deployments or live season transitions were touched.
+- CI logs additionally warn that `actions/checkout@v4` and `actions/setup-node@v4` use Node 20 and are being forced to Node 24 by the runner. Track a separate workflow maintenance task to upgrade and validate GitHub Actions runtime versions; this is a CI maintenance warning, not a game runtime defect.
