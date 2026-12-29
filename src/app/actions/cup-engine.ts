@@ -486,6 +486,7 @@ async function commitCupRoundTransition(
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.home.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_ADVANCEMENT');
         }
+        if (JSON.stringify(pairing.home.matchSnapshot || null) !== JSON.stringify(snapshot || null)) changed = true;
         pairing.home.matchSnapshot = snapshot || undefined;
       }
       if (pairing.away) {
@@ -493,6 +494,7 @@ async function commitCupRoundTransition(
         if (!isValidCupParticipantMatchSnapshot(snapshot, pairing.away.id)) {
           throw new Error('CUP_PARTICIPANT_SNAPSHOT_INVALID_DURING_ADVANCEMENT');
         }
+        if (JSON.stringify(pairing.away.matchSnapshot || null) !== JSON.stringify(snapshot || null)) changed = true;
         pairing.away.matchSnapshot = snapshot || undefined;
       }
     }
