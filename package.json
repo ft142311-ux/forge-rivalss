@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev --turbopack -p 9002",
     "dev:lan": "next dev --turbopack -H 0.0.0.0 -p 9002",
-    "emulators:lan": "firebase emulators:start --only auth,firestore,functions --project demo-forge-rivals",
+    "emulators:lan": "firebase --config firebase.lan.json emulators:start --only auth,firestore,functions --project demo-forge-rivals",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
