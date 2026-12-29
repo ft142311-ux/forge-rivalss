@@ -1617,3 +1617,14 @@ The automatic five-player fallback remains in place pending a product decision a
 - The earlier stale static test extraction was corrected by matching `resolveDailyMatches(` including its options parameter. The new targeted tests pass.
 - Remaining non-blocking lint warnings seen during build include a custom-font placement warning and an unused `Building2` import in `fresh-season-one-world-builder.ts`; track for cleanup, not a season correctness blocker.
 - No production data, Beta live data, live season, or deployment was accessed or mutated.
+
+
+### FR-GI-102 — dependency preview graph mapped to direct upgrade decisions
+
+- Downloaded and inspected the successful preview artifact from run `52521641506` (temporary post-fix `package-lock.json` plus JSON audit report).
+- The preview lockfile resolves `firebase-tools` 15.40.0, `genkit` 1.45.0, `@genkit-ai/google-genai` 1.45.0, `genkit-cli` 1.46.0, `zod` 3.25.76, and `tar` 7.5.24. The committed manifest still declares `firebase-tools ^15.34.0`, `genkit ^1.28.0`, `@genkit-ai/google-genai ^1.28.0`, `genkit-cli ^1.28.0`, and `zod ^3.24.2`.
+- Remaining high-severity audit packages include `zod` (direct dependency, vulnerable range `<4.6.6`, no non-major fix reported), `genkit-cli` (direct dev dependency), `@genkit-ai/core`, `@genkit-ai/telemetry-server`, `@genkit-ai/tools-common`, `@opentelemetry/propagator-jaeger`, `@opentelemetry/sdk-trace-node`, `@asteasolutions/zod-to-openapi`, and `tar`.
+- `firebase-tools` is a direct dev dependency. Several moderate transitive advisories (including `@google-cloud/pubsub`, `archiver`, `archiver-utils`, `exegesis`, `gaxios`, `glob`, `minimatch`, `zip-stream`) report a fix through `firebase-tools 16.0.1`, which npm classifies as a SemVer-major update. Do not apply without emulator CLI compatibility tests.
+- Genkit is used by `src/ai/genkit.ts` and the repo contains a Genkit skill/reference corpus. `genkit`/provider packages are direct runtime dependencies; Genkit CLI is a direct development dependency. Avoid removing these by assumption; trace flow entry points and deployment use before deciding.
+- The preview completed TypeScript, production build and targeted identity/standings tests successfully with its temporary lockfile, but the audit remains 76 (67 moderate, 9 high). The original committed lockfile was not changed.
+- Recommended remediation is split into isolated changes: (1) assess Zod v4 compatibility against all schema imports and Genkit APIs; (2) test `firebase-tools` 16 in a dedicated Emulator-only CI matrix; (3) inspect Genkit CLI and OpenTelemetry advisory chains and determine whether optional CLI telemetry can be removed/disabled or needs an aligned upgrade. Re-run the complete 13-job season acceptance after each dependency family change.
