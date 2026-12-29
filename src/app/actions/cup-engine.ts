@@ -1473,9 +1473,12 @@ export async function runPyramidCupCycle() {
   const claimed = await db.runTransaction(async (tx: any) => {
     const snap = await tx.get(leaseRef);
     const current = snap.exists ? snap.data() || {} : {};
+    const now = Date.now();
     const expiresAt = current.expiresAt?.toMillis?.() ?? 0;
-    if (typeof current.ownerToken === 'string' && current.ownerToken &&
-        Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+    const cooldownUntil = current.cooldownUntil?.toMillis?.() ?? 0;
+    if ((typeof current.ownerToken === 'string' && current.ownerToken &&
+        Number.isFinite(expiresAt) && expiresAt > now) ||
+        (Number.isFinite(cooldownUntil) && cooldownUntil > now)) {
       return false;
     }
     tx.set(leaseRef, {
@@ -1502,7 +1505,13 @@ export async function runPyramidCupCycle() {
     await db.runTransaction(async (tx: any) => {
       const snap = await tx.get(leaseRef);
       if (snap.exists && snap.get('ownerToken') === ownerToken) {
-        tx.delete(leaseRef);
+        const releasedAt = Date.now();
+        tx.update(leaseRef, {
+          ownerToken: null,
+          expiresAt: Timestamp.fromMillis(releasedAt),
+          cooldownUntil: Timestamp.fromMillis(releasedAt + 5000),
+          releasedAt: FieldValue.serverTimestamp(),
+        });
       }
     });
   }
