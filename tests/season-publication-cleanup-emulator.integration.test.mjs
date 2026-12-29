@@ -438,6 +438,14 @@ test('Firestore Emulator permanently retains completed and recovered archives af
   assert.equal((await retainedRef.collection('matches').get()).size, 840);
 });
 
+async function writeDocsInBatches(firestore, writes) {
+  for (let offset = 0; offset < writes.length; offset += 400) {
+    const batch = firestore.batch();
+    writes.slice(offset, offset + 400).forEach(({ ref, data }) => batch.set(ref, data));
+    await batch.commit();
+  }
+}
+
 function expectedGroupKeys() {
   return expectedRolloverGroups();
 }
