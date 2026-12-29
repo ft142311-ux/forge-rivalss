@@ -9,6 +9,7 @@ on:
       - feature/beta-match-supervision-numeric-ids
   workflow_dispatch:
 
+# Write access is used only by the explicitly gated dependency-candidate promotion step below.
 permissions:
   contents: write
 
