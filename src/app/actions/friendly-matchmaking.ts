@@ -314,6 +314,9 @@ export async function respondFriendlyChallengeAction(
     const challengerData = challengerSnap.data() || {};
 
     t.set(matchRef, {
+      id: reservedMatchId,
+      matchId: reservedMatchId,
+      fixtureKey,
       matchType: 'friendly',
       status: 'scheduled',
       hostId: uid,
