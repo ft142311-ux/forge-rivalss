@@ -579,6 +579,11 @@ test('a pristine emulator publishes Season 1 only after its complete Pyramid Cup
     import('../src/app/lib/match-storage.ts'),
   ]);
   const db = getAdminDb();
+  // Earlier integration cases may have left emulator documents behind if cleanup was interrupted.
+  // This test explicitly owns a pristine disposable Emulator project, never a cloud Beta/Production database.
+  for (const collection of await db.listCollections()) {
+    await db.recursiveDelete(collection);
+  }
   const configRef = db.collection('system_v1').doc('season_config');
   const matchIdSequenceRef = db.collection('system_v1').doc('match_id_sequence_v1');
   const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
