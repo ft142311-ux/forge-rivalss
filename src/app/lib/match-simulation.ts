@@ -374,8 +374,7 @@ function simulateGame(home:TeamModel,away:TeamModel,gameNumber:number,seed:strin
       const siege=[0,1].map(s=>dyn[s]*(s===0?home:away).tower/100);const winner=siege[0]===siege[1]?(chance(seed,`tower-tiebreak:${minute}`,0.5)?0:1):(siege[0]>siege[1]?0:1);if(chance(seed,`towerwin:${minute}`,clampNumber(.48+(siege[winner]-siege[1-winner])/Math.max(1,siege[0]+siege[1]),.42,.88))){state.towers[winner]++;state.gold[winner]+=500;shiftControl(state, winner as 0 | 1, 5);state.momentum[winner]+=3;addTimeline(events,minute,'tower',`${winner===0?home.snapshot.name:away.snapshot.name} разрушает внешнюю башню.`,state);}}
     state.control[0]=clampNumber(state.control[0],20,80);state.control[1]=100-state.control[0];state.momentum[0]=clampNumber(state.momentum[0],-35,35);state.momentum[1]=clampNumber(state.momentum[1],-35,35);
   }
-  const endPower=[0,1].map(s=>base[s]*(1+state.gold[s]/22000+state.kills[s]/80+state.objectives[s]/18+state.towers[s]/10+(state.control[s]-50)/250+state.momentum[s]/350));let winner:MatchSide=endPower[0]===endPower[1]?(chance(seed,'final-tiebreak',0.5)?'home':'away'):(endPower[0]>endPower[1]?'home':'away');
-  const losing=winner==='home'?1:0;const winIndex=winner==='home'?0:1;
+  const endPower=[0,1].map(s=>base[s]*(1+state.gold[s]/22000+state.kills[s]/80+state.objectives[s]/18+state.towers[s]/10+(state.control[s]-50)/250+state.momentum[s]/350));const winner:MatchSide=endPower[0]===endPower[1]?(chance(seed,'final-tiebreak',0.5)?'home':'away'):(endPower[0]>endPower[1]?'home':'away');
   // Do not fabricate a tower destruction after the winner has already been
   // selected. The timeline must describe only structures actually recorded by
   // the simulation; the end-of-game decision remains based on the final state.
