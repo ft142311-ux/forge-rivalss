@@ -15,7 +15,7 @@ test('trial match request identity is stable and scoped to the authenticated man
 test('server replays a trial request only inside the same club lifetime and never awards XP twice', () => {
   assert.match(action, /createTrialMatchAction\(idToken: string, requestId: string\)/);
   assert.match(action, /buildTrialMatchId\(uid, requestId\)/);
-  assert.match(action, /allocateNumericMatchIds\(db, \[\{ fixtureKey \}\]\);
+  assert.match(action, /allocateNumericMatchIds\(db, \[\{ fixtureKey \}\]\)/);
   assert.doesNotMatch(action, /const priorMatchSnap = await matchRef\.get\(\)/);
   assert.match(action, /await assertStagingSeasonOneResetNotInProgress\(tx, db\)/);
   assert.match(action, /isTrialMatchFromCurrentClub\(existingReport, currentProfile\)/);
