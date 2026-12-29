@@ -44,7 +44,7 @@ test('all eight D1 teams join the 56 opening-round winners before round two', ()
 });
 
 test('corrupt or skipped Pyramid Cup rounds fail closed instead of advancing an empty bracket', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
+  const start = source.indexOf('async function runPyramidCupCycleUnlocked');
   const cycle = source.slice(start);
   assert.match(cycle, /round < 1 \|\| round > ROUND_COUNT/);
   const validate = cycle.indexOf('assertValidCupRoundPairings(pairings, round)');
