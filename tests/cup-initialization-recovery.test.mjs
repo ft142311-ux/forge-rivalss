@@ -63,7 +63,7 @@ test('Pyramid Cup cycle repairs fixtures before attempting to resolve the curren
   assert.ok(repair >= 0 && round > repair);
 });
 
-test('Pyramid Cup scheduler serializes invocations and applies a post-release cooldown', () => {
+test('Pyramid Cup scheduler fences stale round ticks and serializes concurrent invocations', () => {
   const start = source.indexOf('async function runPyramidCupCycleUnlocked');
   const cycle = source.slice(start);
   assert.match(cycle, /cup_cycle_leases_v1/);
