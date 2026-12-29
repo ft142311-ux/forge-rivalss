@@ -52,14 +52,17 @@ jobs:
       - name: Full Season 1 to Season 2 Emulator lifecycle
         env:
           NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-season-lifecycle-test
         run: npm run test:season:lifecycle:emulator
       - name: Pyramid Cup Emulator lifecycle
         env:
           NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-cup-test
         run: npm run test:cup:emulator
       - name: Registration and season activation Emulator regression
         env:
           NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals
         run: npm run test:registration:emulator
       - name: Upload candidate lockfile and security report
         if: always()
