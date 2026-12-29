@@ -1,0 +1,65 @@
+name: Major dependency compatibility preview
+
+on:
+  push:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  pull_request:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: major-dependency-compatibility-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Zod v4 application and Genkit compatibility
+            package: zod@4.6.6
+            target: zod
+          - name: Firebase CLI v16 Emulator compatibility
+            package: firebase-tools@16.0.1
+            target: firebase-tools
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install committed dependency graph
+        run: npm ci
+      - name: Install candidate major version without changing the lockfile
+        run: npm install --no-save --package-lock=false ${{ matrix.package }}
+      - name: Report resolved candidate and audit summary
+        run: |
+          npm ls ${{ matrix.target }} --depth=0
+          npm audit --json > candidate-audit.json || true
+          node -e "const r=require('./candidate-audit.json'); console.log(JSON.stringify({vulnerabilities:r.metadata?.vulnerabilities, affected:Object.keys(r.vulnerabilities||{})}, null, 2))"
+      - name: Validate TypeScript
+        run: npm run typecheck
+      - name: Validate production build
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-build-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: forge-rivals-beta.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: forge-rivals-beta
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+        run: npm run build
+      - name: Validate match identity, settlement and economy schemas
+        run: node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs tests/match-settlement-integrity.test.mjs tests/match-economy-idempotency.test.mjs
+      - name: Validate Firebase Emulator CLI
+        if: matrix.target == 'firebase-tools'
+        run: |
+          npx firebase --version
+          npx firebase emulators:exec --only firestore --project demo-forge-rivals-dependency-preview "node -e \"console.log('Firestore Emulator CLI smoke test passed')\""
