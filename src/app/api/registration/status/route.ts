@@ -92,20 +92,20 @@ export async function GET(request: NextRequest) {
     console.info('[WORLD STATUS DIAGNOSTICS]', diagnostic);
     return respond(200, { success: true, readOnly: true, diagnostic });
   } catch (error: any) {
-    const code = String(error?.message || 'WORLD_STATUS_DIAGNOSTICS_FAILED');
-    if (code === 'ADMIN_REQUIRED') {
+    const message = String(error?.message || 'WORLD_STATUS_DIAGNOSTICS_FAILED');
+    if (message === 'ADMIN_REQUIRED') {
       return respond(403, { success: false, error: 'ADMIN_REQUIRED' });
     }
     if (
-      code === 'AUTHENTICATION_REQUIRED' ||
-      code === 'AUTH_TOKEN_INVALID' ||
-      code === 'AUTH_TOKEN_REVOKED' ||
-      code === 'ACCOUNT_DISABLED'
+      message === 'AUTHENTICATION_REQUIRED' ||
+      message === 'AUTH_TOKEN_INVALID' ||
+      message === 'AUTH_TOKEN_REVOKED' ||
+      message === 'ACCOUNT_DISABLED'
     ) {
-      return respond(401, { success: false, error: code });
+      return respond(401, { success: false, error: message });
     }
     console.error('[WORLD STATUS DIAGNOSTICS] Failed:', {
-      code: code.replace(/[^a-zA-Z0-9_:-]/g, '_').slice(0, 120),
+      code: message.replace(/[^a-zA-Z0-9_:-]/g, '_').slice(0, 120),
     });
     return respond(503, { success: false, error: 'WORLD_STATUS_DIAGNOSTICS_FAILED' });
   }
