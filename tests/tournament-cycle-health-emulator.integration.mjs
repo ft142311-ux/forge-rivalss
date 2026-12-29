@@ -25,15 +25,18 @@ test('Firestore Emulator publishes and clears retry-exhausted tournament attenti
     await Promise.all([
       tournamentRef.collection('matches').doc('exhausted').set({
         status: 'error',
+        scheduledAt: new Date(Date.now() + 60_000),
         attemptCount: 3,
         lastError: 'TOURNAMENT_MATCH_RETRY_EXHAUSTED',
       }),
       tournamentRef.collection('matches').doc('retryable').set({
         status: 'error',
+        scheduledAt: new Date(Date.now() + 60_000),
         attemptCount: 2,
       }),
       tournamentRef.collection('matches').doc('active-lease').set({
         status: 'processing',
+        scheduledAt: new Date(Date.now() + 60_000),
         attemptCount: 3,
         processingAt: new Date(),
       }),
