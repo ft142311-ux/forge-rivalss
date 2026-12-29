@@ -643,6 +643,10 @@ test('registration HTTP API enforces its boundary and safely initializes a club'
     assert.equal(botStanding.points, 9);
     assert.equal((await replacementBotRef.get()).get('ownedPlayers').length, 5);
 
+    // The Cup was completed to allow the retirement; the subsequent slot-race
+    // scenario is independent and runs without a required active Cup.
+    await configRef.update({ pyramidCupRequired: false });
+
     // Race two genuinely independent accounts for the single released slot.
     // Exactly one transaction may win; the loser must not create a player,
     // standings row, history event, audit event, or increment global totals.
