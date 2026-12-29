@@ -1574,3 +1574,14 @@ The automatic five-player fallback remains in place pending a product decision a
 
 - The strengthened test `tests/full-season-one-to-two-emulator.integration.mjs` now generates and runs the actual 119-fixture Season 1 Cup, resolves its BO3 final, allocates the 840 league fixtures and Cup fixtures through one numeric ID allocator, archives Season 1, prepares and activates Season 2, and validates 1,799 unique IDs through Season 2 league publication.
 - This combined lifecycle test is distinct from the 12 passing jobs in run 52377903058. Its status must be confirmed from the newer CI run before calling the complete season transition validated.
+
+
+### FR-GI-098 — concurrent standings rebuild could overwrite newer results
+
+- Severity: High; source-level race reproduced by the isolated Emulator integration test.
+- Evidence: On 2026-12-29, the `match-settlement` test raced two autonomous league workers and the universal resolver. One worker settled the fixture and rebuilt standings from one finished match; the competing worker subsequently rebuilt from zero finished matches. The test observed `matchesPlayed = 0` for both clubs despite the canonical match, player progression and match-economy receipt being committed.
+- Root cause: `rebuildLeagueTablesFromFinishedMatches()` built standings from a query snapshot outside the table write. A concurrent settlement could commit after that snapshot but before a stale batch write, allowing the stale projection to overwrite the newer table.
+- Impact: standings could temporarily or persistently omit an already-settled match until a later rebuild. This did not indicate duplicate rewards; the match result, progression and revenue were committed.
+- Fix: each group's standings are now recalculated from fresh group match and slot queries inside the same Firestore transaction that writes that group's table. Concurrent match changes conflict with the transaction and cause a retry. Added composite indexes for the group queries.
+- Regression coverage: the existing Emulator concurrency scenario asserts one match settlement and both teams' standings contribution. Added a static integrity test requiring transactional reads of table, matches and slots before the projection write.
+- Status: fix committed in `05775bf2e3fdc4dffd646936f3f2ac7f3228938e`, indexes in `a3dfc3eadecffe9691dc53910fe5712b93c42782`, regression assertion in `fa4473d91d0f51930bc898fe54b601ad13498390`. New CI validation is pending. Do not close this finding until Emulator concurrency and full season acceptance pass.
