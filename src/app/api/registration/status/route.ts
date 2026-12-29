@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
-import { requireServerActor } from '@/lib/server-auth';
+import { requireAdminActor } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
   if (!match) return respond(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
 
   try {
-    const actor = await requireServerActor(match[1]);
+    const actor = await requireAdminActor(match[1]);
     if (!actor.uid) return respond(401, { success: false, error: 'AUTHENTICATION_REQUIRED' });
 
     const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT ||
