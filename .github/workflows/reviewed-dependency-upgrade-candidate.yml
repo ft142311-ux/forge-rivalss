@@ -1,0 +1,68 @@
+name: Reviewed dependency upgrade candidate
+
+on:
+  push:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  pull_request:
+    branches:
+      - feature/beta-match-supervision-numeric-ids
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reviewed-dependency-candidate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    name: Combined Zod v4 and Firebase CLI v16 candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install current committed graph
+        run: npm ci
+      - name: Apply exact candidate versions in temporary workspace
+        run: npm install --save-exact zod@4.6.6 firebase-tools@16.0.1
+      - name: Record candidate versions and audit report
+        if: always()
+        run: |
+          node -e "for (const n of ['zod','firebase-tools']) console.log(n,require(n+'/package.json').version)"
+          npm audit --json > candidate-audit.json || true
+          node -e "const r=require('./candidate-audit.json'); console.log(JSON.stringify({vulnerabilities:r.metadata?.vulnerabilities,affected:Object.keys(r.vulnerabilities||{})},null,2))"
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: Production build
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-build-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: forge-rivals-beta.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: forge-rivals-beta
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+        run: npm run build
+      - name: Core match, identity and economy tests
+        run: node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs tests/match-settlement-integrity.test.mjs tests/match-economy-idempotency.test.mjs tests/match-engine-series-matrix.test.mjs tests/match-series-formats-release-gate.test.mjs
+      - name: Full Season 1 to Season 2 Emulator lifecycle
+        run: npm run test:season:lifecycle:emulator
+      - name: Pyramid Cup Emulator lifecycle
+        run: npm run test:cup:emulator
+      - name: Registration and season activation Emulator regression
+        run: npm run test:registration:emulator
+      - name: Upload candidate lockfile and security report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-dependency-upgrade-candidate
+          path: |
+            package.json
+            package-lock.json
+            candidate-audit.json
+          if-no-files-found: warn
+          retention-days: 7
