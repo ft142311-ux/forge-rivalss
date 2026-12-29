@@ -273,15 +273,79 @@ export async function rebuildLeagueTablesFromFinishedMatches(db: any, currentSea
     };
   }
 
-  const writes = new FirestoreBatcher(db);
-  for (const { tableId, stats } of pendingWrites) {
-    await writes.set(db.collection('league_tables_v2').doc(tableId), {
-      stats,
-      updatedAt: FieldValue.serverTimestamp(),
-      standingsEngine: 'stage3a5-finished-matches-rebuild',
-    }, { merge: true });
+  // Re-read each group's authoritative fixtures and slots inside the same
+  // transaction that writes its standings projection. A concurrent match
+  // settlement must conflict/retry this transaction instead of allowing an
+  // older pre-settlement snapshot to overwrite a newer table with zero results.
+  for (const { tableId } of pendingWrites) {
+    const tableMeta = tablesSnap.docs.find((doc: any) => doc.id === tableId)?.data() || {};
+    const level = Number(tableMeta.level);
+    const group = Number(tableMeta.group);
+    if (!Number.isSafeInteger(level) || level < 1 || level > MAX_LEVELS ||
+        !Number.isSafeInteger(group) || group < 1 || group > Math.pow(2, level - 1)) {
+      return {
+        success: false,
+        code: 'STANDINGS_TABLE_IDENTITY_INVALID',
+        diagnostics: [{ tableId, reasons: ['TABLE_LEVEL_GROUP_INVALID'], staleRows: [], slotConflicts: [] }],
+        skippedTables: 1,
+        finishedMatches: finishedMatchDocs.length,
+      };
+    }
+
+    const tableRef = db.collection('league_tables_v2').doc(tableId);
+    const matchesQuery = db.collection('matches_v2')
+      .where('season', '==', currentSeason)
+      .where('version', '==', 140)
+      .where('leagueId', '==', 'ALPHA')
+      .where('level', '==', level)
+      .where('groupId', '==', group);
+    const slotsQuery = db.collection('league_slots_v1')
+      .where('season', '==', currentSeason)
+      .where('leagueId', '==', 'ALPHA')
+      .where('division', '==', level)
+      .where('group', '==', group);
+
+    await db.runTransaction(async (tx: any) => {
+      const [tableSnap, matchesSnap, slotsSnap] = await Promise.all([
+        tx.get(tableRef),
+        tx.get(matchesQuery),
+        tx.get(slotsQuery),
+      ]);
+      if (!tableSnap.exists) throw new Error('STANDINGS_TABLE_DISAPPEARED_DURING_REBUILD');
+
+      const groupFixtures = matchesSnap.docs
+        .filter((doc: any) => String((doc.data() || {}).type || 'league').toLowerCase() === 'league')
+        .map((doc: any) => ({ ...(doc.data() || {}), id: doc.id }));
+      const groupFinished = selectFinishedFixtures(groupFixtures);
+      const invalidGroupResults = groupFinished.filter((match: any) => {
+        const home = Number(match.score?.home ?? match.seriesScore?.home ?? match.scoreA);
+        const away = Number(match.score?.away ?? match.seriesScore?.away ?? match.scoreB);
+        return !isValidBo2ParticipantResult({
+          homeScore: home,
+          awayScore: away,
+          homeId: String(match.homeId || ''),
+          awayId: String(match.awayId || ''),
+          winnerId: match.winnerId,
+        }) || (match.status !== undefined && String(match.status).toLowerCase() !== 'finished');
+      });
+      if (invalidGroupResults.length) throw new Error('INVALID_FINISHED_MATCH_RESULT_DURING_STANDINGS_REBUILD');
+
+      const rebuiltRows = calculateGroupStandings(
+        tableSnap.get('stats') || {},
+        groupFinished,
+        8,
+        slotsSnap.docs.map((doc: any) => ({ ...(doc.data() || {}), id: doc.id })),
+      );
+      if (rebuiltRows.length !== 8 || new Set(rebuiltRows.map(row => String(row.id))).size !== 8) {
+        throw new Error('PARTIAL_STANDINGS_PROJECTION_INVALID_DURING_REBUILD');
+      }
+      tx.set(tableRef, {
+        stats: Object.fromEntries(rebuiltRows.map(row => [String(row.id), row])),
+        updatedAt: FieldValue.serverTimestamp(),
+        standingsEngine: 'stage3a5-finished-matches-rebuild',
+      }, { merge: true });
+    });
   }
-  await writes.commit();
 
   return { success: true, tables: pendingWrites.length, skippedTables: 0, diagnostics: [], finishedMatches: finishedMatchDocs.length };
 }
