@@ -18,6 +18,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  root-production-build:
+    name: Main application TypeScript and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+      GCLOUD_PROJECT: demo-forge-rivals-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Validate main application TypeScript
+        run: npm run typecheck
+      - name: Build main application for production
+        run: npm run build
+
   hero-draft-side-order:
     runs-on: ubuntu-latest
     timeout-minutes: 10
