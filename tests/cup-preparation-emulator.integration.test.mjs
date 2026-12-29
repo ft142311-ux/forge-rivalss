@@ -30,6 +30,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   const configRef = db.collection('system_v1').doc('season_config');
   const matchIdSequenceRef = db.collection('system_v1').doc('match_id_sequence_v1');
   const cupRef = db.collection('cup_pyramid_v1').doc(`cup_s${season}_lALPHA`);
+  const cupCycleLeaseRef = db.collection('cup_cycle_leases_v1').doc(cupRef.id);
   const generationProbeCupRef = db.collection('cup_pyramid_v1').doc('cup_s3_lALPHA');
   const humanCreatedAt = '2026-11-01T00:00:00.000Z';
   const tableRefs = [];
@@ -49,7 +50,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
 
   t.after(async () => {
     const batch = db.batch();
-    [configRef, cupRef, generationProbeCupRef, ...tableRefs, ...fixtureRefs, ...playerRefs, ...participantSnapshotRefs, ...economyRefs].forEach(ref => batch.delete(ref));
+    [configRef, cupRef, cupCycleLeaseRef, generationProbeCupRef, ...tableRefs, ...fixtureRefs, ...playerRefs, ...participantSnapshotRefs, ...economyRefs].forEach(ref => batch.delete(ref));
     await batch.commit().catch(() => undefined);
     const app = getApps().find(candidate => candidate.name === '[DEFAULT]');
     if (app) await deleteApp(app).catch(() => undefined);
@@ -381,6 +382,10 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     ]);
     assert.equal([advanced.advanced, duplicate.advanced].reduce((sum, value) => sum + Number(value || 0), 0), 1,
       JSON.stringify({ round, advanced, duplicate }));
+    // A new loop iteration represents a later scheduler tick. Clear the
+    // post-release cooldown in this isolated test so the next round can run
+    // immediately without weakening the production concurrency guard.
+    await cupCycleLeaseRef.delete();
 
     // The Cup worker must resolve every due fixture through Match Core, not
     // merely accept externally seeded winners. This also creates the real
@@ -442,6 +447,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   economyRefs.push(db.collection('economy_transactions').doc(`pyramid_cup_S${season}_finalist_${finalistId}`));
   // Legacy integer-string balances are accepted by the Cup settlement reader.
   await db.collection('players_v14').doc(humanUid).update({ credits: '1000000' });
+  await cupCycleLeaseRef.delete();
   const completed = await runPyramidCupCycle();
   assert.equal(completed.completed, true, JSON.stringify(completed));
   const finalFixture = (await finalRef.get()).data();
@@ -511,6 +517,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     ],
   };
   await db.collection('players_v14').doc(humanUid).set(championWithCorruptedCupTrophy);
+  await cupCycleLeaseRef.delete();
   const resumedFinalization = await runPyramidCupCycle();
   assert.equal(resumedFinalization.completed, true, JSON.stringify(resumedFinalization));
   const resumedCup = (await cupRef.get()).data();
@@ -535,6 +542,7 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     championPrize: completedCup.championPrize,
     finalistPrize: completedCup.finalistPrize,
   };
+  await cupCycleLeaseRef.delete();
   const retryCycle = await runPyramidCupCycle();
   assert.equal(retryCycle.completed, true);
   assert.equal(retryCycle.advanced, 0);
