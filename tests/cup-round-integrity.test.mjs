@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../src/app/actions/cup-engine.ts', import.meta.url), 'utf8');
 
 test('Pyramid Cup validates canonical opening membership and every prior winner before fixture repair', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
+  const start = source.indexOf('async function runPyramidCupCycleUnlocked');
   const openingGuard = source.indexOf('isCanonicalPyramidCupOpeningField(', start);
   const progressionGuard = source.indexOf('isPyramidCupRoundProgressionValid(', start);
   const failure = source.indexOf('CUP_BRACKET_INTEGRITY_FAILED', start);
@@ -38,7 +38,7 @@ test('Cup prize settlement replays the exact credited amount from a matching led
 
 
 test('Pyramid Cup reports unfinished fixtures without a valid schedule timestamp as integrity failures', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
+  const start = source.indexOf('async function runPyramidCupCycleUnlocked');
   const end = source.indexOf('export async function ', start + 1);
   const cycle = source.slice(start, end > start ? end : undefined);
   assert.match(cycle, /let undatedUnfinished = 0/);
