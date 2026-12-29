@@ -63,7 +63,7 @@ const TacticalProfileSchema = z.object({
   draftPreferences: z.object({
     preferredHeroes: z.array(z.string().trim().min(1).max(64)).max(5).optional(),
     bannedHeroes: z.array(z.string().trim().min(1).max(64)).max(2).optional(),
-    rolePreferences: z.record(z.array(z.string().trim().min(1).max(64)).max(20)).optional(),
+    rolePreferences: z.record(z.string(), z.array(z.string().trim().min(1).max(64)).max(20)).optional(),
   }).strict().optional(),
 }).strict();
 
