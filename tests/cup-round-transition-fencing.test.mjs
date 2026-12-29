@@ -52,7 +52,7 @@ test('cup round state commits only when the persisted round still matches the wo
 });
 
 test('cup waiting, advancing and final branches use the fenced state commit', () => {
-  const start = source.indexOf('export async function runPyramidCupCycle');
+  const start = source.indexOf('async function runPyramidCupCycleUnlocked');
   const cycle = source.slice(start);
   assert.match(cycle, /commitCupRoundState\(db, cup\.ref, round, pairings\)/);
   assert.match(cycle, /commitCupRoundTransition\([\s\S]*?round, pairings, nextRound, nextPairs/);
@@ -82,7 +82,7 @@ test('existing next-round cup fixtures must match the complete immutable match c
 
 
 test('Cup progression rejects foreign winners and requires the final result before prize settlement', () => {
-  const cycle = source.slice(source.indexOf('export async function runPyramidCupCycle'));
+  const cycle = source.slice(source.indexOf('async function runPyramidCupCycleUnlocked'));
   assert.match(cycle, /isCanonicalFinishedCupMatchResult\(match, round, homeId, awayId\)/);
   assert.match(cycle, /throw new Error\('CUP_MATCH_RESULT_INVALID'\)/);
   assert.match(cycle, /throw new Error\('CUP_FINAL_RESULT_INVALID'\)/);
