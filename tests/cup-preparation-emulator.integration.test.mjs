@@ -385,7 +385,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     // A new loop iteration represents a later scheduler tick. Clear the
     // post-release cooldown in this isolated test so the next round can run
     // immediately without weakening the production concurrency guard.
-    await cupCycleLeaseRef.delete();
 
     // The Cup worker must resolve every due fixture through Match Core, not
     // merely accept externally seeded winners. This also creates the real
@@ -447,7 +446,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   economyRefs.push(db.collection('economy_transactions').doc(`pyramid_cup_S${season}_finalist_${finalistId}`));
   // Legacy integer-string balances are accepted by the Cup settlement reader.
   await db.collection('players_v14').doc(humanUid).update({ credits: '1000000' });
-  await cupCycleLeaseRef.delete();
   const completed = await runPyramidCupCycle();
   assert.equal(completed.completed, true, JSON.stringify(completed));
   const finalFixture = (await finalRef.get()).data();
@@ -499,7 +497,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
   // the recipient-profile guard, even though the credits were already posted.
   await cupRef.update({ status: 'active' });
   await db.collection('players_v14').doc(humanUid).delete();
-  await cupCycleLeaseRef.delete();
   await assert.rejects(
     () => runPyramidCupCycle(),
     /CUP_PRIZE_RECIPIENT_PROFILE_MISSING/,
@@ -518,7 +515,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     ],
   };
   await db.collection('players_v14').doc(humanUid).set(championWithCorruptedCupTrophy);
-  await cupCycleLeaseRef.delete();
   const resumedFinalization = await runPyramidCupCycle();
   assert.equal(resumedFinalization.completed, true, JSON.stringify(resumedFinalization));
   const resumedCup = (await cupRef.get()).data();
@@ -543,7 +539,6 @@ test('prepared Season 2 receives its complete Pyramid Cup before publication in 
     championPrize: completedCup.championPrize,
     finalistPrize: completedCup.finalistPrize,
   };
-  await cupCycleLeaseRef.delete();
   const retryCycle = await runPyramidCupCycle();
   assert.equal(retryCycle.completed, true);
   assert.equal(retryCycle.advanced, 0);
@@ -735,7 +730,6 @@ test('a required Pyramid Cup missing after its initialization window fails close
   assert.equal((await cupRef.get()).exists, false);
 
   await configRef.update({ pyramidCupReady: true });
-  await cupCycleLeaseRef.delete();
   const missingActiveCup = await runPyramidCupCycle();
   assert.equal(missingActiveCup.integrityFailed, true, JSON.stringify(missingActiveCup));
   assert.equal(missingActiveCup.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
@@ -743,7 +737,6 @@ test('a required Pyramid Cup missing after its initialization window fails close
   assert.equal((await cupRef.get()).exists, false);
 
   await configRef.update(seasonWindow(15));
-  await cupCycleLeaseRef.delete();
   const missingOffseasonCup = await runPyramidCupCycle();
   assert.equal(missingOffseasonCup.integrityFailed, true, JSON.stringify(missingOffseasonCup));
   assert.equal(missingOffseasonCup.reason, 'CUP_INITIALIZATION_WINDOW_MISSED');
@@ -751,7 +744,6 @@ test('a required Pyramid Cup missing after its initialization window fails close
   assert.equal((await cupRef.get()).exists, false);
 
   await configRef.update(seasonWindow(13));
-  await cupCycleLeaseRef.delete();
   const recoverableWindow = await runPyramidCupCycle();
   assert.equal(recoverableWindow.waitingForLeague, true, JSON.stringify(recoverableWindow));
   assert.notEqual(recoverableWindow.integrityFailed, true);
