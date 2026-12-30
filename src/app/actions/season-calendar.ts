@@ -1100,7 +1100,7 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
     const missingFixtureKeys = missingFixtures.map((match: any) => buildMatchFixtureKey('league', [
       seasonNumber, LEAGUE_ID, tier, group,
       Number(match.tour), Number(match.homeRank), Number(match.awayRank),
-    ]));
+    ], typeof current.competitionGeneration === 'string' ? current.competitionGeneration : undefined));
     const allocations = missingFixtureKeys.length
       ? await allocateNumericMatchIds(db, missingFixtureKeys.map((fixtureKey: string) => ({ fixtureKey })))
       : [];
@@ -1110,7 +1110,7 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       const fixtureKey = buildMatchFixtureKey('league', [
         seasonNumber, LEAGUE_ID, tier, group,
         Number(match.tour), Number(match.homeRank), Number(match.awayRank),
-      ]);
+      ], typeof current.competitionGeneration === 'string' ? current.competitionGeneration : undefined);
       const existing = existingByFixtureKey.get(fixtureKey);
       const matchId = existing?.id || allocationByFixtureKey.get(fixtureKey);
       if (existing && !/^[1-9][0-9]*$/.test(existing.id)) {
