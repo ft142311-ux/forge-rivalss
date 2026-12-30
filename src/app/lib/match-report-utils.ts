@@ -21,7 +21,10 @@ export function hasValidClubCreatedAt(profileCreatedAt: any): boolean {
 
 export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): boolean {
   const createdAt = timestampToMillis(profileCreatedAt);
-  if (!Number.isFinite(createdAt) || createdAt <= 0) return false;
+  // Missing legacy profile timestamps must not block explicit UID-addressed
+  // reports. Rank-addressed compatibility paths separately require a valid
+  // club creation timestamp before calling this helper.
+  if (!Number.isFinite(createdAt) || createdAt <= 0) return true;
 
   // Scheduled kickoff is authoritative for legacy fixtures: a stale match
   // resolved after registration must not become part of the new club lifetime.
