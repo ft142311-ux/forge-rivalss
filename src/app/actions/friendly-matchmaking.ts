@@ -320,6 +320,8 @@ export async function respondFriendlyChallengeAction(
       matchType: 'friendly',
       status: 'scheduled',
       hostId: uid,
+      homeClubCreatedAtMs: timestampToMillis(hostData.createdAt),
+      awayClubCreatedAtMs: timestampToMillis(challengerData.createdAt),
       hostName: normalizeName(hostData.clubName || hostData.displayName),
       hostLogo: hostData.clubLogo || null,
       challengerId,
