@@ -4,7 +4,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
-import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 
 /** A match may carry both legacy club IDs and explicit manager UID fields. */
@@ -88,7 +88,8 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
     found = true;
     const match: any = copy.snap.data() || {};
     if (getMatchReportCopyKey(copy.collectionName, id, match) === null) continue;
-    if (!profile || !isMatchWithinClubLifetime(match, profile.createdAt)) continue;
+    if (!profile || !isMatchWithinClubLifetime(match, profile.createdAt) ||
+        (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, true))) continue;
 
     const participant = isMatchReportParticipant(match, uid);
     const rankParticipant = !participant && hasValidClubCreatedAt(profile.createdAt)
@@ -173,7 +174,8 @@ export async function markMatchViewedAction(idToken: string, matchId: string, re
         if (!snap?.exists) continue;
         const match = snap.data() || {};
         if (getMatchReportCopyKey(candidates[index].collectionName, id, match) === null) continue;
-        if (!isMatchWithinClubLifetime(match, profile.createdAt)) continue;
+        if (!isMatchWithinClubLifetime(match, profile.createdAt) ||
+            (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, true))) continue;
 
         const participant = isMatchReportParticipant(match, uid);
         const rankParticipant = !participant && hasValidClubCreatedAt(profile.createdAt)
@@ -288,6 +290,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
     const finished = isMatchReportFinished(raw);
     if ((!participant && !rankParticipant) || !finished ||
         !isMatchWithinClubLifetime(raw, profile.createdAt) ||
+        (participant && !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt, true)) ||
         raw.seen === true || raw.reportStatus === 'viewed') return [];
     return [serializeMatchReport({ ...raw, id: doc.id, type: 'league' })];
   }).sort((left: any, right: any) => {
