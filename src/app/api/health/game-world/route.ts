@@ -71,7 +71,7 @@ export async function GET() {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error: any) {
-    console.error('[GAME_WORLD_HEALTH_CHECK_FAILED]', error);
+    console.error('[WORLD HEALTH CHECK FAILED]:', error);
     return NextResponse.json({
       status: 'DEGRADED',
       error: 'WORLD_HEALTH_UNAVAILABLE',
