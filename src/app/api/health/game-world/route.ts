@@ -36,7 +36,7 @@ export async function GET() {
           const group = index - firstGroupIndex + 1;
           return matchQuery
             .where('level', '==', level)
-            .where('groupId', '==', String(group))
+            .where('groupId', '==', group)
             .count()
             .get();
         }),
