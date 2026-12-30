@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const store = readFileSync(new URL('../src/app/lib/store.tsx', import.meta.url), 'utf8');
+const setup = readFileSync(new URL('../src/app/setup/page.tsx', import.meta.url), 'utf8');
 
 test('profile listener receives metadata-only transitions from cache to server', () => {
   assert.match(store, /onSnapshot\(playerRef, \{ includeMetadataChanges: true \}/);
@@ -25,4 +26,14 @@ test('a server-confirmed missing profile clears cached club state and leaves the
   assert.match(branch, /\.\.\.DEFAULT_STATE/);
   assert.match(branch, /isTeamLoaded: false/);
   assert.match(branch, /isInitialSyncDone: true/);
+});
+
+test('registration API version is validated before profile fetch and client hydration', () => {
+  const versionGate = setup.indexOf("if (result.version !== 'v170')");
+  const profileFetch = setup.indexOf("fetchSetupStage('/api/player/profile'");
+  const clientHydration = setup.indexOf('saveToLocal({', profileFetch);
+
+  assert.ok(versionGate >= 0, 'registration API version gate must exist');
+  assert.ok(profileFetch > versionGate, 'profile fetch must happen after the version gate');
+  assert.ok(clientHydration > profileFetch, 'client state hydration must happen after the profile fetch');
 });
