@@ -781,6 +781,8 @@ async function resolveTournamentMatch(db: any, tournamentId: string, matchId: st
         stage: String(m.stage || ''),
         homeId: home.id,
         awayId: away.id,
+        homeClubCreatedAtMs: home.clubCreatedAtMs ?? null,
+        awayClubCreatedAtMs: away.clubCreatedAtMs ?? null,
         homeName: home.name,
         awayName: away.name,
         homeLogo: home.clubLogo || home.logo || null,
