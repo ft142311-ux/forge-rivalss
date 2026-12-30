@@ -121,6 +121,11 @@ export default function SetupPage() {
       if (!response.ok || !result?.success) {
         throw new Error(typeof result?.error === 'string' ? result.error : 'CLUB_INITIALIZATION_FAILED');
       }
+      // Reject a stale registration server before hydrating client state.
+      if (result.version !== 'v170') {
+        console.error("[SETUP] Outdated function version detected:", result.version);
+        throw new Error("REGISTRATION_FUNCTION_OUTDATED");
+      }
       console.log("[SETUP] Server response:", result);
 
       // Registration is committed with Firebase Admin. Hydrate the initial
@@ -160,12 +165,6 @@ export default function SetupPage() {
         credits: Number(profileResult.profile.credits),
         crystals: Number(profileResult.profile.crystals),
       } as any);
-
-      // Проверка версии серверного registration endpoint
-      if (result.version !== 'v170') {
-        console.error("[SETUP] Outdated function version detected:", result.version);
-        throw new Error("REGISTRATION_FUNCTION_OUTDATED");
-      }
 
       if (!result.success) {
         throw new Error(result.error || "REGISTRATION_FAILED");
