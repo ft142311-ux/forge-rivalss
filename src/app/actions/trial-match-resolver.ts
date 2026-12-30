@@ -100,6 +100,7 @@ export async function createTrialMatchAction(idToken: string, requestId: string)
       matchType: 'trial',
       isTrial: true,
       clubCreatedAtMs,
+      homeClubCreatedAtMs: clubCreatedAtMs,
       status: 'finished',
       isFinished: true,
       bestOf: 2,
