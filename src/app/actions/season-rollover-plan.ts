@@ -215,6 +215,7 @@ export function resolveRolloverPlanPruneIds(
   }
   let targetFound = false;
   const seen = new Set<number>();
+  const pruneIds: string[] = [];
   for (const item of plans) {
     const match = /^S([1-9]\d*)$/.exec(String(item.id || ''));
     const season = match ? Number(match[1]) : NaN;
@@ -224,11 +225,12 @@ export function resolveRolloverPlanPruneIds(
     }
     seen.add(season);
     if (season === targetSeason) targetFound = true;
+    else pruneIds.push(item.id);
   }
   if (!targetFound) {
     return { ready: false as const, reason: 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_HISTORY', pruneIds: [] as string[] };
   }
-  return { ready: true as const, reason: null, pruneIds: [] as string[] };
+  return { ready: true as const, reason: null, pruneIds };
 }
 
 
