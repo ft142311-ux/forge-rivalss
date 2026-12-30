@@ -92,9 +92,7 @@ export async function createOrVerifyDurableSeasonOneArchive(
     };
   }
 
-  const [tables, slots, matches, cupMatches, cupSnapshots, archiveMatches, slotHistory, marketLots,
-    effectsLeague, effectsCup, economyLeague, economyCup, economySeason, economyCupRewards,
-    consequencesLeague, consequencesCup] = await Promise.all([
+  const [tables, slots, matches, cupMatches, cupSnapshots, archiveMatches, slotHistory, marketLots] = await Promise.all([
 
     collectQuery(db.collection('league_tables_v2').where('season', '==', 1).where('version', '==', 140)),
     collectQuery(db.collection('league_slots_v1').where('season', '==', 1).where('leagueId', '==', 'ALPHA')),
