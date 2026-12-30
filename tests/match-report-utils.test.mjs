@@ -10,6 +10,7 @@ import {
   hasValidClubCreatedAt,
   isMatchReportFinished,
   isMatchReportForManager,
+  isMatchParticipantGenerationCurrent,
   isMatchWithinClubLifetime,
   shouldRejectLocalMatchReportFallback,
   normalizeMatchTimeline,
@@ -140,6 +141,42 @@ test('club lifetime cutoff rejects recycled-slot fixtures scheduled before regis
   assert.equal(hasValidClubCreatedAt(profileCreatedAt), true);
   assert.equal(hasValidClubCreatedAt({ seconds: 0, nanoseconds: 0 }), false);
   assert.equal(hasValidClubCreatedAt(null), false);
+});
+
+test('versioned match reports require the exact current participant generation', () => {
+  const createdAt = '2026-11-10T10:00:00.000Z';
+  const generation = Date.parse(createdAt);
+  const match = {
+    homeId: 'manager-1',
+    awayId: 'manager-2',
+    participantGenerationVersion: 1,
+    homeClubCreatedAtMs: generation,
+    awayClubCreatedAtMs: generation + 1,
+    startTime: '2026-11-11T10:00:00.000Z',
+  };
+
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', createdAt), true);
+  assert.equal(isMatchParticipantGenerationCurrent(match, 'manager-1', '2026-11-12T10:00:00.000Z'), false);
+  assert.equal(isMatchParticipantGenerationCurrent({ ...match, awayClubCreatedAtMs: null }, 'manager-1', createdAt), false);
+  assert.equal(isMatchParticipantGenerationCurrent({ ...match, participantGenerationVersion: 2 }, 'manager-1', createdAt), false);
+});
+
+test('legacy UID-addressed reports remain available without a profile timestamp', () => {
+  assert.equal(isMatchParticipantGenerationCurrent(
+    { homeId: 'manager-1', startTime: '2026-11-11T10:00:00.000Z' },
+    'manager-1',
+    null,
+  ), true);
+  assert.equal(isMatchParticipantGenerationCurrent(
+    {
+      homeId: 'manager-1',
+      participantGenerationVersion: 1,
+      homeClubCreatedAtMs: Date.parse('2026-11-10T10:00:00.000Z'),
+      awayClubCreatedAtMs: Date.parse('2026-11-10T10:00:00.000Z'),
+    },
+    'manager-1',
+    null,
+  ), false);
 });
 
 test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot reports', () => {
