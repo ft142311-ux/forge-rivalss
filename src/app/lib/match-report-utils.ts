@@ -48,9 +48,6 @@ export function isMatchParticipantGenerationCurrent(
   const managerId = String(uid || '').trim();
   if (!managerId) return false;
 
-  const profileCreatedAtMs = timestampToMillis(profileCreatedAt);
-  if (!Number.isFinite(profileCreatedAtMs) || profileCreatedAtMs <= 0) return false;
-
   const homeIds = ['homeId', 'homeUid', 'hostId'];
   const awayIds = ['awayId', 'awayUid', 'challengerId'];
   const isHome = homeIds.some((field) => String(match?.[field] ?? '').trim() === managerId);
@@ -58,8 +55,14 @@ export function isMatchParticipantGenerationCurrent(
   if (isHome === isAway) return false;
 
   const rawVersion = match?.participantGenerationVersion;
-  if (rawVersion !== undefined && rawVersion !== null && rawVersion !== '') {
-    if (Number(rawVersion) !== 1) return false;
+  const hasVersionedSnapshot = rawVersion !== undefined && rawVersion !== null && rawVersion !== '';
+  const rawParticipantGeneration = isHome ? match?.homeClubCreatedAtMs : match?.awayClubCreatedAtMs;
+  const hasParticipantSnapshot = rawParticipantGeneration !== undefined && rawParticipantGeneration !== null;
+  const profileCreatedAtMs = timestampToMillis(profileCreatedAt);
+
+  if (hasVersionedSnapshot) {
+    if (Number(rawVersion) !== 1 ||
+        !Number.isFinite(profileCreatedAtMs) || profileCreatedAtMs <= 0) return false;
     const homeGeneration = Number(match?.homeClubCreatedAtMs);
     const awayGeneration = Number(match?.awayClubCreatedAtMs);
     if (!Number.isFinite(homeGeneration) || homeGeneration <= 0 ||
@@ -68,8 +71,8 @@ export function isMatchParticipantGenerationCurrent(
     return participantGeneration === profileCreatedAtMs;
   }
 
-  const rawParticipantGeneration = isHome ? match?.homeClubCreatedAtMs : match?.awayClubCreatedAtMs;
-  if (rawParticipantGeneration !== undefined && rawParticipantGeneration !== null) {
+  if (hasParticipantSnapshot) {
+    if (!Number.isFinite(profileCreatedAtMs) || profileCreatedAtMs <= 0) return false;
     const participantGeneration = Number(rawParticipantGeneration);
     if (!Number.isFinite(participantGeneration) || participantGeneration !== profileCreatedAtMs) return false;
   }
