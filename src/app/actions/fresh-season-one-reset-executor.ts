@@ -324,7 +324,7 @@ async function verifyFreshSeasonOne(db: any) {
     const fixtureKey = buildMatchFixtureKey('league', [
       1, 'ALPHA', Number(data.level), Number(data.groupId || data.group),
       Number(data.tour), Number(data.homeRank), Number(data.awayRank),
-    ]);
+    ], typeof config.competitionGeneration === 'string' ? config.competitionGeneration : undefined);
     if (!/^[1-9][0-9]*$/.test(doc.id) || data.id !== doc.id ||
         data.matchId !== doc.id || data.fixtureKey !== fixtureKey) {
       throw new Error('FRESH_SEASON_ONE_LEAGUE_MATCH_IDENTITY_INVALID');
@@ -338,7 +338,7 @@ async function verifyFreshSeasonOne(db: any) {
     const fixtureKey = buildMatchFixtureKey('pyramid-cup', [
       CUP_ID, 1, 1, Number(pairing?.index),
       String(pairing?.home?.id || ''), String(pairing?.away?.id || ''),
-    ]);
+    ], typeof config.competitionGeneration === 'string' ? config.competitionGeneration : undefined);
     const fixture = cupFixtureById.get(matchId) as Record<string, any> | undefined;
     if (!/^[1-9][0-9]*$/.test(matchId) || !fixture || fixture.id !== matchId ||
         fixture.matchId !== matchId || fixture.fixtureKey !== fixtureKey ||
