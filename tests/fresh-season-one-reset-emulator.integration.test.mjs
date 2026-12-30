@@ -415,10 +415,16 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   const currentLeagueMatches = await db.collection('matches_v2').where('season', '==', 1).get();
   const currentNumericMatchId = currentLeagueMatches.docs.find(doc => /^[1-9][0-9]*$/.test(doc.id))?.id;
   assert.ok(currentNumericMatchId, 'fresh league fixtures must use numeric public Match IDs');
+  const currentCupMatches = await db.collection('cup_matches').where('cupId', '==', CUP_ID).get();
+  const currentNumericCupMatchId = currentCupMatches.docs.find(doc => /^[1-9][0-9]*$/.test(doc.id))?.id;
+  assert.ok(currentNumericCupMatchId, 'fresh Cup fixtures must use numeric public Match IDs');
   await Promise.all([
     db.collection('match_player_effects_v1').doc('current-world-effect').set({ matchId: currentNumericMatchId }),
     db.collection('economy_transactions').doc('current-world-revenue').set({ referenceId: currentNumericMatchId, type: 'MATCH_REVENUE' }),
     db.collection('match_consequence_receipts').doc('current-world-consequence').set({ matchId: currentNumericMatchId }),
+    db.collection('match_player_effects_v1').doc('current-cup-effect').set({ matchId: currentNumericCupMatchId }),
+    db.collection('economy_transactions').doc('current-cup-revenue').set({ referenceId: currentNumericCupMatchId, type: 'MATCH_REVENUE' }),
+    db.collection('match_consequence_receipts').doc('current-cup-consequence').set({ matchId: currentNumericCupMatchId }),
   ]);
 
   let restoreOwnershipChecks = 0;
@@ -446,6 +452,14 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   );
   assert.equal(restoredWorld.success, true);
   assert.equal(restoredWorld.restoredDocuments, durableArchive.sourceCount);
+  for (const [collection, id] of [
+    ['match_player_effects_v1', 'current-cup-effect'],
+    ['economy_transactions', 'current-cup-revenue'],
+    ['match_consequence_receipts', 'current-cup-consequence'],
+  ]) {
+    assert.equal((await db.collection(collection).doc(id).get()).exists, false,
+      'restore must remove side effects linked to current numeric Cup Match IDs before restoring the archive');
+  }
   const restoredConfig = (await db.collection('system_v1').doc('season_config').get()).data();
   assert.equal(restoredConfig.worldReady, true);
   assert.notEqual(restoredConfig.stagingSeasonOneResetInProgress, true);
