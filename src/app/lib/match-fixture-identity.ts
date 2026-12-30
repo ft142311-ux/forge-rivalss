@@ -8,6 +8,7 @@
 export function buildMatchFixtureKey(
   namespace: string,
   identityParts: readonly (string | number)[],
+  competitionGeneration?: string,
 ): string {
   if (typeof namespace !== 'string' || !namespace.trim()) {
     throw new Error('MATCH_FIXTURE_NAMESPACE_INVALID');
@@ -29,8 +30,13 @@ export function buildMatchFixtureKey(
     return part;
   });
 
+  const generation = competitionGeneration === undefined ? null : String(competitionGeneration).trim();
+  if (competitionGeneration !== undefined && (!generation || generation.length > 120)) {
+    throw new Error('MATCH_FIXTURE_COMPETITION_GENERATION_INVALID');
+  }
   // JSON array encoding avoids delimiter ambiguity. Prefix versions the format.
-  const key = `fixture:v1:${JSON.stringify([namespace.trim(), ...parts])}`;
+  // Legacy worlds omit the optional generation and retain their existing keys.
+  const key = `fixture:v1:${JSON.stringify([namespace.trim(), ...(generation ? [`generation:${generation}`] : []), ...parts])}`;
   if (key.length > 500) throw new Error('MATCH_FIXTURE_KEY_TOO_LONG');
   return key;
 }
