@@ -117,15 +117,15 @@ export async function createOrVerifyDurableSeasonOneArchive(
     collectByValues(db, 'match_player_effects_v1', 'matchId', numericMatchIds),
     collectByValues(db, 'economy_transactions', 'referenceId', numericMatchIds),
     collectByValues(db, 'match_consequence_receipts', 'matchId', numericMatchIds),
-    collectQuery(db.collection('match_player_effects_v1').where('matchId', '>=', 'match_v140_S1_LALPHA_').where('matchId', '<', 'match_v140_S1_LALPHA_\\uf8ff')),
-    collectQuery(db.collection('match_player_effects_v1').where('matchId', '>=', 'cup_S1_').where('matchId', '<', 'cup_S1_\\uf8ff')),
-    collectQuery(db.collection('economy_transactions').where('referenceId', '>=', 'match_v140_S1_LALPHA_').where('referenceId', '<', 'match_v140_S1_LALPHA_\\uf8ff')),
-    collectQuery(db.collection('economy_transactions').where('referenceId', '>=', 'cup_S1_').where('referenceId', '<', 'cup_S1_\\uf8ff')),
+    collectQuery(db.collection('match_player_effects_v1').where('matchId', '>=', 'match_v140_S1_LALPHA_').where('matchId', '<', 'match_v140_S1_LALPHA_\uf8ff')),
+    collectQuery(db.collection('match_player_effects_v1').where('matchId', '>=', 'cup_S1_').where('matchId', '<', 'cup_S1_\uf8ff')),
+    collectQuery(db.collection('economy_transactions').where('referenceId', '>=', 'match_v140_S1_LALPHA_').where('referenceId', '<', 'match_v140_S1_LALPHA_\uf8ff')),
+    collectQuery(db.collection('economy_transactions').where('referenceId', '>=', 'cup_S1_').where('referenceId', '<', 'cup_S1_\uf8ff')),
     collectQuery(db.collection('economy_transactions').where('referenceId', '==', 'S1'), (doc: any) => doc.data()?.type === 'LEAGUE_SEASON_REWARD'),
     collectQuery(db.collection('economy_transactions').where('referenceId', '==', 'cup_s1_lALPHA'), (doc: any) =>
       ['PYRAMID_CUP_CHAMPION_REWARD', 'PYRAMID_CUP_FINALIST_REWARD'].includes(String(doc.data()?.type || ''))),
-    collectQuery(db.collection('match_consequence_receipts').where('matchId', '>=', 'match_v140_S1_LALPHA_').where('matchId', '<', 'match_v140_S1_LALPHA_\\uf8ff')),
-    collectQuery(db.collection('match_consequence_receipts').where('matchId', '>=', 'cup_S1_').where('matchId', '<', 'cup_S1_\\uf8ff')),
+    collectQuery(db.collection('match_consequence_receipts').where('matchId', '>=', 'match_v140_S1_LALPHA_').where('matchId', '<', 'match_v140_S1_LALPHA_\uf8ff')),
+    collectQuery(db.collection('match_consequence_receipts').where('matchId', '>=', 'cup_S1_').where('matchId', '<', 'cup_S1_\uf8ff')),
   ]);
   const profileIds = new Set<string>();
   for (const table of tables) {
