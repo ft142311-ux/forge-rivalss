@@ -1073,7 +1073,7 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       const fixtureKey = buildMatchFixtureKey('league', [
         seasonNumber, LEAGUE_ID, tier, group,
         Number(data.tour), Number(data.homeRank), Number(data.awayRank),
-      ]);
+      ], typeof current.competitionGeneration === 'string' ? current.competitionGeneration : undefined);
       if (data.fixtureKey && String(data.fixtureKey) !== fixtureKey) {
         throw new Error('LEAGUE_EXISTING_FIXTURE_KEY_MISMATCH');
       }
@@ -1094,7 +1094,7 @@ async function buildSeasonCalendar(lease: BuildLease, pristineFirstWorld = false
       const fixtureKey = buildMatchFixtureKey('league', [
         seasonNumber, LEAGUE_ID, tier, group,
         Number(match.tour), Number(match.homeRank), Number(match.awayRank),
-      ]);
+      ], typeof current.competitionGeneration === 'string' ? current.competitionGeneration : undefined);
       return !existingByFixtureKey.has(fixtureKey);
     });
     const missingFixtureKeys = missingFixtures.map((match: any) => buildMatchFixtureKey('league', [
