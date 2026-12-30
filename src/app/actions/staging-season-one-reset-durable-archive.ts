@@ -225,6 +225,20 @@ export async function createOrVerifyDurableSeasonOneArchive(
 }
 
 
+async function deleteArchiveByValues(db: any, collectionName: string, field: string, values: string[], assertOwnership?: () => Promise<void>) {
+  const unique = [...new Set(values.map(value => String(value)).filter(value => /^[1-9][0-9]*$/.test(value)))];
+  let deleted = 0;
+  for (let index = 0; index < unique.length; index += 30) {
+    await assertOwnership?.();
+    deleted += await deleteArchiveQuery(
+      db,
+      db.collection(collectionName).where(field, 'in', unique.slice(index, index + 30)),
+      assertOwnership,
+    );
+  }
+  return deleted;
+}
+
 async function deleteArchiveQuery(db: any, query: any, assertOwnership?: () => Promise<void>) {
   const snap = await query.get();
   for (let offset = 0; offset < snap.docs.length; offset += 350) {
@@ -305,6 +319,17 @@ export async function restoreSeasonOneFromDurableArchive(
     await assertOwnership?.();
     await deleteArchiveQuery(db, query, assertOwnership);
   }
+  // Numeric Match IDs are the canonical linkage in the current world. Remove
+  // their side effects before restoring the archived pre-reset documents.
+  const currentCupMatches = await db.collection('cup_matches').where('cupId', '==', 'cup_s1_lALPHA').get();
+  const currentNumericMatchIds = [...new Set([
+    ...disposableMatches.map((doc: any) => String(doc.id)),
+    ...currentCupMatches.docs.map((doc: any) => String(doc.id)),
+  ].filter(id => /^[1-9][0-9]*$/.test(id)))];
+  await deleteArchiveByValues(db, 'match_player_effects_v1', 'matchId', currentNumericMatchIds, assertOwnership);
+  await deleteArchiveByValues(db, 'economy_transactions', 'referenceId', currentNumericMatchIds, assertOwnership);
+  await deleteArchiveByValues(db, 'match_consequence_receipts', 'matchId', currentNumericMatchIds, assertOwnership);
+
   const seasonRewards = await db.collection('economy_transactions').where('referenceId', '==', 'S1').get();
   const cupRewards = await db.collection('economy_transactions').where('referenceId', '==', 'cup_s1_lALPHA').get();
   const rewardDocs = [
