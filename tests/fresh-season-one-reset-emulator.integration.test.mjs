@@ -273,6 +273,14 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.equal((await db.collection('match_player_effects_v1').doc('old-numeric-effect').get()).data().matchId, '9001');
   assert.equal((await db.collection('economy_transactions').doc('old-numeric-revenue').get()).data().referenceId, '9001');
   assert.equal((await db.collection('match_consequence_receipts').doc('old-numeric-consequence').get()).data().matchId, '9001');
+  for (const [collection, document] of [
+    ['match_player_effects_v1', 'current-world-effect'],
+    ['economy_transactions', 'current-world-revenue'],
+    ['match_consequence_receipts', 'current-world-consequence'],
+  ]) {
+    assert.equal((await db.collection(collection).doc(document).get()).exists, false,
+      `current-world numeric side effect ${document} must be removed before archive restore`);
+  }
   assert.equal((await db.collection('staging_season_one_reset_archives_v1').doc(failedJournal.resetId).get()).exists, false);
   for (const [humanId, profile] of oldHumanProfiles) {
     await db.collection('players_v14').doc(humanId).set(profile);
@@ -403,6 +411,15 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   );
   assert.equal((await db.collection('system_v1').doc('season_config').get()).data().worldReady, true);
   await configArchiveDoc.ref.set(originalArchivedConfig);
+
+  const currentLeagueMatches = await db.collection('matches_v2').where('season', '==', 1).get();
+  const currentNumericMatchId = currentLeagueMatches.docs.find(doc => /^[1-9][0-9]*$/.test(doc.id))?.id;
+  assert.ok(currentNumericMatchId, 'fresh league fixtures must use numeric public Match IDs');
+  await Promise.all([
+    db.collection('match_player_effects_v1').doc('current-world-effect').set({ matchId: currentNumericMatchId }),
+    db.collection('economy_transactions').doc('current-world-revenue').set({ referenceId: currentNumericMatchId, type: 'MATCH_REVENUE' }),
+    db.collection('match_consequence_receipts').doc('current-world-consequence').set({ matchId: currentNumericMatchId }),
+  ]);
 
   let restoreOwnershipChecks = 0;
   await assert.rejects(
