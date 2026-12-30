@@ -399,6 +399,10 @@ async function commitCupRoundTransition(
     if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
       throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
     }
+    const currentGeneration = typeof resetState.competitionGeneration === 'string' && resetState.competitionGeneration.trim()
+      ? resetState.competitionGeneration.trim()
+      : undefined;
+    if (currentGeneration !== competitionGeneration) throw new Error('CUP_COMPETITION_GENERATION_CHANGED');
     const cupSnap = await tx.get(cupRef);
     if (!cupSnap.exists) throw new Error('CUP_NOT_FOUND_DURING_ROUND_TRANSITION');
     const current = cupSnap.data() || {};
