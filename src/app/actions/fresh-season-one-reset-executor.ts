@@ -246,6 +246,7 @@ async function rebuildLeagueIdentity(db: any, now: Date, assertOwnership?: () =>
 async function configureAndBuildCalendar(
   db: any,
   target: ResetJournal['target'],
+  resetId: string,
   assertOwnership?: () => Promise<void>,
 ) {
   await assertOwnership?.();
@@ -254,6 +255,7 @@ async function configureAndBuildCalendar(
     phase: 'REGULAR_SEASON',
     worldReady: false,
     worldGeneration: 'CLEAN_S1_V1',
+    competitionGeneration: resetId,
     seasonStart: target.seasonStart,
     nextSeasonStart: target.nextSeasonStart,
     calendarRevision: 0,
@@ -415,7 +417,7 @@ export async function executeFreshSeasonOneReset(db: any, target: ResetJournal['
     }
     if (step <= 2) {
       await assertLease(db, token);
-      const calendar = await configureAndBuildCalendar(db, target, () => assertLease(db, token));
+      const calendar = await configureAndBuildCalendar(db, target, journal.resetId, () => assertLease(db, token));
       await saveStep(db, token, 2, {
         calendarMatches: Number(calendar.totalExpectedMatches || 840),
         calendarWorldReady: calendar.worldReady === true ? 1 : 0,
