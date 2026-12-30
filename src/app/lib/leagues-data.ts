@@ -89,6 +89,20 @@ export function generateSeasonCalendar(teams: any[], seasonNumber: number, leagu
   const n = TEAMS_PER_GROUP;
   const matches = [];
   const pool = Array.from({ length: n }, (_, i) => i);
+
+  // Snapshot human club generations into each fixture. Bot slots deliberately
+  // have no generation marker; legacy lifetime validation remains applicable.
+  const generationOf = (team: any): number | null => {
+    const value = Number(team?.clubCreatedAtMs);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  };
+  const withParticipantGenerations = (match: any, home: any, away: any) => {
+    const homeGeneration = generationOf(home);
+    const awayGeneration = generationOf(away);
+    if (homeGeneration !== null) match.homeClubCreatedAtMs = homeGeneration;
+    if (awayGeneration !== null) match.awayClubCreatedAtMs = awayGeneration;
+    return match;
+  };
   
   for (let round = 0; round < n - 1; round++) {
     for (let i = 0; i < n / 2; i++) {
@@ -99,7 +113,7 @@ export function generateSeasonCalendar(teams: any[], seasonNumber: number, leagu
 
       // Первый круг (туры 1-7)
       const day1 = round + 1;
-      matches.push({
+      matches.push(withParticipantGenerations({
         tour: day1,
         day: day1,
         season: seasonNumber,
@@ -117,11 +131,11 @@ export function generateSeasonCalendar(teams: any[], seasonNumber: number, leagu
         isProcessing: false,
         scoreA: 0,
         scoreB: 0
-      });
+      }, home, away));
 
       // Второй круг (туры 8-14)
       const day2 = round + 8;
-      matches.push({
+      matches.push(withParticipantGenerations({
         tour: day2,
         day: day2,
         season: seasonNumber,
@@ -139,7 +153,7 @@ export function generateSeasonCalendar(teams: any[], seasonNumber: number, leagu
         isProcessing: false,
         scoreA: 0,
         scoreB: 0
-      });
+      }, away, home));
     }
     const last = pool.pop()!;
     pool.splice(1, 0, last);
