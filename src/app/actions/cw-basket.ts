@@ -8,6 +8,7 @@ import { requireServerActor } from '@/lib/server-auth';
 import { MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { allocateNumericMatchIds } from '@/app/lib/match-id-allocator';
 import { buildCwBasketFixtureKey } from '@/app/lib/match-fixture-identity';
+import { timestampToMillis } from '@/app/lib/timestamp-utils';
 
 const CW_QUEUE_TTL_MS = 5 * 60 * 1000;
 const CW_MATCH_DELAY_MS = 15 * 60 * 1000;
@@ -256,6 +257,8 @@ export async function joinCwBasketQueueAction(idToken: string) {
       source: 'cw-basket',
       status: 'scheduled',
       hostId: selected!.id,
+      homeClubCreatedAtMs: timestampToMillis(freshCandidateProfile.createdAt),
+      awayClubCreatedAtMs: timestampToMillis(freshOwnProfile.createdAt),
       hostName: opponentName,
       hostLogo: freshCandidateProfile.clubLogo || null,
       challengerId: uid,
