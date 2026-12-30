@@ -3,6 +3,7 @@ import 'server-only';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { assertMatchDocumentId } from '@/app/lib/match-id';
+import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import { isValidMatchEconomyReceipt } from '@/app/lib/match-economy-ledger';
 import { calculateMatchEconomyFromProfile, type MatchEconomy } from '@/app/lib/match-economy-rules';
 export type { MatchEconomy } from '@/app/lib/match-economy-rules';
@@ -39,14 +40,24 @@ export async function recordMatchEconomy(
       throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
     }
     if (!playerSnap.exists) throw new Error('PLAYER_NOT_FOUND');
+
+    const player = playerSnap.data() || {};
+    const clubCreatedAtMs = timestampToMillis(player.createdAt);
+    if (!Number.isSafeInteger(clubCreatedAtMs) || clubCreatedAtMs <= 0) {
+      throw new Error('MATCH_ECONOMY_CLUB_GENERATION_INVALID');
+    }
+
     if (txSnap.exists) {
-      if (!isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount })) {
+      // Keep the legacy identity check explicit, then require the immutable receipt
+      // to match the current club generation before accepting an idempotent replay.
+      const receipt = txSnap.data();
+      if (!isValidMatchEconomyReceipt(receipt, { userId: uid, matchId, amount }) ||
+          !isValidMatchEconomyReceipt(receipt, { userId: uid, matchId, amount, clubCreatedAtMs })) {
         throw new Error('IDEMPOTENCY_KEY_REUSED');
       }
       return;
     }
 
-    const player = playerSnap.data() || {};
     const rawBalance = player.credits;
     if (rawBalance !== undefined && rawBalance !== null &&
         ((typeof rawBalance !== 'number' && typeof rawBalance !== 'string') ||
@@ -78,6 +89,7 @@ export async function recordMatchEconomy(
       referenceId: matchId,
       description: 'Official league match revenue',
       matchEconomy: economy,
+      clubCreatedAtMs,
       balanceBefore: before,
       balanceAfter: after,
       timestamp: FieldValue.serverTimestamp(),
