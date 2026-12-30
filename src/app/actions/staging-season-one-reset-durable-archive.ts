@@ -302,6 +302,9 @@ export async function restoreSeasonOneFromDurableArchive(
     disposableMatches.slice(offset, offset + 350).forEach((doc: any) => batch.delete(doc.ref));
     await batch.commit();
   }
+  // Capture current Cup IDs before cleanup removes the Cup documents.
+  // Their numeric IDs are needed to remove the matching side effects safely.
+  const currentCupMatches = await db.collection('cup_matches').where('cupId', '==', 'cup_s1_lALPHA').get();
   const cleanupQueries = [
     db.collection('cup_matches').where('cupId', '==', 'cup_s1_lALPHA'),
     db.collection('market_v7'),
@@ -321,7 +324,6 @@ export async function restoreSeasonOneFromDurableArchive(
   }
   // Numeric Match IDs are the canonical linkage in the current world. Remove
   // their side effects before restoring the archived pre-reset documents.
-  const currentCupMatches = await db.collection('cup_matches').where('cupId', '==', 'cup_s1_lALPHA').get();
   const currentNumericMatchIds = [...new Set([
     ...disposableMatches.map((doc: any) => String(doc.id)),
     ...currentCupMatches.docs.map((doc: any) => String(doc.id)),
