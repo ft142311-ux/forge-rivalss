@@ -51,8 +51,8 @@ export async function recordMatchEconomy(
       // Keep the legacy identity check explicit, then require the immutable receipt
       // to match the current club generation before accepting an idempotent replay.
       const receipt = txSnap.data();
-      if (!isValidMatchEconomyReceipt(receipt, { userId: uid, matchId, amount }) ||
-          !isValidMatchEconomyReceipt(receipt, { userId: uid, matchId, amount, clubCreatedAtMs })) {
+      if (!isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount }) ||
+          !isValidMatchEconomyReceipt(txSnap.data(), { userId: uid, matchId, amount, clubCreatedAtMs })) {
         throw new Error('IDEMPOTENCY_KEY_REUSED');
       }
       return;
