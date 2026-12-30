@@ -2,6 +2,14 @@ export type MatchEconomyReceiptExpectation = {
   userId: string;
   matchId: string;
   amount: number;
+  /** When supplied, the receipt must belong to this exact club generation. */
+  clubCreatedAtMs?: number;
+};
+
+export type MatchPlayerEffectReceiptExpectation = {
+  userId: string;
+  matchId: string;
+  clubCreatedAtMs: number;
 };
 
 function readReceiptInteger(value: unknown): number | null {
@@ -13,8 +21,8 @@ function readReceiptInteger(value: unknown): number | null {
 
 /**
  * A match-revenue receipt proves that its balance credit committed atomically.
- * Legacy receipts without snapshots remain valid; partial or inconsistent
- * snapshots must not suppress a retry or hide a reused idempotency key.
+ * Legacy receipts remain valid only for callers that do not request generation
+ * binding. Generation-aware callers reject missing or mismatched generations.
  */
 export function isValidMatchEconomyReceipt(
   receipt: unknown,
@@ -26,6 +34,10 @@ export function isValidMatchEconomyReceipt(
       !Number.isSafeInteger(expected.amount) || expected.amount < 0) {
     return false;
   }
+  if (expected.clubCreatedAtMs !== undefined &&
+      (!Number.isSafeInteger(expected.clubCreatedAtMs) || expected.clubCreatedAtMs <= 0)) {
+    return false;
+  }
 
   const value = receipt as Record<string, unknown>;
   if (value.userId !== expected.userId ||
@@ -33,6 +45,11 @@ export function isValidMatchEconomyReceipt(
       value.currency !== 'credits' ||
       value.type !== 'MATCH_REVENUE' ||
       readReceiptInteger(value.amount) !== expected.amount) {
+    return false;
+  }
+
+  if (expected.clubCreatedAtMs !== undefined &&
+      readReceiptInteger(value.clubCreatedAtMs) !== expected.clubCreatedAtMs) {
     return false;
   }
 
@@ -46,4 +63,23 @@ export function isValidMatchEconomyReceipt(
   if (balanceBefore === null || balanceAfter === null) return false;
   const expectedBalanceAfter = balanceBefore + expected.amount;
   return Number.isSafeInteger(expectedBalanceAfter) && balanceAfter === expectedBalanceAfter;
+}
+
+/** Player progression receipts are idempotent only within the exact club generation. */
+export function isValidMatchPlayerEffectReceipt(
+  receipt: unknown,
+  expected: MatchPlayerEffectReceiptExpectation,
+): boolean {
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return false;
+  if (typeof expected.userId !== 'string' || !expected.userId.trim() ||
+      typeof expected.matchId !== 'string' || !expected.matchId.trim() ||
+      !Number.isSafeInteger(expected.clubCreatedAtMs) || expected.clubCreatedAtMs <= 0) {
+    return false;
+  }
+
+  const value = receipt as Record<string, unknown>;
+  return value.userId === expected.userId &&
+    value.matchId === expected.matchId &&
+    value.effect === 'PLAYER_PROGRESSION' &&
+    readReceiptInteger(value.clubCreatedAtMs) === expected.clubCreatedAtMs;
 }
