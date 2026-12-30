@@ -129,6 +129,28 @@ test('unread badge rejects blank manager identities', () => {
   assert.equal(countUnreadMatchReportRecords(records, '   ', createdAt, league), 0);
 });
 
+test('unread badge rejects stale participant generations even when the fixture kickoff is current', () => {
+  const generation = createdAt.getTime();
+  const records = [
+    record(MATCH_COLLECTIONS.cup, 'stale-home-generation', {
+      homeId: uid,
+      participantGenerationVersion: 1,
+      homeClubCreatedAtMs: generation - 1,
+      awayClubCreatedAtMs: generation + 10,
+    }),
+    record(MATCH_COLLECTIONS.tournament, 'current-away-generation', {
+      awayId: uid,
+      homeClubCreatedAtMs: generation - 10,
+      awayClubCreatedAtMs: generation,
+    }),
+    record(MATCH_COLLECTIONS.friendly, 'current-host-generation', {
+      hostId: uid,
+      homeClubCreatedAtMs: generation,
+    }),
+  ];
+  assert.equal(countUnreadMatchReportRecords(records, uid, createdAt, league), 2);
+});
+
 
 test('rank-addressed legacy reports require a valid club lifetime while direct UID reports remain available', () => {
   const records = [
