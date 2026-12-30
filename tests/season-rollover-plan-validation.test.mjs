@@ -5,6 +5,7 @@ import {
   buildPromotionRelegationGroups,
   compareRecoveryRolloverPlans,
   expectedRolloverGroups,
+  resolveRolloverPlanPruneIds,
   validateRolloverPlan,
 } from '../src/app/actions/season-rollover-plan.ts';
 
@@ -164,4 +165,40 @@ test('recovery rollover comparison rejects changed persisted placements', () => 
   assert.equal(result.same, false);
   assert.equal(result.reason, 'RECOVERY_ROLLOVER_PLAN_CONTENT_CONFLICT');
   assert.equal(result.field, 'groups');
+});
+
+
+test('rollover history retention keeps every validated season decision', () => {
+  const result = resolveRolloverPlanPruneIds([
+    { id: 'S1', plan: plan({ sourceSeason: 0, targetSeason: 1 }) },
+    { id: 'S2', plan: plan({ sourceSeason: 1, targetSeason: 2 }) },
+  ], 2);
+  assert.deepEqual(result, { ready: true, reason: null, pruneIds: [] });
+});
+
+test('rollover history retention fails closed on duplicate or malformed season identity', () => {
+  const duplicate = resolveRolloverPlanPruneIds([
+    { id: 'S1', plan: plan({ sourceSeason: 0, targetSeason: 1 }) },
+    { id: 'S1', plan: plan({ sourceSeason: 0, targetSeason: 1 }) },
+    { id: 'S2', plan: plan({ sourceSeason: 1, targetSeason: 2 }) },
+  ], 2);
+  assert.equal(duplicate.ready, false);
+  assert.equal(duplicate.reason, 'ROLLOVER_PLAN_RETENTION_IDENTITY_CONFLICT');
+  assert.deepEqual(duplicate.pruneIds, []);
+
+  const malformed = resolveRolloverPlanPruneIds([
+    { id: 'S1', plan: plan({ sourceSeason: 0, targetSeason: 1, groups: {} }) },
+    { id: 'S2', plan: plan({ sourceSeason: 1, targetSeason: 2 }) },
+  ], 2);
+  assert.equal(malformed.ready, false);
+  assert.equal(malformed.reason, 'ROLLOVER_PLAN_RETENTION_IDENTITY_CONFLICT');
+  assert.deepEqual(malformed.pruneIds, []);
+});
+
+test('rollover history retention requires the active target plan', () => {
+  const result = resolveRolloverPlanPruneIds([
+    { id: 'S1', plan: plan({ sourceSeason: 0, targetSeason: 1 }) },
+  ], 2);
+  assert.equal(result.ready, false);
+  assert.equal(result.reason, 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_HISTORY');
 });
