@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { deleteApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
@@ -22,6 +23,7 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
     import('../src/app/actions/fresh-season-one-reset-executor.ts'),
   ]);
   const db = getAdminDb();
+  const { buildMatchFixtureKey } = await import('../src/app/lib/match-fixture-identity.ts');
   const app = getApps()[0];
   const auth = getAuth(app);
   const collections = [
@@ -85,7 +87,7 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   // a disposable season never resets/reuses IDs from an existing registry.
   await db.collection('system_v1').doc('match_id_sequence_v1').set({
     initialized: true,
-    nextId: '1',
+    nextId: '9002',
   });
   await db.collection('system_v1').doc('global_stats').set({ totalPlayers: 1200 });
 
@@ -162,8 +164,23 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   };
   await db.collection('market_v7').doc('legacy-s1-market-lot').set(legacyMarketLot);
 
+  // Seed a previously allocated numeric Match ID. The reset must preserve
+  // its registry reservation and continue allocating strictly above it.
+  const priorFixtureKey = buildMatchFixtureKey('league', [1, 'ALPHA', 4, 8, 14, 8, 1]);
+  const priorRegistryId = createHash('sha256').update(priorFixtureKey).digest('hex');
+  await db.collection('match_id_registry_v1').doc(priorRegistryId).set({
+    fixtureKey: priorFixtureKey, matchId: '9001', createdAt: new Date().toISOString(),
+  });
+
   // Old league fixtures and old Pyramid Cup artifacts must be removed.
-  const oldMatchWrites = [];
+  const oldMatchWrites = [{
+    ref: db.collection('matches_v2').doc('9001'),
+    data: {
+      id: '9001', matchId: '9001', fixtureKey: priorFixtureKey,
+      season: 1, version: 140, leagueId: 'ALPHA', level: 4, groupId: 8,
+      tour: 14, homeRank: 8, awayRank: 1, type: 'league', status: 'scheduled',
+    },
+  }];
   let oldMatchNumber = 0;
   for (const team of participants.filter(item => item.level === 4)) {
     oldMatchNumber++;
@@ -226,6 +243,9 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
       slotId: 'S1_LALPHA_D2_G1_R3', season: 1, leagueId: 'ALPHA', generation: 5,
     }),
     db.collection('match_player_effects_v1').doc('old-effect').set({ matchId: 'match_v140_S1_LALPHA_OLD' }),
+    db.collection('match_player_effects_v1').doc('old-numeric-effect').set({ matchId: '9001', playerId: 'old-player', generation: 1 }),
+    db.collection('economy_transactions').doc('old-numeric-revenue').set({ referenceId: '9001', type: 'MATCH_REVENUE', amount: 100 }),
+    db.collection('match_consequence_receipts').doc('old-numeric-consequence').set({ matchId: '9001', consequence: 'old-result' }),
     db.collection('economy_transactions').doc('old-league-revenue').set({ referenceId: 'match_v140_S1_LALPHA_OLD', type: 'MATCH_REVENUE' }),
     db.collection('economy_transactions').doc('old-cup-revenue').set({ referenceId: 'cup_S1_R1_M01', type: 'MATCH_REVENUE' }),
     db.collection('economy_transactions').doc('old-season-reward').set({ referenceId: 'S1', type: 'LEAGUE_SEASON_REWARD' }),
@@ -249,6 +269,10 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.equal(frozenConfig.worldReady, false);
   assert.equal(frozenConfig.stagingSeasonOneResetInProgress, true);
   assert.equal((await db.collection('matches_v2').doc('old_s1_league_1').get()).exists, true);
+  assert.equal((await db.collection('matches_v2').doc('9001').get()).data().fixtureKey, priorFixtureKey);
+  assert.equal((await db.collection('match_player_effects_v1').doc('old-numeric-effect').get()).data().matchId, '9001');
+  assert.equal((await db.collection('economy_transactions').doc('old-numeric-revenue').get()).data().referenceId, '9001');
+  assert.equal((await db.collection('match_consequence_receipts').doc('old-numeric-consequence').get()).data().matchId, '9001');
   assert.equal((await db.collection('staging_season_one_reset_archives_v1').doc(failedJournal.resetId).get()).exists, false);
   for (const [humanId, profile] of oldHumanProfiles) {
     await db.collection('players_v14').doc(humanId).set(profile);
@@ -285,16 +309,28 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.equal(result.verification.cupParticipantSnapshots, 120);
   const globalRegistry = await db.collection('match_id_registry_v1').get();
   const registryPublicIds = globalRegistry.docs.map(doc => String(doc.data()?.matchId || ''));
-  assert.equal(globalRegistry.size, 896, 'every initial league and Cup fixture must reserve one global ID');
+  assert.equal(globalRegistry.size, 897, 'the prior reservation plus all 896 new fixtures must remain registered');
   assert.ok(registryPublicIds.every(id => /^[0-9]+$/.test(id)));
-  assert.equal(new Set(registryPublicIds).size, 896, 'global public Match IDs must be unique');
+  assert.equal(new Set(registryPublicIds).size, 897, 'global public Match IDs must be unique');
+  assert.ok(registryPublicIds.includes('9001'), 'the pre-reset numeric ID reservation must survive');
+  assert.ok(registryPublicIds.filter(id => id !== '9001').every(id => BigInt(id) > 9001n),
+    'new Season 1 fixtures must allocate above every pre-reset Match ID');
   const matchSequence = (await db.collection('system_v1').doc('match_id_sequence_v1').get()).data();
   assert.equal(matchSequence.initialized, true);
-  assert.equal(matchSequence.nextId, '897', 'allocator must advance beyond all 896 published fixtures');
+  assert.equal(matchSequence.nextId, '9898', 'allocator must advance beyond the preserved ID and 896 new fixtures');
   assert.equal(result.verification.humanClubs, 2);
   assert.equal(result.verification.botClubs, 118);
   assert.equal((await db.collection('market_v7').doc('legacy-s1-market-lot').get()).exists, false,
     'old-world auction lots must not survive regenerated club/player identities');
+  for (const [collection, document] of [
+    ['match_player_effects_v1', 'old-numeric-effect'],
+    ['economy_transactions', 'old-numeric-revenue'],
+    ['match_consequence_receipts', 'old-numeric-consequence'],
+  ]) {
+    assert.equal((await db.collection(collection).doc(document).get()).exists, false,
+      `numeric Match ID side effect ${document} must be removed during reset`);
+  }
+  assert.equal((await db.collection('match_id_registry_v1').doc(priorRegistryId).get()).data().matchId, '9001');
 
   // Both human Firebase Auth accounts and their UIDs must survive the reset,
   // while their club identities and starter rosters are regenerated.
@@ -332,6 +368,10 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.deepEqual(archivedMarketLot.data().data, legacyMarketLot);
   assert.ok(archivedDocs.docs.some(doc => doc.data().sourcePath === 'league_slot_history_v1/S1_LALPHA_D2_G1_R3_G5'));
   for (const sourcePath of [
+    'matches_v2/9001',
+    'match_player_effects_v1/old-numeric-effect',
+    'economy_transactions/old-numeric-revenue',
+    'match_consequence_receipts/old-numeric-consequence',
     'match_player_effects_v1/old-effect-lowercase',
     'match_player_effects_v1/old-cup-effect-lowercase',
     'economy_transactions/old-league-revenue-lowercase',
