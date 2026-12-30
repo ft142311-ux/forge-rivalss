@@ -6,6 +6,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
 import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
+import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';
 
 /** A match may carry both legacy club IDs and explicit manager UID fields. */
 function isMatchReportParticipant(match: any, uid: string): boolean {
@@ -51,18 +52,6 @@ async function isRankBasedLeagueParticipant(db: any, uid: string, match: any, co
     [homeRank, awayRank].includes(Number(profile.rank));
 }
 
-function serializeMatchReport(value: any): any {
-  if (value == null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(serializeMatchReport);
-  if (typeof value?.toDate === 'function') return value.toDate().toISOString();
-  if (typeof value === 'object') {
-    const output: Record<string, any> = {};
-    for (const [key, child] of Object.entries(value)) output[key] = serializeMatchReport(child);
-    return output;
-  }
-  return value;
-}
 
 /** Securely loads a match report from its mode-specific collection. */
 export async function getMatchReportAction(idToken: string, matchId: string, requestedCollectionName?: string | null) {
@@ -117,7 +106,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
   const selected = authorized[0];
   return {
     success: true,
-    match: serializeMatchReport(selected.match),
+    match: serializeMatchReportValue(selected.match),
     collection: selected.collectionName,
   };
 }
@@ -292,7 +281,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
         !isMatchWithinClubLifetime(raw, profile.createdAt) ||
         (participant && !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt, true)) ||
         raw.seen === true || raw.reportStatus === 'viewed') return [];
-    return [serializeMatchReport({ ...raw, id: doc.id, type: 'league' })];
+    return [serializeMatchReportValue({ ...raw, id: doc.id, type: 'league' })];
   }).sort((left: any, right: any) => {
     const leftTime = new Date(left.playedAt || left.resolvedAt || left.finishedAt || left.startTime || 0).getTime();
     const rightTime = new Date(right.playedAt || right.resolvedAt || right.finishedAt || right.startTime || 0).getTime();
