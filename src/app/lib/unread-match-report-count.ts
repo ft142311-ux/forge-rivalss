@@ -1,6 +1,6 @@
 import { getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from './match-storage';
 import { getReportTimestamp } from './report-unread-cutoff';
-import { hasValidClubCreatedAt, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
 
 export type UnreadMatchReportRecord = {
   id: string;
@@ -89,6 +89,7 @@ export function countUnreadMatchReportRecords(
       match.homeId, match.awayId, match.homeUid, match.awayUid,
       match.hostId, match.challengerId,
     ].some(value => String(value ?? '').trim() === managerId);
+    if (participant && !isMatchParticipantGenerationCurrent(match, managerId, profileCreatedAt, true)) continue;
     const rankBasedLeagueParticipant = hasValidClubCreatedAt(profileCreatedAt) &&
       record.collectionName === MATCH_COLLECTIONS.league &&
       String(match.leagueId || '') === leagueId &&
