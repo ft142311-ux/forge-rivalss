@@ -74,7 +74,7 @@ export async function GET() {
     console.error('[GAME_WORLD_HEALTH_CHECK_FAILED]', error);
     return NextResponse.json({
       status: 'DEGRADED',
-      error: 'GAME_WORLD_HEALTH_CHECK_FAILED',
+      error: 'WORLD_HEALTH_UNAVAILABLE',
       timestamp: new Date().toISOString(),
     }, {
       status: 500,
