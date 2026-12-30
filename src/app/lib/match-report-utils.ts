@@ -21,8 +21,10 @@ export function hasValidClubCreatedAt(profileCreatedAt: any): boolean {
 
 export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): boolean {
   const createdAt = timestampToMillis(profileCreatedAt);
-  if (!Number.isFinite(createdAt) || createdAt <= 0) return true;
+  if (!Number.isFinite(createdAt) || createdAt <= 0) return false;
 
+  // Scheduled kickoff is authoritative for legacy fixtures: a stale match
+  // resolved after registration must not become part of the new club lifetime.
   const matchAt = [match?.startTime, match?.playedAt, match?.resolvedAt]
     .map(timestampToMillis)
     .find(Number.isFinite);
@@ -30,19 +32,21 @@ export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): bo
 }
 
 /**
- * Rejects reports created for a previous owner of a recycled club slot.
- * Legacy matches without generation metadata keep their historical behavior.
+ * Verifies that a report belongs to the current owner generation of a club.
+ * Versioned fixtures require both participant snapshots. Legacy fixtures are
+ * accepted only when their kickoff falls inside the current club lifetime.
  */
 export function isMatchParticipantGenerationCurrent(
   match: any,
   uid: string,
   profileCreatedAt: any,
+  requireLegacyLifetime = true,
 ): boolean {
-  const version = Number(match?.participantGenerationVersion || 0);
-  if (!Number.isFinite(version) || version <= 0) return true;
-
   const managerId = String(uid || '').trim();
   if (!managerId) return false;
+
+  const profileCreatedAtMs = timestampToMillis(profileCreatedAt);
+  if (!Number.isFinite(profileCreatedAtMs) || profileCreatedAtMs <= 0) return false;
 
   const homeIds = ['homeId', 'homeUid', 'hostId'];
   const awayIds = ['awayId', 'awayUid', 'challengerId'];
@@ -50,14 +54,23 @@ export function isMatchParticipantGenerationCurrent(
   const isAway = awayIds.some((field) => String(match?.[field] ?? '').trim() === managerId);
   if (isHome === isAway) return false;
 
-  const profileCreatedAtMs = timestampToMillis(profileCreatedAt);
-  const participantCreatedAtMs = Number(
-    isHome ? match?.homeClubCreatedAtMs : match?.awayClubCreatedAtMs,
-  );
-  return Number.isFinite(profileCreatedAtMs) &&
-    profileCreatedAtMs > 0 &&
-    Number.isFinite(participantCreatedAtMs) &&
-    participantCreatedAtMs === profileCreatedAtMs;
+  const rawVersion = match?.participantGenerationVersion;
+  if (rawVersion !== undefined && rawVersion !== null && rawVersion !== '') {
+    if (Number(rawVersion) !== 1) return false;
+    const homeGeneration = Number(match?.homeClubCreatedAtMs);
+    const awayGeneration = Number(match?.awayClubCreatedAtMs);
+    if (!Number.isFinite(homeGeneration) || homeGeneration <= 0 ||
+        !Number.isFinite(awayGeneration) || awayGeneration <= 0) return false;
+    const participantGeneration = isHome ? homeGeneration : awayGeneration;
+    return participantGeneration === profileCreatedAtMs;
+  }
+
+  const rawParticipantGeneration = isHome ? match?.homeClubCreatedAtMs : match?.awayClubCreatedAtMs;
+  if (rawParticipantGeneration !== undefined && rawParticipantGeneration !== null) {
+    const participantGeneration = Number(rawParticipantGeneration);
+    if (!Number.isFinite(participantGeneration) || participantGeneration !== profileCreatedAtMs) return false;
+  }
+  return !requireLegacyLifetime || isMatchWithinClubLifetime(match, profileCreatedAt);
 }
 
 export function resolveMatchSimulation(matchData: any): any | null {
