@@ -128,6 +128,15 @@ async function deleteDocs(db: any, docs: any[], assertOwnership?: () => Promise<
   return docs.length;
 }
 
+async function deleteByValues(db: any, collectionName: string, field: string, values: string[], assertOwnership?: () => Promise<void>) {
+  const unique = [...new Set(values.map(value => String(value)).filter(value => /^[1-9][0-9]*$/.test(value)))];
+  let deleted = 0;
+  for (let index = 0; index < unique.length; index += 30) {
+    deleted += await deleteQuery(db, db.collection(collectionName).where(field, 'in', unique.slice(index, index + 30)), assertOwnership);
+  }
+  return deleted;
+}
+
 async function deleteQuery(db: any, query: any, assertOwnership?: () => Promise<void>) {
   const snapshot = await query.get();
   return deleteDocs(db, snapshot.docs, assertOwnership);
@@ -153,11 +162,18 @@ async function removeOldSeasonOneData(db: any, assertOwnership?: () => Promise<v
     const data = doc.data() || {};
     return isLeagueFixture(data) || data.cupId === CUP_ID || doc.id.startsWith('cup_S1_');
   });
+  const numericMatchIds = [...new Set([
+    ...disposableMatches.map((doc: any) => String(doc.id)),
+    ...cupMatches.docs.map((doc: any) => String(doc.id)),
+  ].filter(id => /^[1-9][0-9]*$/.test(id)))];
   let deleted = 0;
   deleted += await deleteDocs(db, disposableMatches, assertOwnership);
   deleted += await deleteDocs(db, cupMatches.docs, assertOwnership);
   deleted += await deleteDocs(db, cupSnapshots.docs, assertOwnership);
   deleted += await deleteDocs(db, archiveMatches.docs, assertOwnership);
+  deleted += await deleteByValues(db, 'match_player_effects_v1', 'matchId', numericMatchIds, assertOwnership);
+  deleted += await deleteByValues(db, 'economy_transactions', 'referenceId', numericMatchIds, assertOwnership);
+  deleted += await deleteByValues(db, 'match_consequence_receipts', 'matchId', numericMatchIds, assertOwnership);
   deleted += await deleteQuery(db, db.collection('match_player_effects_v1')
     .where('matchId', '>=', MATCH_PREFIX).where('matchId', '<', MATCH_PREFIX + '\uf8ff'), assertOwnership);
   deleted += await deleteQuery(db, db.collection('match_player_effects_v1')
