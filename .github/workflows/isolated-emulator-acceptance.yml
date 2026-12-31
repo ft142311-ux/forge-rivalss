@@ -228,3 +228,25 @@ jobs:
           NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-season-lifecycle-test
           GCLOUD_PROJECT: demo-forge-rivals-season-lifecycle-test
         run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-season-lifecycle-test "node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs"
+
+  fresh-season-one-reset:
+    name: Run isolated Fresh Season 1 reset and durable restore acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm ci
+      - name: Run isolated Auth and Firestore Fresh Season 1 reset acceptance
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: 'true'
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-reset-test
+          GCLOUD_PROJECT: demo-forge-rivals-reset-test
+        run: npx firebase emulators:exec --only auth,firestore --project demo-forge-rivals-reset-test "node --conditions=react-server --import tsx --test tests/fresh-season-one-reset-emulator.integration.test.mjs"
