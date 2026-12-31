@@ -132,6 +132,11 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
           profile.clubName = name;
           profile.displayName = name;
           profile.ownedPlayers = profile.ownedPlayers.map((player, index) => ({ ...player, id: `${id}_old_player_${index}` }));
+          // Preserve representative match-linked profile state in the durable archive.
+          profile.lastMatchId = '9001';
+          profile.lastMatchConsequences = { matchId: '9001', moraleDelta: 2, source: 'integration-test' };
+          profile.matchEconomy = { '9001': { attendance: 321, ticketRevenue: 654 } };
+          profile.ownedPlayers[0] = { ...profile.ownedPlayers[0], lastMatchId: '9001', lastMatchOfficial: true };
           oldHumanProfiles.set(id, profile);
         }
         else profileWrites.push({ ref: db.collection('players_v14').doc(id), data: profile });
@@ -466,8 +471,15 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.equal((await db.collection('league_tables_v2').doc('table_v140_S1_LALPHA_V2_G1').get()).data().championId, 'STALE_CHAMPION');
   assert.equal((await db.collection('league_slots_v1').doc('S1_LALPHA_D2_G1_R3').get()).data().occupantId, uid);
   assert.equal((await db.collection('league_slots_v1').doc('S1_LALPHA_D3_G2_R5').get()).data().occupantId, secondUid);
-  assert.equal((await db.collection('players_v14').doc(uid).get()).data().clubName, 'Old Club Name');
-  assert.equal((await db.collection('players_v14').doc(secondUid).get()).data().clubName, 'Second Old Club');
+  const restoredFirstProfile = (await db.collection('players_v14').doc(uid).get()).data();
+  const restoredSecondProfile = (await db.collection('players_v14').doc(secondUid).get()).data();
+  assert.equal(restoredFirstProfile.clubName, 'Old Club Name');
+  assert.equal(restoredSecondProfile.clubName, 'Second Old Club');
+  assert.equal(restoredFirstProfile.lastMatchId, '9001');
+  assert.deepEqual(restoredFirstProfile.lastMatchConsequences, { matchId: '9001', moraleDelta: 2, source: 'integration-test' });
+  assert.deepEqual(restoredFirstProfile.matchEconomy['9001'], { attendance: 321, ticketRevenue: 654 });
+  assert.equal(restoredFirstProfile.ownedPlayers[0].lastMatchId, '9001');
+  assert.equal(restoredFirstProfile.ownedPlayers[0].lastMatchOfficial, true);
   const restoredMarketLot = await db.collection('market_v7').doc('legacy-s1-market-lot').get();
   assert.equal(restoredMarketLot.exists, true);
   assert.deepEqual(restoredMarketLot.data(), legacyMarketLot);
