@@ -91,14 +91,20 @@ export function getMatchReportCopyKey(collectionName: string, id: string, match:
   const normalizedCollection = String(collectionName || '').trim();
   const normalizedId = String(id || '').trim();
   if (!normalizedId || !isMatchReportCollectionName(normalizedCollection)) return null;
-  const explicitMode = String(match?.matchType || match?.type || '').trim();
+  const rawMode = match?.matchType ?? match?.type;
+  const hasExplicitModeField = rawMode !== undefined && rawMode !== null;
+  const explicitMode = String(rawMode ?? '').trim();
   const declaredCollection = String(match?.reportCollection || '').trim();
+  if (declaredCollection && !isMatchReportCollectionName(declaredCollection)) return null;
   const canonicalCollection = explicitMode
     ? getCanonicalMatchReportCollection(match)
     : isMatchReportCollectionName(declaredCollection)
       ? declaredCollection
-      : normalizedCollection;
-  if (canonicalCollection && canonicalCollection !== normalizedCollection) return null;
+      : hasExplicitModeField
+        ? null
+        : normalizedCollection;
+  if (!canonicalCollection || canonicalCollection !== normalizedCollection) return null;
+  if (declaredCollection && declaredCollection !== canonicalCollection) return null;
   const sharedIdentity = String(match?.matchInstanceId || '').trim();
   return sharedIdentity ? `match:${sharedIdentity}` : getMatchReportScopedId(normalizedCollection, normalizedId);
 }
