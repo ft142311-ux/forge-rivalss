@@ -265,9 +265,9 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
               return m;
             })
           : [];
-        setState(prev => ({ ...DEFAULT_STATE, ...parsed, matchHistory: migratedHistory, id: user?.uid || parsed.id || '', isLoaded: true }));
+        setState(prev => ({ ...DEFAULT_STATE, ...parsed, matchHistory: migratedHistory, id: user?.uid || parsed.id || '', isLoaded: true, isInitialSyncDone: user?.uid ? false : true }));
       } catch (e) { setState(prev => ({ ...prev, isLoaded: true })); }
-    } else { setState(prev => ({ ...prev, id: user?.uid || '', isLoaded: true })); }
+    } else { setState(prev => ({ ...prev, id: user?.uid || '', isLoaded: true, isInitialSyncDone: user?.uid ? false : true })); }
   }, [isUserLoading, user]);
 
   // РЎРРќРҐР РћРќРР—РђР¦РРЇ РЎ FIRESTORE
@@ -284,13 +284,14 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
       projectId: db.app.options.projectId || 'unknown',
       path: `players_v14/${user.uid}`,
     });
-    const unsubscribe = onSnapshot(playerRef, (snapshot) => {
+    const unsubscribe = onSnapshot(playerRef, { includeMetadataChanges: true }, (snapshot) => {
+      const isFromCache = snapshot.metadata.fromCache;
       if (snapshot.exists()) {
         const d = snapshot.data();
         const normalizedManagerProgress = normalizeManagerProgress(d);
         const incomingManagerLevel = normalizedManagerProgress.managerLevel;
         const previousManagerLevel = managerLevelSnapshotRef.current;
-        if (previousManagerLevel?.uid === user.uid && Number.isSafeInteger(incomingManagerLevel) && incomingManagerLevel > previousManagerLevel.level) {
+        if (!isFromCache && previousManagerLevel?.uid === user.uid && Number.isSafeInteger(incomingManagerLevel) && incomingManagerLevel > previousManagerLevel.level) {
           toast({
             title: languageRef.current === 'ru' ? 'НОВЫЙ УРОВЕНЬ МЕНЕДЖЕРА' : 'MANAGER LEVEL UP',
             description: languageRef.current === 'ru' ? `Теперь ваш уровень: ${incomingManagerLevel}` : `You reached manager level ${incomingManagerLevel}`,
@@ -304,34 +305,45 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
           uid: user.uid,
           projectId: db.app.options.projectId || 'unknown',
           exists: true,
+          fromCache: isFromCache,
         });
         saveToLocal({
           ...d,
           managerLevel: normalizedManagerProgress.managerLevel,
           experiencePoints: normalizedManagerProgress.experiencePoints,
           isTeamLoaded: true,
-          isInitialSyncDone: true,
+          isInitialSyncDone: !isFromCache,
           credits: Number(d.credits),
           crystals: Number(d.crystals)
         } as any);
-      } else {
-        console.info('[PLAYER SYNC] profile document is pending', {
+      } else if (snapshot.metadata.fromCache) {
+        console.info('[PLAYER SYNC] cached profile absence; waiting for server confirmation', {
           uid: user.uid,
           projectId: db.app.options.projectId || 'unknown',
           path: `players_v14/${user.uid}`,
         });
         setState(prev => {
-          // A missing realtime document must not erase a profile already
-          // verified and hydrated by the authenticated server bootstrap.
-          // Keep the current session usable; AuthGuard can still redirect a
-          // genuinely new account when no matching profile is present.
-          const hasVerifiedLocalProfile =
-            prev.id === user.uid && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
+          const hasCachedProfile =
+            prev.id === user.uid && prev.isTeamLoaded && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
           return {
             ...prev,
-            isTeamLoaded: hasVerifiedLocalProfile,
-            isInitialSyncDone: true,
+            isTeamLoaded: hasCachedProfile,
+            isInitialSyncDone: hasCachedProfile ? prev.isInitialSyncDone : false,
           };
+        });
+      } else {
+        console.warn('[PLAYER SYNC] server-confirmed profile document is missing', {
+          uid: user.uid,
+          projectId: db.app.options.projectId || 'unknown',
+          path: `players_v14/${user.uid}`,
+        });
+        saveToLocal({
+          ...DEFAULT_STATE,
+          id: user.uid,
+          language: languageRef.current,
+          isLoaded: true,
+          isTeamLoaded: false,
+          isInitialSyncDone: true,
         });
       }
     }, (error) => {
@@ -344,15 +356,13 @@ export function GameStateProvider({ children }: { children: ReactNode }) {
         name: error?.name || 'unknown',
       });
       setState(prev => {
-        // A transient listener/permission/network failure is not proof that
-        // the authenticated profile was deleted. Preserve a server-hydrated
-        // profile for this UID and let realtime retry in the background.
-        const hasVerifiedLocalProfile =
-          prev.id === user.uid && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
+        // A listener error is not proof that the server profile was deleted.
+        const hasCachedProfile =
+          prev.id === user.uid && prev.isTeamLoaded && Array.isArray(prev.ownedPlayers) && prev.ownedPlayers.length > 0;
         return {
           ...prev,
-          isTeamLoaded: hasVerifiedLocalProfile,
-          isInitialSyncDone: true,
+          isTeamLoaded: hasCachedProfile,
+          isInitialSyncDone: prev.isInitialSyncDone,
         };
       });
     });
