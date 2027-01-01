@@ -6,6 +6,8 @@ Status: architecture proposal and deployment gate. This document does not author
 
 Use one dedicated, always-on Linux VM for the closed Beta world. Run the existing Next.js application and Firebase Emulator Suite on the same VM. All testers connect over a private Tailscale network (tailnet). Do not expose emulator ports to the public internet and do not deploy this emulator-backed build to Vercel.
 
+**Scope limitation:** Firebase explicitly describes the Emulator Suite as a development, evaluation, prototyping and CI tool, not a self-hosted Firebase replacement. This design is only a temporary, invitation-only QA sandbox for a small trusted tester cohort. It is not suitable for an open public beta, production user accounts, sensitive data, availability commitments or a launch backend. If the goal changes to public access or persistent real-user service, use a dedicated Firebase test project (or another supported hosted backend) instead of exposing Emulator Suite as a service. See the [Firebase Emulator Suite guidance](https://firebase.google.com/docs/emulator-suite).
+
 This keeps browser SDK access compatible with the current emulator client, which derives the emulator hostname from `window.location.hostname`.
 
 ## Topology
