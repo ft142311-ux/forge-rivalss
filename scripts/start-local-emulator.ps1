@@ -10,7 +10,8 @@ function Fail([string]$message) {
   exit 1
 }
 
-if (-not (Test-Path (Join-Path $root 'node_modules'))) { Fail 'Dependencies are missing. Run npm run setup:local first.' }
+if (-not (Test-Path (Join-Path $root 'node_modules'))) { Fail 'Root dependencies are missing. Run npm run setup:local first.' }
+if (-not (Test-Path (Join-Path $root 'functions/node_modules'))) { Fail 'Firebase Functions dependencies are missing. Run npm run setup:local first.' }
 if (-not (Test-Path $configPath)) { Fail 'firebase.json is missing.' }
 
 $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
@@ -61,7 +62,7 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
   Start-Sleep -Seconds 2
 }
 if (-not $ready) {
-  Fail 'Auth and Firestore Emulator did not become ready within 60 seconds. Check the Emulator terminal; the app was not started.'
+  Fail 'Auth, Firestore and Functions Emulators did not all become ready within 60 seconds. Check the Emulator terminal; the app was not started.'
 }
 Write-Host 'Auth and Firestore Emulator are listening. Starting the app...' -ForegroundColor Green
 Write-Host 'Starting loopback-only Next.js development server...' -ForegroundColor Cyan
