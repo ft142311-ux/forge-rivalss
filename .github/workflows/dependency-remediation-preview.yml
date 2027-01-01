@@ -59,3 +59,64 @@ jobs:
             dependency-audit-after-fix.json
           if-no-files-found: warn
           retention-days: 7
+
+  apply-reviewed-fixes:
+    name: Apply reviewed non-breaking fixes to Beta
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[apply-dependency-remediation]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install committed dependency graph
+        run: npm ci
+      - name: Apply non-breaking dependency fixes only
+        run: npm audit fix
+      - name: Enforce high and critical vulnerability gate
+        run: npm audit --audit-level=high
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: Production build
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-build-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: forge-rivals-beta.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: forge-rivals-beta
+          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+        run: npm run build
+      - name: Match ID and settlement integrity tests
+        run: node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs tests/match-settlement-integrity.test.mjs
+      - name: Full season lifecycle Emulator acceptance
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-season-lifecycle-test
+        run: npm run test:season:lifecycle:emulator
+      - name: Pyramid Cup Emulator acceptance
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals-cup-test
+        run: npm run test:cup:emulator
+      - name: Registration and season activation Emulator regression
+        env:
+          NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true"
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-forge-rivals
+        run: npm run test:registration:emulator
+      - name: Commit reviewed lockfile update to Beta
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- package-lock.json
+          if git diff --cached --quiet; then
+            echo "No dependency lockfile changes were produced."
+            exit 0
+          fi
+          git commit -m "chore(deps): apply compatible security fixes"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
