@@ -12,7 +12,7 @@ $env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
 $env:FIREBASE_ADMIN_USE_ADC = 'false'
 Write-Host "Forge Rivals Shared Beta Emulator - $projectId" -ForegroundColor Cyan
 $emulatorArgs = @('--config','firebase.shared-beta.json','emulators:start','--only','auth,firestore,functions','--project',$projectId)
-if (Test-Path (Join-Path $dataDir 'metadata.json')) {
+if (Test-Path (Join-Path $dataDir 'firebase-export-metadata.json')) {
   $emulatorArgs += @('--import',$dataDir)
 } else {
   Write-Host 'No previous emulator export found. Starting with an empty disposable world.' -ForegroundColor Yellow
