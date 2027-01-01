@@ -156,6 +156,14 @@ Example:
 npm run shared-beta:backup -- -DestinationRoot "E:\\ForgeRivalsBackups"
 ```
 
+Verify an existing archive and its checksum sidecar before any restore attempt:
+
+```powershell
+npm run shared-beta:verify-backup -- -ArchivePath "E:\\ForgeRivalsBackups\\forge-rivals-shared-beta-YYYYMMDD-HHMMSSZ.zip"
+```
+
+The verifier checks the sidecar identity, project ID, filename, SHA-256, ZIP readability, and embedded Firebase export manifest. It does not import data or modify any Emulator. A successful integrity check is not a restore drill.
+
 This is an offline copy, not an automatic off-device/cloud backup. If the destination drive is connected to the same computer, theft, fire or disk failure can still destroy both copies. Keep the drive disconnected and stored separately between sessions. A restore drill into a separate disposable Emulator is still required before treating the backup as recoverable.
 
 The backup script has been added to the repository but has not been executed on the user's Windows computer. Validate PowerShell behavior and perform a restore drill before relying on it. Do not copy these archives into hosted Beta or Production.
