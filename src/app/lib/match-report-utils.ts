@@ -24,7 +24,7 @@ export function isMatchWithinClubLifetime(match: any, profileCreatedAt: any): bo
   // Missing legacy profile timestamps must not block explicit UID-addressed
   // reports. Rank-addressed compatibility paths separately require a valid
   // club creation timestamp before calling this helper.
-  if (!Number.isFinite(createdAt) || createdAt <= 0) return true;
+  if (!Number.isFinite(createdAt) || createdAt <= 0) return false;
 
   // Scheduled kickoff is authoritative for legacy fixtures: a stale match
   // resolved after registration must not become part of the new club lifetime.
