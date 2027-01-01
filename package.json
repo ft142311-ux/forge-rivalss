@@ -20,7 +20,8 @@
     "local:lan": "powershell -ExecutionPolicy Bypass -File .\\\\scripts\\\\start-local-lan.ps1",
     "dev:codespace": "next dev --turbopack -H 0.0.0.0 -p 9002",
     "test:match-ids": "node --conditions=react-server --import tsx --test tests/match-id-allocator.test.mjs",
-    "shared-beta:start": "powershell -ExecutionPolicy Bypass -File .\\scripts\\start-shared-beta.ps1"
+    "shared-beta:start": "powershell -ExecutionPolicy Bypass -File .\\scripts\\start-shared-beta.ps1",
+    "shared-beta:backup": "powershell -ExecutionPolicy Bypass -File .\\scripts\\backup-shared-beta.ps1"
   },
   "dependencies": {
     "@hookform/resolvers": "^4.1.3",
