@@ -1,6 +1,6 @@
 import { getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from './match-storage';
 import { getReportTimestamp } from './report-unread-cutoff';
-import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchWithinClubLifetime } from './match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager } from './match-report-utils';
 
 export type UnreadMatchReportRecord = {
   id: string;
