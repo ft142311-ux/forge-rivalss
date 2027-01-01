@@ -4,7 +4,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
-import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';
 
@@ -163,7 +163,7 @@ export async function markMatchViewedAction(idToken: string, matchId: string, re
         if (!snap?.exists) continue;
         const match = snap.data() || {};
         if (getMatchReportCopyKey(candidates[index].collectionName, id, match) === null) continue;
-        if (!isMatchWithinClubLifetime(match, profile.createdAt) ||
+        if (!isMatchReportWithinClubLifetimeForManager(match, uid, profile.createdAt) ||
             (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, true))) continue;
 
         const participant = isMatchReportParticipant(match, uid);
