@@ -38,7 +38,7 @@ New-Item -ItemType Directory -Force -Path $resolvedDestination | Out-Null
 
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmssZ')
 $archive = Join-Path $resolvedDestination "forge-rivals-shared-beta-$stamp.zip"
-$tempArchive = "$archive.partial"
+$tempArchive = "$archive.partial.zip"
 $manifestPath = "$archive.sha256.json"
 
 try {
