@@ -139,6 +139,27 @@ During shutdown, stop the Emulator process with Ctrl+C and wait for its export t
 
 This launcher has not been executed on the user's computer. Its PowerShell syntax, port reachability, firewall rules, multi-user behavior and export/restore must be validated on the actual host before testers are invited.
 
+## Windows offline backup procedure (first implementation)
+
+The repository includes `scripts/backup-shared-beta.ps1` and the command `npm run shared-beta:backup -- -DestinationRoot "E:\\ForgeRivalsBackups"`.
+
+1. End the test session and stop the Emulator with Ctrl+C.
+2. Wait until export-on-exit completes and the Emulator terminal returns.
+3. Choose a destination outside the repository, preferably an encrypted removable drive or a separately protected volume.
+4. Run the backup command with that destination path.
+5. The script refuses to run while Auth or Firestore Emulator ports are still listening, requires `firebase-export-metadata.json`, creates a timestamped ZIP, verifies that the ZIP contains the export manifest, calculates SHA-256, and writes a JSON sidecar.
+6. It retains the newest 10 verified ZIPs by default. Older ZIPs are deleted only after the new archive and hash have been verified.
+
+Example:
+
+```powershell
+npm run shared-beta:backup -- -DestinationRoot "E:\\ForgeRivalsBackups"
+```
+
+This is an offline copy, not an automatic off-device/cloud backup. If the destination drive is connected to the same computer, theft, fire or disk failure can still destroy both copies. Keep the drive disconnected and stored separately between sessions. A restore drill into a separate disposable Emulator is still required before treating the backup as recoverable.
+
+The backup script has been added to the repository but has not been executed on the user's Windows computer. Validate PowerShell behavior and perform a restore drill before relying on it. Do not copy these archives into hosted Beta or Production.
+
 ## Rollout sequence
 
 1. Provision the VM and private tailnet; no app or Firebase data changes.
