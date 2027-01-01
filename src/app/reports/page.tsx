@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
-import { isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchSideForManager } from '@/app/lib/match-report-utils';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
@@ -157,7 +157,7 @@ export default function ReportsPage() {
       ...(tournamentReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.tournament })),
       ...(trainingReports || []).map((m: any) => ({ ...m, reportCollection: MATCH_COLLECTIONS.trial })),
     ];
-    const currentClubPersonal = personal.filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m));
+    const currentClubPersonal = personal.filter((m: any) => isMatchReportWithinClubLifetimeForManager(m, user?.uid || '', profile.createdAt) && isAfterUnreadCutoff(m));
 
     const league = currentClubPersonal
       .filter((m: any) => m?.type === 'league' && isMatchReportFinished(m))
@@ -176,11 +176,11 @@ export default function ReportsPage() {
       ...currentClubPersonal.filter((m: any) => m?.type === 'friendly' || m?.matchType === 'friendly'),
       ...(friendlyReports || []).map((m: any) => ({ ...m, type: m.type || m.matchType || 'friendly', reportCollection: MATCH_COLLECTIONS.friendly })),
     ]
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'friendly' || m?.matchType === 'friendly') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchReportWithinClubLifetimeForManager(m, user?.uid || '', profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'friendly' || m?.matchType === 'friendly') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'friendly', isUnread: true }));
 
     const association = [...(associationReports || []).map((m: any) => ({ ...m, type: m.type || m.matchType || 'basket', reportCollection: MATCH_COLLECTIONS.association }))]
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'basket' || m?.matchType === 'basket' || m?.matchType === 'cw-basket') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchReportWithinClubLifetimeForManager(m, user?.uid || '', profile.createdAt) && isAfterUnreadCutoff(m) && (m?.type === 'basket' || m?.matchType === 'basket' || m?.matchType === 'cw-basket') && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, source: 'basket', isUnread: true }));
 
     const tournament = currentClubPersonal
