@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { collection, query, where, or, and, doc } from 'firebase/firestore';
 import { getMyLeagueMatchReportsAction } from '@/app/actions/match-report';
-import { isMatchReportFinished, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchSideForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from '@/app/lib/match-storage';
 import { getReportTimestamp, getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 
@@ -147,7 +147,7 @@ export default function ReportsPage() {
     const isAfterUnreadCutoff = (m: any) => getReportTimestamp(m) > unreadCutoff;
 
     const history = (matchHistory || [])
-      .filter((m: any) => isMatchWithinClubLifetime(m, profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
+      .filter((m: any) => isMatchReportWithinClubLifetimeForManager(m, user?.uid || '', profile.createdAt) && isAfterUnreadCutoff(m) && isMatchReportFinished(m) && m?.seen !== true && m?.reportStatus !== 'viewed' && !isLocallyViewed(m))
       .map((m: any) => ({ ...m, reportCollection: m.reportCollection || getCanonicalMatchReportCollection(m) || MATCH_COLLECTIONS.league, source: 'history', isUnread: true }));
 
     const personal = [
