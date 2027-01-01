@@ -76,7 +76,25 @@ export function isMatchParticipantGenerationCurrent(
     const participantGeneration = Number(rawParticipantGeneration);
     if (!Number.isFinite(participantGeneration) || participantGeneration !== profileCreatedAtMs) return false;
   }
-  return !requireLegacyLifetime || isMatchWithinClubLifetime(match, profileCreatedAt);
+  // Explicit UID identity is sufficient for legacy records when no club-generation timestamp exists.
+  // Rank-addressed records never reach this branch without a valid profile timestamp.
+  return !requireLegacyLifetime || !hasValidClubCreatedAt(profileCreatedAt) ||
+    isMatchWithinClubLifetime(match, profileCreatedAt);
+}
+
+/** UID-addressed legacy reports remain visible without a profile timestamp; rank-based records do not. */
+export function isMatchReportWithinClubLifetimeForManager(
+  match: any,
+  uid: string,
+  profileCreatedAt: any,
+): boolean {
+  const managerId = String(uid || '').trim();
+  if (!managerId) return false;
+  const isExplicitParticipant = ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId']
+    .some((field) => String(match?.[field] ?? '').trim() === managerId);
+  return isExplicitParticipant
+    ? isMatchParticipantGenerationCurrent(match, managerId, profileCreatedAt, true)
+    : isMatchWithinClubLifetime(match, profileCreatedAt);
 }
 
 export function resolveMatchSimulation(matchData: any): any | null {
