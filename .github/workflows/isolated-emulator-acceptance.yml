@@ -229,6 +229,16 @@ jobs:
           GCLOUD_PROJECT: demo-forge-rivals-season-lifecycle-test
         run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-season-lifecycle-test "node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs"
 
+  shared-beta-backup-windows:
+    name: Verify Shared Beta backup and corruption detection on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise backup creation, SHA-256 verification and corruption rejection
+        shell: pwsh
+        run: ./tests/shared-beta-backup-windows.ps1
+
   firebase-config-resolver:
     name: Validate Shared Beta Firebase host and project isolation
     runs-on: ubuntu-latest
