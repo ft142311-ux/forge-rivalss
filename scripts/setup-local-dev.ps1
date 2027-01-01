@@ -30,7 +30,7 @@ if (-not $java) {
   $missing += 'Java 21 JDK (required by Firebase Emulator Suite)'
 } else {
   $javaVersionOutput = (& java -version 2>&1 | Out-String)
-  if ($javaVersionOutput -notmatch 'version "21(?:\\.|")') {
+  if ($javaVersionOutput -notmatch 'version "21') {
     throw "Java 21 is required by the local setup. Detected: $($javaVersionOutput.Trim()). Dependencies were not installed."
   }
 }
