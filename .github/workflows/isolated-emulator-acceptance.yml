@@ -229,6 +229,20 @@ jobs:
           GCLOUD_PROJECT: demo-forge-rivals-season-lifecycle-test
         run: npx firebase emulators:exec --only firestore --project demo-forge-rivals-season-lifecycle-test "node --conditions=react-server --import tsx --test tests/full-season-one-to-two-emulator.integration.mjs"
 
+  firebase-config-resolver:
+    name: Validate Shared Beta Firebase host and project isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify tailnet hostname resolution and emulator project isolation
+        run: node --conditions=react-server --import tsx --test tests/firebase-config-resolver.test.mjs
+
   fresh-season-one-reset:
     name: Run isolated Fresh Season 1 reset and durable restore acceptance
     runs-on: ubuntu-latest
