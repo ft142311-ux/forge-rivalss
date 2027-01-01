@@ -17,7 +17,7 @@ This keeps browser SDK access compatible with the current emulator client, which
 - Next.js app: port 9002, reachable only over tailnet.
 - Firebase Auth Emulator: port 9099, reachable only over tailnet.
 - Firestore Emulator: port 8080, reachable only over tailnet.
-- Functions Emulator: port 5001, reachable only over tailnet if required by the active app paths.
+- Functions Emulator: port 5001, loopback-only in the current Windows launcher. If a browser flow later requires direct Functions Emulator access, expose it only after a dedicated ACL and firewall review.
 - Emulator UI: port 4000, operator-only. Prefer bind to loopback; never grant testers access.
 - Persistent volume: Firestore emulator export/import and operational data under a dedicated disk path.
 - Admin SDK in the Next.js server process: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, `GCLOUD_PROJECT=demo-forge-rivals`.
@@ -147,7 +147,7 @@ The repository includes `scripts/backup-shared-beta.ps1` and the command `npm ru
 2. Wait until export-on-exit completes and the Emulator terminal returns.
 3. Choose a destination outside the repository, preferably an encrypted removable drive or a separately protected volume.
 4. Run the backup command with that destination path.
-5. The script refuses to run while Auth or Firestore Emulator ports are still listening, requires `firebase-export-metadata.json`, creates a timestamped ZIP, verifies that the ZIP contains the export manifest, calculates SHA-256, and writes a JSON sidecar.
+5. The script refuses to run while Auth, Firestore, Functions or Emulator UI ports are still listening, requires `firebase-export-metadata.json`, creates a timestamped ZIP, verifies that the ZIP contains the export manifest, calculates SHA-256, and writes a JSON sidecar.
 6. It retains the newest 10 verified ZIPs by default. Older ZIPs are deleted only after the new archive and hash have been verified.
 
 Example:
