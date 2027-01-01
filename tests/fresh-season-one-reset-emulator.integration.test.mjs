@@ -217,6 +217,14 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
     ref: db.collection('matches_v2').doc('unrelated_friendly_fixture'),
     data: { id: 'unrelated_friendly_fixture', season: 1, version: 141, leagueId: 'FRIENDLY', isFriendly: true, type: 'friendly' },
   });
+  oldMatchWrites.push({
+    ref: db.collection('matches_v2').doc('unrelated_trial_fixture'),
+    data: { id: 'unrelated_trial_fixture', season: 1, version: 141, leagueId: 'TRIAL', isTrial: true, type: 'trial' },
+  });
+  oldMatchWrites.push({
+    ref: db.collection('matches_v2').doc('unrelated_scrimmage_fixture'),
+    data: { id: 'unrelated_scrimmage_fixture', season: 1, version: 141, leagueId: 'SCRIMMAGE', isScrimmage: true, type: 'scrimmage' },
+  });
   for (let offset = 0; offset < oldMatchWrites.length; offset += 400) {
     const batch = db.batch();
     oldMatchWrites.slice(offset, offset + 400).forEach(write => batch.set(write.ref, write.data));
@@ -485,6 +493,9 @@ test('fresh Season 1 reset rebuilds league and Pyramid Cup while preserving Fire
   assert.deepEqual(restoredMarketLot.data(), legacyMarketLot);
   assert.equal((await db.collection('matches_v2').doc('old_s1_league_1').get()).exists, true);
   assert.equal((await db.collection('matches_v2').doc('unrelated_tournament_fixture').get()).exists, true);
+  assert.equal((await db.collection('matches_v2').doc('unrelated_friendly_fixture').get()).exists, true);
+  assert.equal((await db.collection('matches_v2').doc('unrelated_trial_fixture').get()).exists, true);
+  assert.equal((await db.collection('matches_v2').doc('unrelated_scrimmage_fixture').get()).exists, true);
   assert.equal((await db.collection('cup_pyramid_v1').doc(CUP_ID).get()).exists, true);
   assert.equal((await db.collection('league_season_archives_v1').doc('S1').collection('matches').doc('old').get()).exists, true);
 
