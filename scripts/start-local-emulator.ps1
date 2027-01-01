@@ -13,8 +13,13 @@ function Fail([string]$message) {
 if (-not (Test-Path (Join-Path $root 'node_modules'))) { Fail 'Dependencies are missing. Run npm run setup:local first.' }
 if (-not (Test-Path $configPath)) { Fail 'firebase.json is missing.' }
 
+$package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
 $nodeVersion = (& node -p "process.versions.node").Trim()
-if (-not $nodeVersion.StartsWith('22.')) { Fail "This local launcher expects the documented Node.js 22 baseline; detected $nodeVersion." }
+$requiredNodeMajor = [regex]::Match([string]$package.engines.node, '^\s*(?:\^|>=|~)?(\d+)').Groups[1].Value
+if (-not $requiredNodeMajor) { Fail "Cannot determine required Node.js major from package.json engines.node ($($package.engines.node))." }
+if (([version]$nodeVersion).Major -ne [int]$requiredNodeMajor) {
+  Fail "This launcher follows package.json engines.node ($($package.engines.node)); detected Node.js $nodeVersion."
+}
 
 foreach ($port in @(9002, 9099, 8080, 5001, 4000)) {
   $listener = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -48,7 +53,8 @@ $ready = $false
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
   $authReady = Get-NetTCPConnection -LocalPort 9099 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   $firestoreReady = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($authReady -and $firestoreReady) {
+  $functionsReady = Get-NetTCPConnection -LocalPort 5001 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($authReady -and $firestoreReady -and $functionsReady) {
     $ready = $true
     break
   }
