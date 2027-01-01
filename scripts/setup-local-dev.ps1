@@ -15,9 +15,9 @@ $npm = Get-CommandPath 'npm'
 $java = Get-CommandPath 'java'
 $winget = Get-CommandPath 'winget'
 
-if (-not $node) { $missing += 'Node.js 22 LTS' }
-elseif (-not ((& node -p "process.versions.node").StartsWith('22.'))) {
-  Write-Warning "Node.js 22 is the supported project baseline; found $(& node --version)."
+if (-not $node) { $missing += 'Node.js 24 LTS' }
+elseif (-not ((& node -p "process.versions.node").StartsWith('24.'))) {
+  Write-Warning "Node.js 24 is the supported project baseline; found $(& node --version)."
 }
 
 if (-not $npm) { $missing += 'npm' }
@@ -27,12 +27,12 @@ if ($missing.Count -gt 0) {
   if (-not $winget) {
     Write-Host 'Missing prerequisites:' -ForegroundColor Yellow
     $missing | ForEach-Object { Write-Host " - $_" }
-    throw 'Install Windows App Installer (winget), Node.js 22 LTS and Eclipse Temurin JDK 21, then rerun this script.'
+    throw 'Install Windows App Installer (winget), Node.js 24 LTS and Eclipse Temurin JDK 21, then rerun this script.'
   }
 
   if (-not $node -or -not $npm) {
-    Write-Host 'Installing Node.js 22 LTS...' -ForegroundColor Cyan
-    winget install --id OpenJS.NodeJS.22 --exact --accept-package-agreements --accept-source-agreements
+    Write-Host 'Installing Node.js 24 LTS...' -ForegroundColor Cyan
+    winget install --id OpenJS.NodeJS.24 --exact --accept-package-agreements --accept-source-agreements
   }
   if (-not $java) {
     Write-Host 'Installing Eclipse Temurin JDK 21...' -ForegroundColor Cyan
