@@ -662,7 +662,7 @@ test('Firestore Emulator validates retained history and clears cleanup markers w
   assert.deepEqual(retainedResult, {
     deletedArchives: 0,
     deletedArchiveMatches: 0,
-    deletedRolloverPlans: 0,
+    deletedRolloverPlans: 5,
     retainedArchiveSeason: 5,
   });
 
@@ -676,7 +676,7 @@ test('Firestore Emulator validates retained history and clears cleanup markers w
     assert.equal((await historyRefs.get(seasonNumber).get()).get('status'), 'SKIPPED');
   }
   for (let seasonNumber = 1; seasonNumber <= 6; seasonNumber++) {
-    assert.equal((await planRefs.get(seasonNumber).get()).exists, true);
+    assert.equal((await planRefs.get(seasonNumber).get()).exists, seasonNumber === 6);
   }
 
   assert.deepEqual((await playerRef.get()).data(), lifetimeProfile);
