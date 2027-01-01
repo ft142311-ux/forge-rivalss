@@ -43,7 +43,21 @@ $appCommand = "Set-Location '$root'; npx next dev --turbopack -H 127.0.0.1 -p 90
 
 Write-Host 'Starting loopback-only Firebase Emulator...' -ForegroundColor Cyan
 Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $emulatorCommand)
-Start-Sleep -Seconds 5
+
+$ready = $false
+for ($attempt = 0; $attempt -lt 30; $attempt++) {
+  $authReady = Get-NetTCPConnection -LocalPort 9099 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+  $firestoreReady = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($authReady -and $firestoreReady) {
+    $ready = $true
+    break
+  }
+  Start-Sleep -Seconds 2
+}
+if (-not $ready) {
+  Fail 'Auth and Firestore Emulator did not become ready within 60 seconds. Check the Emulator terminal; the app was not started.'
+}
+Write-Host 'Auth and Firestore Emulator are listening. Starting the app...' -ForegroundColor Green
 Write-Host 'Starting loopback-only Next.js development server...' -ForegroundColor Cyan
 Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $appCommand)
 
