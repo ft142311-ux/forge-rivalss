@@ -72,4 +72,4 @@ try {
 Write-Host ''
 Write-Host 'Local development prerequisites and dependencies are ready.' -ForegroundColor Green
 Write-Host 'No Firebase reset, import, seed, deploy, or production operation was run.' -ForegroundColor Green
-Write-Host 'Next: npm run local:lan'
+Write-Host 'Next: npm run local:emulator'
