@@ -123,15 +123,15 @@ FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 The repository now includes a Windows PowerShell launcher for scheduled QA sessions:
 
 - `npm run shared-beta:start` runs `scripts/start-shared-beta.ps1`.
-- `firebase.shared-beta.json` binds Auth, Firestore and Functions to all interfaces so approved tailnet peers can reach them; Emulator UI is loopback-only.
+- `firebase.shared-beta.json` binds Auth and Firestore to all interfaces so approved tailnet peers can reach them; Functions Emulator and Emulator UI are loopback-only.
 - `scripts/run-shared-beta-emulators.ps1` starts the emulator under the isolated `demo-forge-rivals` project. On the first run it starts empty; on later runs it imports `.shared-beta-data` only when a Firebase export manifest exists. Graceful shutdown exports back to that directory.
 - `scripts/run-shared-beta-app.ps1` builds Next.js with `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` and starts the app on port 9002. It refuses to start the app if the build fails.
 - Emulator state directories are ignored by Git and must never be committed.
 
 Before a session:
 1. Install and sign in to Tailscale on the host; invite only named testers to the private tailnet.
-2. Configure Tailscale grants/ACLs so testers can reach only TCP 9002, 9099 and 8080 on the host. Keep 5001 unavailable to testers unless a tested client flow requires it. Keep 4000 loopback-only.
-3. Configure Windows Defender Firewall to block public inbound access to ports 9002, 9099, 8080 and 5001. The launcher checks Tailscale presence but deliberately does not create or alter firewall rules.
+2. Configure Tailscale grants/ACLs so testers can reach only TCP 9002, 9099 and 8080 on the host. Functions Emulator port 5001 and Emulator UI port 4000 are loopback-only.
+3. Configure Windows Defender Firewall to block public inbound access to ports 9002, 9099 and 8080. The launcher checks Tailscale presence but deliberately does not create or alter firewall rules.
 4. Run `npm run shared-beta:start` and type the explicit confirmation token.
 5. Verify the app, Auth and Firestore from a second approved tailnet device before inviting the cohort.
 
