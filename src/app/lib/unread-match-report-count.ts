@@ -1,6 +1,6 @@
 import { getMatchReportCopyKey, getMatchReportScopedId, MATCH_COLLECTIONS } from './match-storage';
 import { getReportTimestamp } from './report-unread-cutoff';
-import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from './match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchWithinClubLifetime } from './match-report-utils';
 
 export type UnreadMatchReportRecord = {
   id: string;
@@ -83,7 +83,7 @@ export function countUnreadMatchReportRecords(
     ) continue;
     // Historical reports that predate the one-time per-manager baseline stay in Match Center history.
     if (cutoff > 0 && getReportTimestamp(match) <= cutoff) continue;
-    if (!isMatchWithinClubLifetime(match, profileCreatedAt)) continue;
+    if (!isMatchReportWithinClubLifetimeForManager(match, managerId, profileCreatedAt)) continue;
 
     const participant = [
       match.homeId, match.awayId, match.homeUid, match.awayUid,
