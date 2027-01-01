@@ -39,7 +39,7 @@ Write-Host 'FORGE RIVALS SHARED BETA - PRE-FLIGHT' -ForegroundColor Cyan
 Write-Host "Project: $projectId"
 Write-Host "Tailscale IP: $tailIp"
 Write-Host 'Emulator UI is loopback-only on port 4000.'
-Write-Warning 'Verify Tailscale ACLs and Windows Firewall deny public inbound access to ports 9002, 9099, 8080 and 5001. This launcher does not modify firewall rules.'
+Write-Warning 'Verify Tailscale ACLs and Windows Firewall deny public inbound access to ports 9002, 9099 and 8080. This launcher does not modify firewall rules.'
 Write-Warning 'Temporary QA only. Do not invite testers until firewall and ACL checks pass.'
 $confirm = Read-Host 'Type START-SHARED-BETA to build and start the disposable emulator world'
 if ($confirm -cne 'START-SHARED-BETA') { Fail 'Operator confirmation was not supplied.' }
