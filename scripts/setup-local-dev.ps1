@@ -15,13 +15,25 @@ $npm = Get-CommandPath 'npm'
 $java = Get-CommandPath 'java'
 $winget = Get-CommandPath 'winget'
 
-if (-not $node) { $missing += 'Node.js 24 LTS' }
-elseif (-not ((& node -p "process.versions.node").StartsWith('24.'))) {
-  Write-Warning "Node.js 24 is the supported project baseline; found $(& node --version)."
+$nodeVersion = $null
+if (-not $node) {
+  $missing += 'Node.js 24 LTS'
+} else {
+  $nodeVersion = (& node -p "process.versions.node").Trim()
+  if (-not $nodeVersion.StartsWith('24.')) {
+    throw "Unsupported Node.js version $nodeVersion. Install Node.js 24 LTS before continuing; dependencies were not installed."
+  }
 }
 
 if (-not $npm) { $missing += 'npm' }
-if (-not $java) { $missing += 'Java 21 JDK (required by Firebase Emulator Suite)' }
+if (-not $java) {
+  $missing += 'Java 21 JDK (required by Firebase Emulator Suite)'
+} else {
+  $javaVersionOutput = (& java -version 2>&1 | Out-String)
+  if ($javaVersionOutput -notmatch 'version "21(?:\\.|")') {
+    throw "Java 21 is required by the local setup. Detected: $($javaVersionOutput.Trim()). Dependencies were not installed."
+  }
+}
 
 if ($missing.Count -gt 0) {
   if (-not $winget) {
@@ -45,7 +57,7 @@ if ($missing.Count -gt 0) {
   exit 0
 }
 
-Write-Host "Node: $(& node --version)" -ForegroundColor Green
+Write-Host "Node: $(& node --version) (supported major 24)" -ForegroundColor Green
 Write-Host "npm:  $(& npm --version)" -ForegroundColor Green
 Write-Host "Java: installed" -ForegroundColor Green
 
