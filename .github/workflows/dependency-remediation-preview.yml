@@ -79,7 +79,8 @@ jobs:
       - name: Install committed dependency graph
         run: npm ci
       - name: Apply non-breaking dependency fixes only
-        run: npm audit fix
+        run: |
+          npm audit fix || echo "npm audit fix left moderate advisories; the high/critical gate below decides whether the candidate can proceed."
       - name: Enforce high and critical vulnerability gate
         run: npm audit --audit-level=high
       - name: TypeScript validation
