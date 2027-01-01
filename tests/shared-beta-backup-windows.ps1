@@ -27,9 +27,12 @@ try {
   $corrupt = Join-Path $destination 'corrupt-copy.zip'
   Copy-Item -LiteralPath $archive.FullName -Destination $corrupt
   Add-Content -LiteralPath $corrupt -Value 'corruption'
-  Copy-Item -LiteralPath "$($archive.FullName).sha256.json" -Destination "$corrupt.sha256.json"
+  $corruptSidecar = Get-Content -LiteralPath "$($archive.FullName).sha256.json" -Raw | ConvertFrom-Json
+  $corruptSidecar.archive = Split-Path -Leaf $corrupt
+  $corruptSidecar | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$corrupt.sha256.json" -Encoding UTF8
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ArchivePath $corrupt
   if ($LASTEXITCODE -eq 0) { throw 'Backup verifier accepted a corrupted archive.' }
+  $global:LASTEXITCODE = 0
 
   Write-Host 'Shared Beta backup create/verify/corruption tests passed.' -ForegroundColor Green
 } finally {
