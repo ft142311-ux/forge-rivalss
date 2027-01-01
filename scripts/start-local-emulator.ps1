@@ -64,7 +64,7 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
 if (-not $ready) {
   Fail 'Auth, Firestore and Functions Emulators did not all become ready within 60 seconds. Check the Emulator terminal; the app was not started.'
 }
-Write-Host 'Auth and Firestore Emulator are listening. Starting the app...' -ForegroundColor Green
+Write-Host 'Auth, Firestore and Functions Emulators are listening. Starting the app...' -ForegroundColor Green
 Write-Host 'Starting loopback-only Next.js development server...' -ForegroundColor Cyan
 Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', $appCommand)
 
