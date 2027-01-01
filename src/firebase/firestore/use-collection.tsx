@@ -21,7 +21,8 @@ export interface UseCollectionResult<T> {
 
 /**
  * Hook for subscribing to Firestore collections.
- * Optimized with refs to prevent assertion failures during rapid re-renders.
+ * Keeps the last materialized collection when Firestore emits metadata-only
+ * snapshots, avoiding an unnecessary full document mapping and React update.
  */
 export function useCollection<T = any>(
     memoizedTargetRefOrQuery: (CollectionReference<DocumentData> | Query<DocumentData>) | null | undefined,
@@ -31,8 +32,11 @@ export function useCollection<T = any>(
   const [fromCache, setFromCache] = useState<boolean>(true);
   const [error, setError] = useState<FirestoreError | Error | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
+  const dataRef = useRef<WithId<T>[] | null>(null);
 
   useEffect(() => {
+    dataRef.current = null;
+
     if (!memoizedTargetRefOrQuery) {
       setData(null);
       setIsLoading(false);
@@ -54,21 +58,26 @@ export function useCollection<T = any>(
         { includeMetadataChanges: true },
         (snapshot: QuerySnapshot<DocumentData>) => {
           if (!active) return;
-          
-          const results: WithId<T>[] = [];
-          snapshot.forEach((doc) => {
-            results.push({ ...(doc.data() as T), id: doc.id });
-          });
-          
-          const isFromCache = snapshot.metadata.fromCache;
 
-          setData(results);
-          setFromCache(isFromCache);
+          // docChanges() excludes metadata-only changes by default, even though
+          // the listener includes metadata events. Materialize only when the
+          // collection is first received or its documents actually changed.
+          const documentChanges = snapshot.docChanges();
+          if (dataRef.current === null || documentChanges.length > 0) {
+            const results: WithId<T>[] = [];
+            snapshot.forEach((doc) => {
+              results.push({ ...(doc.data() as T), id: doc.id });
+            });
+            dataRef.current = results;
+            setData(results);
+          }
+
+          setFromCache(snapshot.metadata.fromCache);
           setIsLoading(false);
         },
         (fError: FirestoreError) => {
           if (!active) return;
-          console.warn("Firestore Collection Stream Error:", fError.code, fError.message);
+          console.warn('Firestore Collection Stream Error:', fError.code, fError.message);
           setError(fError);
           setIsLoading(false);
         }
