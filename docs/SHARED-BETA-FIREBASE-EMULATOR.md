@@ -118,6 +118,22 @@ FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 - Verify Auth identities, player profiles, league data, match history, market data and allocator registry.
 - Record restore duration and confirm the app can reconnect after emulator restart.
 
+## Local-only Windows launch (no LAN or VPS)
+
+For the user's current local-only testing plan, prefer the loopback launcher instead of the Shared Beta/Tailscale or LAN launchers:
+
+```powershell
+npm run local:emulator
+```
+
+This starts Firebase Emulator Suite using `firebase.json` (all emulator services bound to `127.0.0.1`) and Next.js bound to `127.0.0.1:9002`. It forces the disposable project ID `demo-forge-rivals`, checks that required ports are free, and persists Emulator exports under the Git-ignored `.local-emulator-data` directory. On subsequent starts it imports that directory only when the Firebase export manifest exists. Stop the Emulator with Ctrl+C and wait for export-on-exit before shutting down.
+
+Open:
+- Game: `http://127.0.0.1:9002`
+- Emulator UI: `http://127.0.0.1:4000`
+
+This launcher is intentionally local to the computer. It does not expose the app or Emulator to a phone, LAN, tailnet or public internet. Use it for local QA only. The existing `local:lan` and `shared-beta:start` commands are separate modes and are not needed for this workflow.
+
 ## Windows host launcher (first implementation)
 
 The repository now includes a Windows PowerShell launcher for scheduled QA sessions:
