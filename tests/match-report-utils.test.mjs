@@ -12,12 +12,25 @@ import {
   isMatchReportForManager,
   isMatchParticipantGenerationCurrent,
   isMatchWithinClubLifetime,
+  isMatchReportWithinClubLifetimeForManager,
   shouldRejectLocalMatchReportFallback,
   normalizeMatchTimeline,
   parseMatchSeriesScore,
   resolveMatchSimulation,
 } from '../src/app/lib/match-report-utils.ts';
 import { createFreshSeasonOneHumanClubProfile } from '../src/app/actions/fresh-season-one-player-reset.ts';
+
+test('explicit UID-owned legacy reports remain valid without a profile timestamp, while rank-only reports fail closed', () => {
+  const legacyUidReport = { homeId: 'manager-1', startTime: '2026-11-11T10:00:00.000Z' };
+  assert.equal(isMatchReportWithinClubLifetimeForManager(legacyUidReport, 'manager-1', null), true);
+  assert.equal(isMatchReportWithinClubLifetimeForManager({ startTime: '2026-11-11T10:00:00.000Z' }, 'manager-1', null), false);
+  assert.equal(isMatchReportWithinClubLifetimeForManager({
+    homeId: 'manager-1',
+    participantGenerationVersion: 1,
+    homeClubCreatedAtMs: Date.parse('2026-11-10T10:00:00.000Z'),
+    awayClubCreatedAtMs: Date.parse('2026-11-10T10:00:00.000Z'),
+  }, 'manager-1', null), false);
+});
 
 test('resolveMatchSimulation preserves stored simulation and legacy fallback shape', () => {
   const simulation = { games: [{ homeScore: 1 }], seriesScore: '1-0' };
@@ -200,11 +213,11 @@ test('fresh Season 1 club profiles establish a lifetime cutoff for recycled-slot
 test('server report reads, acknowledgements and unread counts enforce the current club lifetime', () => {
   const action = readFileSync(new URL('../src/app/actions/match-report.ts', import.meta.url), 'utf8');
   const unreadCount = readFileSync(new URL('../src/app/lib/unread-match-report-count.ts', import.meta.url), 'utf8');
-  assert.match(action, /isMatchWithinClubLifetime\(match, profile\.createdAt\)/);
+  assert.match(action, /isMatchReportWithinClubLifetimeForManager\(match, uid, profile\.createdAt\)/);
   assert.match(action, /!participant && hasValidClubCreatedAt\(profile\.createdAt\)/);
   assert.match(action, /const rankParticipant = !participant && hasValidClubCreatedAt\(profile\.createdAt\) &&\s*inGroup/);
-  assert.match(action, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
-  assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
+  assert.match(action, /isMatchReportWithinClubLifetimeForManager\(raw, uid, profile\.createdAt\)/);
+  assert.match(unreadCount, /isMatchReportWithinClubLifetimeForManager\(match, managerId, profileCreatedAt\)/);
   assert.match(action, /return \{ success: false, error: 'MATCH_ACCESS_DENIED' \}/);
 });
 
@@ -213,7 +226,7 @@ test('unread report queue and header badge exclude local history from a prior cl
   const home = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
   const topBar = readFileSync(new URL('../src/components/game/TopBar.tsx', import.meta.url), 'utf8');
   const unreadCount = readFileSync(new URL('../src/app/lib/unread-match-report-count.ts', import.meta.url), 'utf8');
-  assert.match(reports, /isMatchWithinClubLifetime\(m, profile\.createdAt\)/);
+  assert.match(reports, /isMatchReportWithinClubLifetimeForManager\(m, user\?\.uid \|\| '', profile\.createdAt\)/);
   assert.match(reports, /if \(!user \|\| !rank \|\| !profile \|\| unreadCutoff === null\) return \[\]/);
   assert.match(topBar, /getMyUnreadMatchReportsCountAction/);
   assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
@@ -259,8 +272,8 @@ test('local report restoration uses UID identity for every mode and scoped rank 
 
 test('friendly and association report subscriptions are scoped to the current club lifetime', () => {
   const reports = readFileSync(new URL('../src/app/reports/page.tsx', import.meta.url), 'utf8');
-  assert.match(reports, /isMatchWithinClubLifetime\(m, profile\.createdAt\).*friendly/);
-  assert.match(reports, /isMatchWithinClubLifetime\(m, profile\.createdAt\).*basket/);
+  assert.match(reports, /isMatchReportWithinClubLifetimeForManager\(m, user\?\.uid \|\| '', profile\.createdAt\).*friendly/);
+  assert.match(reports, /isMatchReportWithinClubLifetimeForManager\(m, user\?\.uid \|\| '', profile\.createdAt\).*basket/);
 });
 
 
