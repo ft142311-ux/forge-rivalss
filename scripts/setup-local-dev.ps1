@@ -15,24 +15,36 @@ $npm = Get-CommandPath 'npm'
 $java = Get-CommandPath 'java'
 $winget = Get-CommandPath 'winget'
 
-if (-not $node) { $missing += 'Node.js 22 LTS' }
-elseif (-not ((& node -p "process.versions.node").StartsWith('22.'))) {
-  Write-Warning "Node.js 22 is the supported project baseline; found $(& node --version)."
+$nodeVersion = $null
+if (-not $node) {
+  $missing += 'Node.js 24 LTS'
+} else {
+  $nodeVersion = (& node -p "process.versions.node").Trim()
+  if (-not $nodeVersion.StartsWith('24.')) {
+    throw "Unsupported Node.js version $nodeVersion. Install Node.js 24 LTS before continuing; dependencies were not installed."
+  }
 }
 
 if (-not $npm) { $missing += 'npm' }
-if (-not $java) { $missing += 'Java 21 JDK (required by Firebase Emulator Suite)' }
+if (-not $java) {
+  $missing += 'Java 21 JDK (required by Firebase Emulator Suite)'
+} else {
+  $javaVersionOutput = (& java -version 2>&1 | Out-String)
+  if ($javaVersionOutput -notmatch 'version "21') {
+    throw "Java 21 is required by the local setup. Detected: $($javaVersionOutput.Trim()). Dependencies were not installed."
+  }
+}
 
 if ($missing.Count -gt 0) {
   if (-not $winget) {
     Write-Host 'Missing prerequisites:' -ForegroundColor Yellow
     $missing | ForEach-Object { Write-Host " - $_" }
-    throw 'Install Windows App Installer (winget), Node.js 22 LTS and Eclipse Temurin JDK 21, then rerun this script.'
+    throw 'Install Windows App Installer (winget), Node.js 24 LTS and Eclipse Temurin JDK 21, then rerun this script.'
   }
 
   if (-not $node -or -not $npm) {
-    Write-Host 'Installing Node.js 22 LTS...' -ForegroundColor Cyan
-    winget install --id OpenJS.NodeJS.22 --exact --accept-package-agreements --accept-source-agreements
+    Write-Host 'Installing Node.js 24 LTS...' -ForegroundColor Cyan
+    winget install --id OpenJS.NodeJS.24 --exact --accept-package-agreements --accept-source-agreements
   }
   if (-not $java) {
     Write-Host 'Installing Eclipse Temurin JDK 21...' -ForegroundColor Cyan
@@ -45,7 +57,7 @@ if ($missing.Count -gt 0) {
   exit 0
 }
 
-Write-Host "Node: $(& node --version)" -ForegroundColor Green
+Write-Host "Node: $(& node --version) (supported major 24)" -ForegroundColor Green
 Write-Host "npm:  $(& npm --version)" -ForegroundColor Green
 Write-Host "Java: installed" -ForegroundColor Green
 
@@ -72,4 +84,4 @@ try {
 Write-Host ''
 Write-Host 'Local development prerequisites and dependencies are ready.' -ForegroundColor Green
 Write-Host 'No Firebase reset, import, seed, deploy, or production operation was run.' -ForegroundColor Green
-Write-Host 'Next: npm run local:lan'
+Write-Host 'Next: npm run local:emulator'

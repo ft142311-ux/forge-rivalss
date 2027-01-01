@@ -130,3 +130,10 @@ node_modules.install-broken-*/
 .env.oracle
 .secrets/*
 !.secrets/.gitkeep
+
+# Shared Beta emulator state and exports (never commit tester data)
+/.shared-beta-data/
+/.shared-beta-backups/
+
+# Local-only Firebase Emulator persistence (never commit)
+/.local-emulator-data/

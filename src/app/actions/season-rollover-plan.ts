@@ -205,7 +205,7 @@ export function buildCarryForwardGroups(
 }
 
 
-/** Validate every persisted rollover decision before pruning obsolete plans; keep the active target plan. */
+/** Validate every persisted rollover decision and retain the complete season-by-season audit history. */
 export function resolveRolloverPlanPruneIds(
   plans: Array<{ id: string; plan: any }>,
   targetSeason: number,
@@ -225,7 +225,6 @@ export function resolveRolloverPlanPruneIds(
     }
     seen.add(season);
     if (season === targetSeason) targetFound = true;
-    else pruneIds.push(item.id);
   }
   if (!targetFound) {
     return { ready: false as const, reason: 'ACTIVE_ROLLOVER_PLAN_MISSING_FROM_HISTORY', pruneIds: [] as string[] };

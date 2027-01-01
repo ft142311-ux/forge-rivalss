@@ -244,6 +244,23 @@ test('fixture identity builder encodes components without delimiter collisions',
   assert.equal(first, 'fixture:v1:["friendly","lobby:a","challenger|b","7"]');
 });
 
+test('league and Cup fixture keys change across competition generations', async () => {
+  const { buildMatchFixtureKey } = await import('../src/app/lib/match-fixture-identity.ts');
+  const leagueCoordinates = [1, 'ALPHA', 1, 1, 1, 1, 2];
+  const cupCoordinates = ['cup_s1_lALPHA', 1, 1, 1, 'club-a', 'club-b'];
+  const oldLeague = buildMatchFixtureKey('league', leagueCoordinates, 'fresh-s1-100');
+  const newLeague = buildMatchFixtureKey('league', leagueCoordinates, 'fresh-s1-200');
+  const oldCup = buildMatchFixtureKey('pyramid-cup', cupCoordinates, 'fresh-s1-100');
+  const newCup = buildMatchFixtureKey('pyramid-cup', cupCoordinates, 'fresh-s1-200');
+
+  assert.notEqual(oldLeague, newLeague);
+  assert.notEqual(oldCup, newCup);
+  assert.equal(buildMatchFixtureKey('league', leagueCoordinates, 'fresh-s1-100'), oldLeague);
+  assert.throws(() => buildMatchFixtureKey('league', leagueCoordinates, '  '), {
+    message: 'MATCH_FIXTURE_COMPETITION_GENERATION_INVALID',
+  });
+});
+
 test('fixture identity builder rejects missing or unsafe identity components', async () => {
   const { buildMatchFixtureKey } = await import('../src/app/lib/match-fixture-identity.ts');
   assert.throws(() => buildMatchFixtureKey('', ['season-1']), { message: 'MATCH_FIXTURE_NAMESPACE_INVALID' });

@@ -146,7 +146,10 @@ async function readActiveCupSeasonContext(
       cupRequired,
     };
   }
-  return { ready: true as const, season, phase, seasonStart, seasonDay, prepared: false as const, cupRequired };
+  const competitionGeneration = typeof config.competitionGeneration === 'string' && config.competitionGeneration.trim()
+    ? config.competitionGeneration.trim()
+    : undefined;
+  return { ready: true as const, season, phase, seasonStart, seasonDay, prepared: false as const, cupRequired, competitionGeneration };
 }
 
 function cupProfileCreatedAtMillis(value: any): number {
@@ -371,12 +374,17 @@ async function commitCupRoundTransition(
   nextRound: number,
   nextPairings: Pairing[],
 ) {
+  const configSnap = await db.collection('system_v1').doc('season_config').get();
+  const config = configSnap.exists ? configSnap.data() || {} : {};
+  const competitionGeneration = typeof config.competitionGeneration === 'string' && config.competitionGeneration.trim()
+    ? config.competitionGeneration.trim()
+    : undefined;
   const fixtureKeys = nextPairings
     .filter(pairing => pairing.home && pairing.away)
     .map(pairing => buildMatchFixtureKey('pyramid-cup', [
       cupId(season), season, nextRound, Number(pairing.index),
       String(pairing.home.id), String(pairing.away.id),
-    ]));
+    ], competitionGeneration));
   const allocations = await allocateNumericMatchIds(db, fixtureKeys.map(fixtureKey => ({ fixtureKey })));
   let allocationIndex = 0;
   for (const pairing of nextPairings) {
@@ -391,6 +399,10 @@ async function commitCupRoundTransition(
     if (resetState.stagingSeasonOneResetInProgress === true || resetState.stagingFreshSeasonOneReset === true) {
       throw new Error('STAGING_SEASON_ONE_RESET_IN_PROGRESS');
     }
+    const currentGeneration = typeof resetState.competitionGeneration === 'string' && resetState.competitionGeneration.trim()
+      ? resetState.competitionGeneration.trim()
+      : undefined;
+    if (currentGeneration !== competitionGeneration) throw new Error('CUP_COMPETITION_GENERATION_CHANGED');
     const cupSnap = await tx.get(cupRef);
     if (!cupSnap.exists) throw new Error('CUP_NOT_FOUND_DURING_ROUND_TRANSITION');
     const current = cupSnap.data() || {};
@@ -699,7 +711,7 @@ export async function generatePyramidCup(
   const firstRoundKeys = firstRoundFixtures.map(pairing => buildMatchFixtureKey('pyramid-cup', [
     id, season, 1, Number(pairing.index),
     String(pairing.home.id), String(pairing.away.id),
-  ]));
+  ], context.competitionGeneration));
   const firstRoundAllocations = await allocateNumericMatchIds(db, firstRoundKeys.map(fixtureKey => ({ fixtureKey })));
   firstRoundFixtures.forEach((pairing, index) => {
     pairing.matchId = firstRoundAllocations[index].matchId;

@@ -128,6 +128,15 @@ async function deleteDocs(db: any, docs: any[], assertOwnership?: () => Promise<
   return docs.length;
 }
 
+async function deleteByValues(db: any, collectionName: string, field: string, values: string[], assertOwnership?: () => Promise<void>) {
+  const unique = [...new Set(values.map(value => String(value)).filter(value => /^[1-9][0-9]*$/.test(value)))];
+  let deleted = 0;
+  for (let index = 0; index < unique.length; index += 30) {
+    deleted += await deleteQuery(db, db.collection(collectionName).where(field, 'in', unique.slice(index, index + 30)), assertOwnership);
+  }
+  return deleted;
+}
+
 async function deleteQuery(db: any, query: any, assertOwnership?: () => Promise<void>) {
   const snapshot = await query.get();
   return deleteDocs(db, snapshot.docs, assertOwnership);
@@ -153,11 +162,18 @@ async function removeOldSeasonOneData(db: any, assertOwnership?: () => Promise<v
     const data = doc.data() || {};
     return isLeagueFixture(data) || data.cupId === CUP_ID || doc.id.startsWith('cup_S1_');
   });
+  const numericMatchIds = [...new Set([
+    ...disposableMatches.map((doc: any) => String(doc.id)),
+    ...cupMatches.docs.map((doc: any) => String(doc.id)),
+  ].filter(id => /^[1-9][0-9]*$/.test(id)))];
   let deleted = 0;
   deleted += await deleteDocs(db, disposableMatches, assertOwnership);
   deleted += await deleteDocs(db, cupMatches.docs, assertOwnership);
   deleted += await deleteDocs(db, cupSnapshots.docs, assertOwnership);
   deleted += await deleteDocs(db, archiveMatches.docs, assertOwnership);
+  deleted += await deleteByValues(db, 'match_player_effects_v1', 'matchId', numericMatchIds, assertOwnership);
+  deleted += await deleteByValues(db, 'economy_transactions', 'referenceId', numericMatchIds, assertOwnership);
+  deleted += await deleteByValues(db, 'match_consequence_receipts', 'matchId', numericMatchIds, assertOwnership);
   deleted += await deleteQuery(db, db.collection('match_player_effects_v1')
     .where('matchId', '>=', MATCH_PREFIX).where('matchId', '<', MATCH_PREFIX + '\uf8ff'), assertOwnership);
   deleted += await deleteQuery(db, db.collection('match_player_effects_v1')
@@ -246,6 +262,7 @@ async function rebuildLeagueIdentity(db: any, now: Date, assertOwnership?: () =>
 async function configureAndBuildCalendar(
   db: any,
   target: ResetJournal['target'],
+  resetId: string,
   assertOwnership?: () => Promise<void>,
 ) {
   await assertOwnership?.();
@@ -254,6 +271,7 @@ async function configureAndBuildCalendar(
     phase: 'REGULAR_SEASON',
     worldReady: false,
     worldGeneration: 'CLEAN_S1_V1',
+    competitionGeneration: resetId,
     seasonStart: target.seasonStart,
     nextSeasonStart: target.nextSeasonStart,
     calendarRevision: 0,
@@ -322,7 +340,7 @@ async function verifyFreshSeasonOne(db: any) {
     const fixtureKey = buildMatchFixtureKey('league', [
       1, 'ALPHA', Number(data.level), Number(data.groupId || data.group),
       Number(data.tour), Number(data.homeRank), Number(data.awayRank),
-    ]);
+    ], typeof config.competitionGeneration === 'string' ? config.competitionGeneration : undefined);
     if (!/^[1-9][0-9]*$/.test(doc.id) || data.id !== doc.id ||
         data.matchId !== doc.id || data.fixtureKey !== fixtureKey) {
       throw new Error('FRESH_SEASON_ONE_LEAGUE_MATCH_IDENTITY_INVALID');
@@ -336,7 +354,7 @@ async function verifyFreshSeasonOne(db: any) {
     const fixtureKey = buildMatchFixtureKey('pyramid-cup', [
       CUP_ID, 1, 1, Number(pairing?.index),
       String(pairing?.home?.id || ''), String(pairing?.away?.id || ''),
-    ]);
+    ], typeof config.competitionGeneration === 'string' ? config.competitionGeneration : undefined);
     const fixture = cupFixtureById.get(matchId) as Record<string, any> | undefined;
     if (!/^[1-9][0-9]*$/.test(matchId) || !fixture || fixture.id !== matchId ||
         fixture.matchId !== matchId || fixture.fixtureKey !== fixtureKey ||
@@ -415,7 +433,7 @@ export async function executeFreshSeasonOneReset(db: any, target: ResetJournal['
     }
     if (step <= 2) {
       await assertLease(db, token);
-      const calendar = await configureAndBuildCalendar(db, target, () => assertLease(db, token));
+      const calendar = await configureAndBuildCalendar(db, target, journal.resetId, () => assertLease(db, token));
       await saveStep(db, token, 2, {
         calendarMatches: Number(calendar.totalExpectedMatches || 840),
         calendarWorldReady: calendar.worldReady === true ? 1 : 0,

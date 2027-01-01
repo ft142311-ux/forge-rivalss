@@ -33,6 +33,16 @@ async function collectQuery(query: any, predicate: (doc: any) => boolean = () =>
   return snap.docs.filter(predicate).map((doc: any) => ({ path: doc.ref.path, data: doc.data() || {} }));
 }
 
+async function collectByValues(db: any, collectionName: string, field: string, values: string[]): Promise<ArchiveSource[]> {
+  const unique = [...new Set(values.map(value => String(value)).filter(value => /^[1-9][0-9]*$/.test(value)))];
+  const batches: string[][] = [];
+  for (let index = 0; index < unique.length; index += 30) batches.push(unique.slice(index, index + 30));
+  const results = await Promise.all(batches.map(batch => collectQuery(db.collection(collectionName).where(field, 'in', batch))));
+  const byPath = new Map<string, ArchiveSource>();
+  for (const item of results.flat()) byPath.set(item.path, item);
+  return [...byPath.values()];
+}
+
 async function collectExact(db: any, path: string): Promise<ArchiveSource[]> {
   const snap = await db.doc(path).get();
   return snap.exists ? [{ path, data: snap.data() || {} }] : [];
@@ -82,9 +92,8 @@ export async function createOrVerifyDurableSeasonOneArchive(
     };
   }
 
-  const [tables, slots, matches, cupMatches, cupSnapshots, archiveMatches, slotHistory, marketLots,
-    effectsLeague, effectsCup, economyLeague, economyCup, economySeason, economyCupRewards,
-    consequencesLeague, consequencesCup] = await Promise.all([
+  const [tables, slots, matches, cupMatches, cupSnapshots, archiveMatches, slotHistory, marketLots] = await Promise.all([
+
     collectQuery(db.collection('league_tables_v2').where('season', '==', 1).where('version', '==', 140)),
     collectQuery(db.collection('league_slots_v1').where('season', '==', 1).where('leagueId', '==', 'ALPHA')),
     collectQuery(db.collection('matches_v2').where('season', '==', 1), (doc: any) => {
@@ -96,6 +105,18 @@ export async function createOrVerifyDurableSeasonOneArchive(
     collectQuery(db.collection('league_season_archives_v1').doc('S1').collection('matches')),
     collectQuery(db.collection('league_slot_history_v1').where('season', '==', 1).where('leagueId', '==', 'ALPHA')),
     collectQuery(db.collection('market_v7')),
+  ]);
+
+
+  const numericMatchIds = [...new Set([
+    ...matches.map(item => item.path.split('/').pop() || ''),
+    ...cupMatches.map(item => item.path.split('/').pop() || ''),
+  ].filter(id => /^[1-9][0-9]*$/.test(id)))];
+  const [effectsNumeric, economyNumeric, consequencesNumeric, effectsLeague, effectsCup,
+    economyLeague, economyCup, economySeason, economyCupRewards, consequencesLeague, consequencesCup] = await Promise.all([
+    collectByValues(db, 'match_player_effects_v1', 'matchId', numericMatchIds),
+    collectByValues(db, 'economy_transactions', 'referenceId', numericMatchIds),
+    collectByValues(db, 'match_consequence_receipts', 'matchId', numericMatchIds),
     collectQuery(db.collection('match_player_effects_v1').where('matchId', '>=', 'match_v140_S1_LALPHA_').where('matchId', '<', 'match_v140_S1_LALPHA_\uf8ff')),
     collectQuery(db.collection('match_player_effects_v1').where('matchId', '>=', 'cup_S1_').where('matchId', '<', 'cup_S1_\uf8ff')),
     collectQuery(db.collection('economy_transactions').where('referenceId', '>=', 'match_v140_S1_LALPHA_').where('referenceId', '<', 'match_v140_S1_LALPHA_\uf8ff')),
@@ -106,7 +127,6 @@ export async function createOrVerifyDurableSeasonOneArchive(
     collectQuery(db.collection('match_consequence_receipts').where('matchId', '>=', 'match_v140_S1_LALPHA_').where('matchId', '<', 'match_v140_S1_LALPHA_\uf8ff')),
     collectQuery(db.collection('match_consequence_receipts').where('matchId', '>=', 'cup_S1_').where('matchId', '<', 'cup_S1_\uf8ff')),
   ]);
-
   const profileIds = new Set<string>();
   for (const table of tables) {
     for (const [key, row] of Object.entries(table.data.stats || {}) as Array<[string, any]>) {
@@ -134,9 +154,9 @@ export async function createOrVerifyDurableSeasonOneArchive(
   const unique = new Map<string, ArchiveSource>();
   for (const source of [
     ...tables, ...slots, ...profiles, ...matches, ...cupMatches, ...cupSnapshots,
-    ...archiveMatches, ...slotHistory, ...marketLots, ...effectsLeague, ...effectsCup,
-    ...economyLeague, ...economyCup, ...economySeason, ...economyCupRewards,
-    ...consequencesLeague, ...consequencesCup, ...exact.flat().filter(source => source.path !== 'system_v1/season_config'),
+    ...archiveMatches, ...slotHistory, ...marketLots, ...effectsNumeric, ...effectsLeague, ...effectsCup,
+    ...economyNumeric, ...economyLeague, ...economyCup, ...economySeason, ...economyCupRewards,
+    ...consequencesNumeric, ...consequencesLeague, ...consequencesCup, ...exact.flat().filter(source => source.path !== 'system_v1/season_config'),
     { path: 'system_v1/season_config', data: originalConfig },
   ]) unique.set(source.path, source);
   const sources = [...unique.values()].sort((a, b) => a.path.localeCompare(b.path));
@@ -205,6 +225,20 @@ export async function createOrVerifyDurableSeasonOneArchive(
 }
 
 
+async function deleteArchiveByValues(db: any, collectionName: string, field: string, values: string[], assertOwnership?: () => Promise<void>) {
+  const unique = [...new Set(values.map(value => String(value)).filter(value => /^[1-9][0-9]*$/.test(value)))];
+  let deleted = 0;
+  for (let index = 0; index < unique.length; index += 30) {
+    await assertOwnership?.();
+    deleted += await deleteArchiveQuery(
+      db,
+      db.collection(collectionName).where(field, 'in', unique.slice(index, index + 30)),
+      assertOwnership,
+    );
+  }
+  return deleted;
+}
+
 async function deleteArchiveQuery(db: any, query: any, assertOwnership?: () => Promise<void>) {
   const snap = await query.get();
   for (let offset = 0; offset < snap.docs.length; offset += 350) {
@@ -268,6 +302,9 @@ export async function restoreSeasonOneFromDurableArchive(
     disposableMatches.slice(offset, offset + 350).forEach((doc: any) => batch.delete(doc.ref));
     await batch.commit();
   }
+  // Capture current Cup IDs before cleanup removes the Cup documents.
+  // Their numeric IDs are needed to remove the matching side effects safely.
+  const currentCupMatches = await db.collection('cup_matches').where('cupId', '==', 'cup_s1_lALPHA').get();
   const cleanupQueries = [
     db.collection('cup_matches').where('cupId', '==', 'cup_s1_lALPHA'),
     db.collection('market_v7'),
@@ -285,6 +322,16 @@ export async function restoreSeasonOneFromDurableArchive(
     await assertOwnership?.();
     await deleteArchiveQuery(db, query, assertOwnership);
   }
+  // Numeric Match IDs are the canonical linkage in the current world. Remove
+  // their side effects before restoring the archived pre-reset documents.
+  const currentNumericMatchIds = [...new Set([
+    ...disposableMatches.map((doc: any) => String(doc.id)),
+    ...currentCupMatches.docs.map((doc: any) => String(doc.id)),
+  ].filter(id => /^[1-9][0-9]*$/.test(id)))];
+  await deleteArchiveByValues(db, 'match_player_effects_v1', 'matchId', currentNumericMatchIds, assertOwnership);
+  await deleteArchiveByValues(db, 'economy_transactions', 'referenceId', currentNumericMatchIds, assertOwnership);
+  await deleteArchiveByValues(db, 'match_consequence_receipts', 'matchId', currentNumericMatchIds, assertOwnership);
+
   const seasonRewards = await db.collection('economy_transactions').where('referenceId', '==', 'S1').get();
   const cupRewards = await db.collection('economy_transactions').where('referenceId', '==', 'cup_s1_lALPHA').get();
   const rewardDocs = [
