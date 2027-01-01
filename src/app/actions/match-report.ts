@@ -4,7 +4,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor } from '@/lib/server-auth';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReportCollectionName, MATCH_COLLECTIONS, MATCH_REPORT_COLLECTIONS } from '@/app/lib/match-storage';
-import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
+import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager, isMatchWithinClubLifetime } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';
 
@@ -77,7 +77,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
     found = true;
     const match: any = copy.snap.data() || {};
     if (getMatchReportCopyKey(copy.collectionName, id, match) === null) continue;
-    if (!profile || !isMatchWithinClubLifetime(match, profile.createdAt) ||
+    if (!profile || !isMatchReportWithinClubLifetimeForManager(match, uid, profile.createdAt) ||
         (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, true))) continue;
 
     const participant = isMatchReportParticipant(match, uid);
@@ -278,7 +278,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
       inGroup && [Number(raw.homeRank), Number(raw.awayRank)].includes(rank);
     const finished = isMatchReportFinished(raw);
     if ((!participant && !rankParticipant) || !finished ||
-        !isMatchWithinClubLifetime(raw, profile.createdAt) ||
+        !isMatchReportWithinClubLifetimeForManager(raw, uid, profile.createdAt) ||
         (participant && !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt, true)) ||
         raw.seen === true || raw.reportStatus === 'viewed') return [];
     return [serializeMatchReportValue({ ...raw, id: doc.id, type: 'league' })];
