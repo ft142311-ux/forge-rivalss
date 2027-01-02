@@ -175,12 +175,12 @@ test('versioned match reports require the exact current participant generation',
 });
 
 test('legacy UID-addressed reports remain available without a profile timestamp', () => {
-  assert.equal(isMatchParticipantGenerationCurrent(
+  assert.equal(isMatchReportWithinClubLifetimeForManager(
     { homeId: 'manager-1', startTime: '2026-11-11T10:00:00.000Z' },
     'manager-1',
     null,
   ), true);
-  assert.equal(isMatchParticipantGenerationCurrent(
+  assert.equal(isMatchReportWithinClubLifetimeForManager(
     {
       homeId: 'manager-1',
       participantGenerationVersion: 1,
@@ -229,7 +229,7 @@ test('unread report queue and header badge exclude local history from a prior cl
   assert.match(reports, /isMatchReportWithinClubLifetimeForManager\(m, user\?\.uid \|\| '', profile\.createdAt\)/);
   assert.match(reports, /if \(!user \|\| !rank \|\| !profile \|\| unreadCutoff === null\) return \[\]/);
   assert.match(topBar, /getMyUnreadMatchReportsCountAction/);
-  assert.match(unreadCount, /isMatchWithinClubLifetime\(match, profileCreatedAt\)/);
+  assert.match(unreadCount, /isMatchReportWithinClubLifetimeForManager\(match, managerId, profileCreatedAt\)/);
   assert.doesNotMatch(home, /isMatchWithinClubLifetime|profile\.createdAt/);
   assert.match(home, /!isMatchReportFinished\(m\)/);
 });
@@ -349,13 +349,13 @@ test('match report lookup prefers a completed canonical copy over an unfinished 
 test('home dashboard keeps its live clock and renders the computed season transition state', () => {
   const home = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
   assert.match(home, /setInterval\(\(\) => setNow\(getMoscowTime\(\)\), 1000\)/);
+  assert.match(home, /const showOffseason = shouldTreatAsOffseason/);
   assert.match(home, /const cardCountdown = showOffseason/);
   assert.match(home, /const cardTitle = showOffseason/);
   assert.match(home, /\{cardTitle\}/);
-  assert.match(home, /\{cardStatusLabel\}/);
-  assert.match(home, /showOffseason \? "\/roster" : "\/matches"/);
-  assert.match(home, /toMillis\(a\.startTime\)/);
-  assert.doesNotMatch(home, /groupPlayers/);
+  assert.match(home, /\{cardCountdown\}/);
+  assert.match(home, /showOffseason \? \(language === 'ru' \? 'НОВЫЙ СЕЗОН'/);
+  assert.match(home, /const offseasonTargetMs = seasonStartMs \+ 14 \* 24 \* 60 \* 60 \* 1000 - 2 \* 60 \* 60 \* 1000/);
 });
 
 
@@ -371,7 +371,7 @@ test('league report queue and unread badge retain unviewed reports across season
   assert.match(queue, /where\('leagueId', '==', leagueId\)/);
   assert.match(queue, /participantFields\.map\(field =>\s*db\.collection\(MATCH_COLLECTIONS\.league\)\.where\(field, '==', uid\)\.get\(\)/);
   assert.match(queue, /isMatchReportParticipant\(raw, uid\)/);
-  assert.match(queue, /isMatchWithinClubLifetime\(raw, profile\.createdAt\)/);
+  assert.match(queue, /isMatchReportWithinClubLifetimeForManager\(raw, uid, profile\.createdAt\)/);
 
   assert.match(badge, /where\('season', '==', season\)/);
   assert.match(badge, /where\('leagueId', '==', league\.leagueId\)/);
@@ -385,7 +385,7 @@ test('league report queue does not discard completed legacy results solely becau
   const start = page.indexOf('const league = currentClubPersonal');
   const end = page.indexOf('const cup = currentClubPersonal', start);
   const leagueFilter = page.slice(start, end);
-  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchWithinClubLifetime\(m, profile\.createdAt\) && isAfterUnreadCutoff\(m\)\)/);
+  assert.match(page, /const currentClubPersonal = personal\.filter\(\(m: any\) => isMatchReportWithinClubLifetimeForManager\(m, user\?\.uid \|\| '', profile\.createdAt\) && isAfterUnreadCutoff\(m\)\)/);
   assert.match(leagueFilter, /isMatchReportFinished\(m\)/);
   assert.match(leagueFilter, /\.filter\(\(m: any\) => m\.seen !== true && m\.reportStatus !== 'viewed' && !isLocallyViewed\(m\)\)/);
   assert.doesNotMatch(leagueFilter, /const resolved|regTime/);
