@@ -45,8 +45,8 @@ test('association creation rejects malformed crystal balances before charging', 
   const end = source.indexOf('export async function requestAssociationMembershipAction', start);
   assert.ok(start >= 0 && end > start, 'association creation action must be present');
   const action = source.slice(start, end);
-  assert.match(action, /const crystals = readCurrencyBalance\\(profile\\.crystals\\)/);
-  assert.match(action, /if \\(!Number\\.isFinite\\(crystals\\) \\|\\| crystals < 500\\) throw new Error\\('INSUFFICIENT_CRYSTALS'\\)/);
+  assert.match(action, /const crystals = readCurrencyBalance\(profile\.crystals\)/);
+  assert.match(action, /if \(!Number\.isFinite\(crystals\) \|\| crystals < 500\) throw new Error\('INSUFFICIENT_CRYSTALS'\)/);
   const validation = action.indexOf("if (!Number.isFinite(crystals) || crystals < 500)");
   const associationWrite = action.indexOf('tx.create(assocRef');
   const profileWrite = action.indexOf('tx.update(profileRef');
