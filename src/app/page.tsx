@@ -199,7 +199,8 @@ export default function Home() {
   const myCurrentSeasonMatches = (allSeasonMatches || []).filter((m: any) => {
     const mine = Number(m.homeRank) === Number(rank) || Number(m.awayRank) === Number(rank);
     const tour = Number(m.tour);
-    return mine && Number.isFinite(tour) && tour >= 1 && tour <= 14;
+    const mode = String(m.type || m.matchType || 'league').toLowerCase();
+    return mine && mode === 'league' && Number.isFinite(tour) && tour >= 1 && tour <= 14;
   });
   const playedSeasonMatches = myCurrentSeasonMatches.filter((match: any) => isMatchReportFinished(match));
   const remainingSeasonMatches = Math.max(0, 14 - playedSeasonMatches.length);
@@ -218,7 +219,8 @@ export default function Home() {
     else record.draws += 1;
     return record;
   }, { wins: 0, draws: 0, losses: 0 });
-  const effectiveSeason = Math.max(1, Number((seasonConfig as any)?.activeSeasonNumber || seasonInfo.currentSeason || 1));
+  const configuredSeason = Number((seasonConfig as any)?.activeSeasonNumber || 1);
+  const effectiveSeason = Number.isSafeInteger(configuredSeason) && configuredSeason > 0 ? configuredSeason : 1;
   const regularSeasonFinished = myCurrentSeasonMatches.length > 0 && myCurrentSeasonMatches.every((m: any) => m.isFinished === true);
   const configPhase = String((seasonConfig as any)?.phase || '').toUpperCase();
   const offseasonPhases = ['FINALIZING','GENERATING_NEXT','OFFSEASON','PREPARING_NEXT_SEASON','PREPARATION','WORLD_BUILDING'];
