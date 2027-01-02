@@ -76,10 +76,14 @@ export function isMatchParticipantGenerationCurrent(
     const participantGeneration = Number(rawParticipantGeneration);
     if (!Number.isFinite(participantGeneration) || participantGeneration !== profileCreatedAtMs) return false;
   }
-  // Explicit UID identity is sufficient for legacy records when no club-generation timestamp exists.
-  // Rank-addressed records never reach this branch without a valid profile timestamp.
-  return !requireLegacyLifetime || !hasValidClubCreatedAt(profileCreatedAt) ||
-    isMatchWithinClubLifetime(match, profileCreatedAt);
+  // When lifetime validation is requested, an absent or malformed profile
+  // timestamp must fail closed. Callers that have already established explicit
+  // UID ownership may opt out for legacy compatibility, but versioned or
+  // partially stamped fixtures above still require a valid generation snapshot.
+  return !requireLegacyLifetime || (
+    hasValidClubCreatedAt(profileCreatedAt) &&
+    isMatchWithinClubLifetime(match, profileCreatedAt)
+  );
 }
 
 /** UID-addressed legacy reports remain visible without a profile timestamp; rank-based records do not. */
@@ -93,7 +97,7 @@ export function isMatchReportWithinClubLifetimeForManager(
   const isExplicitParticipant = ['homeId', 'awayId', 'homeUid', 'awayUid', 'hostId', 'challengerId']
     .some((field) => String(match?.[field] ?? '').trim() === managerId);
   return isExplicitParticipant
-    ? isMatchParticipantGenerationCurrent(match, managerId, profileCreatedAt, true)
+    ? isMatchParticipantGenerationCurrent(match, managerId, profileCreatedAt, hasValidClubCreatedAt(profileCreatedAt))
     : isMatchWithinClubLifetime(match, profileCreatedAt);
 }
 
