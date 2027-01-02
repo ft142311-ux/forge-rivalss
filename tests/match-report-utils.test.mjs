@@ -150,7 +150,7 @@ test('club lifetime cutoff rejects recycled-slot fixtures scheduled before regis
     playedAt: { seconds: 1794304800, nanoseconds: 0 },
   }, profileCreatedAt), true);
   assert.equal(isMatchWithinClubLifetime({ startTime: 'invalid' }, profileCreatedAt), false);
-  assert.equal(isMatchWithinClubLifetime({ startTime: '2026-11-01T10:00:00.000Z' }, null), true);
+  assert.equal(isMatchWithinClubLifetime({ startTime: '2026-11-01T10:00:00.000Z' }, null), false);
   assert.equal(hasValidClubCreatedAt(profileCreatedAt), true);
   assert.equal(hasValidClubCreatedAt({ seconds: 0, nanoseconds: 0 }), false);
   assert.equal(hasValidClubCreatedAt(null), false);
