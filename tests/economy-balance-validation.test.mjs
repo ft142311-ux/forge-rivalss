@@ -41,7 +41,18 @@ test('strict currency balance parsing keeps legacy missing balances at zero but 
 
 test('association creation rejects malformed crystal balances before charging', async () => {
   const source = await readFile(new URL('../src/app/actions/associations.ts', import.meta.url), 'utf8');
-  assert.match(source, /const crystals = readCurrencyBalance\(profile\.crystals\)/);
-  assert.match(source, /if \(crystals < 500\) throw new Error\('INSUFFICIENT_CRYSTALS'\)/);
-  assert.ok(!source.includes('Number(profile.crystals || 0)'));
+  const start = source.indexOf('export async function createAssociationAction');
+  const end = source.indexOf('export async function requestAssociationMembershipAction', start);
+  assert.ok(start >= 0 && end > start, 'association creation action must be present');
+  const action = source.slice(start, end);
+  assert.match(action, /const crystals = readCurrencyBalance\\(profile\\.crystals\\)/);
+  assert.match(action, /if \\(!Number\\.isFinite\\(crystals\\) \\|\\| crystals < 500\\) throw new Error\\('INSUFFICIENT_CRYSTALS'\\)/);
+  const validation = action.indexOf("if (!Number.isFinite(crystals) || crystals < 500)");
+  const associationWrite = action.indexOf('tx.create(assocRef');
+  const profileWrite = action.indexOf('tx.update(profileRef');
+  const ledgerWrite = action.indexOf("collection('economy_transactions')");
+  assert.ok(validation >= 0 && associationWrite > validation, 'validate crystals before creating the association');
+  assert.ok(profileWrite > validation, 'validate crystals before updating the profile');
+  assert.ok(ledgerWrite > validation, 'validate crystals before writing the economy ledger');
+  assert.ok(!action.includes('Number(profile.crystals || 0)'));
 });
