@@ -221,6 +221,7 @@ export default function Home() {
   }, { wins: 0, draws: 0, losses: 0 });
   const configuredSeason = Number((seasonConfig as any)?.activeSeasonNumber || 1);
   const effectiveSeason = Number.isSafeInteger(configuredSeason) && configuredSeason > 0 ? configuredSeason : 1;
+  const effectiveLeagueId = selectedLeagueId || 'ALPHA';
   const regularSeasonFinished = myCurrentSeasonMatches.length > 0 && myCurrentSeasonMatches.every((m: any) => m.isFinished === true);
   const configPhase = String((seasonConfig as any)?.phase || '').toUpperCase();
   const offseasonPhases = ['FINALIZING','GENERATING_NEXT','OFFSEASON','PREPARING_NEXT_SEASON','PREPARATION','WORLD_BUILDING'];
@@ -298,7 +299,7 @@ export default function Home() {
           </CardContent>
         </Card>
 
-        <Card className="glass-card mb-3 shrink-0 border-white/10">
+        <Card className="glass-card mb-3 shrink-0 border-white/10" data-league={effectiveLeagueId}>
           <CardContent className="p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[9px] font-black uppercase tracking-widest text-primary">
