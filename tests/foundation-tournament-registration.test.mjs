@@ -94,8 +94,8 @@ test('foundation tournament creation, registration and start use separate capaci
 
 test('foundation tournament lifecycle snapshots and verifies every participant club generation', () => {
   assert.match(source, /participantClubCreatedAtMs/);
-  assert.match(source, /normalizeTournamentParticipantGenerationMap\(data\.participantClubCreatedAtMs, participants\)/);
+  assert.match(source, /normalizeTournamentParticipantGenerationMap\(\s*tournament\?\.participantClubCreatedAtMs,\s*participants,\s*\)/);
   assert.match(source, /assertFoundationTournamentGeneration\(/);
   assert.match(source, /generationCheckIds/);
-  assert.match(source, /participants\.map\(participantId => t\.get\(getFoundationManagerRef\(db, participantId\)\)\)/);
+  assert.match(source, /generationCheckIds\.map\(participantId => t\.get\(getFoundationManagerRef\(db, participantId\)\)\)/);
 });
