@@ -69,7 +69,7 @@ test('group and knockout advancement both use the same fenced transition commit'
   const advanceStart = source.indexOf('async function advanceTournament');
   const advanceEnd = source.indexOf('export async function runTournamentCycle', advanceStart);
   const advance = source.slice(advanceStart, advanceEnd);
-  const calls = advance.match(/commitTournamentStageTransition\(db, tournament\.id, stage, nextStage, fixtures\)/g) || [];
+  const calls = advance.match(/commitTournamentStageTransition\(db, tournament\.id, stage, nextStage, identifiedFixtures\)/g) || [];
   assert.equal(calls.length, 2);
 });
 

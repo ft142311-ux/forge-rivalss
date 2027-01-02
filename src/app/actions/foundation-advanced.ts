@@ -5,6 +5,7 @@ import { getAdminDb } from '@/lib/firebase-admin';
 import { requireServerActor, requireAdminActor } from '@/lib/server-auth';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { getFoundationManagerRef } from './foundation-manager-ref';
+import { resolveClubEntitlements } from '@/app/lib/club-entitlements';
 import { FOUNDATION_COLLECTIONS } from '@/game/foundation/config';
 import { readFoundationRoster } from '@/game/foundation/guards';
 import { applyFoundationDailyTrainingBonus } from '@/game/foundation/training';
@@ -154,7 +155,7 @@ export async function castGoldenPlayerVoteAction(idToken: string, seasonId: stri
       const level = Number(manager.level || manager.managerLevel || 0);
       const hasLicense = Boolean(manager.licenses?.coaching || manager.coachingLicense || manager.licenses?.tier);
       if (level < 10 && !hasLicense) throw new Error('AWARD_VOTE_LOCKED');
-      const isVip = Boolean(manager.isPremium || manager.vip || manager.premium);
+      const isVip = resolveClubEntitlements(manager).isVip;
       const voterName = String(manager.displayName || manager.managerName || manager.clubName || managerName || 'Manager').trim().slice(0, 80) || 'Manager';
       const voteWeight = isVip ? 2 : 1;
       t.create(voteRef, {
@@ -228,6 +229,7 @@ export async function calculateFoundationPostMatchRatings(idToken: string, match
     const opponent = isHome ? awayStrength : homeStrength;
     const own = isHome ? homeStrength : awayStrength;
     const manager = await getFoundationManagerRef(db, uid).get();
+    if (!manager.exists) throw new Error('PLAYER_NOT_FOUND');
     const data = manager.data() || {};
     const tier = Number(data.licenses?.coaching?.tier || data.coachingLicense?.tier || 0);
     const vip = Boolean(data.isPremium || data.vip);
@@ -261,7 +263,7 @@ export async function castGoldenJacketVoteAction(idToken: string, seasonId: stri
       const level = Number(voter.level || voter.managerLevel || 0);
       const licensed = Boolean(voter.licenses?.coaching || voter.coachingLicense || voter.licenses?.tier);
       if (level < 10 && !licensed) throw new Error('AWARD_VOTE_LOCKED');
-      const voteWeight = (voter.isPremium || voter.vip || voter.premium) ? 2 : 1;
+      const voteWeight = resolveClubEntitlements(voter).isVip ? 2 : 1;
       const voterName = String(voter.displayName || voter.managerName || voter.clubName || managerName || 'Manager').trim().slice(0, 80) || 'Manager';
       t.create(voteRef, {
         seasonId: normalizedSeasonId,

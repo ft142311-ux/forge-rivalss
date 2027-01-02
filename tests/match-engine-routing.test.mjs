@@ -79,7 +79,7 @@ test('combined match cron still resolves non-league matches when calendar mainte
   assert.match(route, /friendlyResult/);
   assert.match(route, /associationResult/);
   assert.match(route, /calendarReady/);
-  assert.match(route, /const leagueStage = \(\) => resolveDailyMatches\(\)/);
+  assert.match(route, /runTimedStage\('resolveDailyMatches', \(\) => resolveDailyMatches\(\)\)/);
   assert.doesNotMatch(route, /if \(!isCalendarReady\(calendar\)\) \{[\s\S]{0,300}return NextResponse\.json\([\s\S]{0,300}calendarBlockedResult\(calendar\)/);
 });
 
@@ -132,7 +132,7 @@ test('shared match simulation stays deterministic for a stable match id and snap
   const deterministicCore = simulation.slice(0, snapshotBuilderStart) + simulation.slice(botFactoryStart);
   assert.doesNotMatch(deterministicCore, /Math\.random\s*\(|Date\.now\s*\(|randomUUID\s*\(/);
   assert.match(simulation, /resolveMatchDraft\(teamA, teamB, input\.matchId\)/);
-  assert.match(simulation, /\`\$\{input\.matchId\}:g\$\{i\+1\}\`/);
+  assert.match(simulation, /\`\$\{input\.matchId\}:g\$\{gameNumber\}\`/);
   assert.match(simulation, /hash32\(\`\$\{seed\}\|\$\{salt\}\`\)/);
   assert.match(simulation, /seed:input\.matchId/);
 });

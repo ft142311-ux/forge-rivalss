@@ -8,7 +8,7 @@ import { applyTraining, readFoundationDailyTrainingBonus } from '@/game/foundati
 import { salaryPeriodKey } from '@/game/foundation/economy';
 import { calculateTeamSynergy } from '@/game/foundation/synergy';
 import { associationExperienceGain, validateSingleAssociation, qualifiesForAssociationCup } from '@/game/foundation/associations';
-import { getTournamentRuleSet, canRegisterTournament, canStartTournament, normalizeTournamentParticipantIds, buildOlympicPairs } from '@/game/foundation/tournaments';
+import { getTournamentRuleSet, canRegisterTournament, canStartTournament, normalizeTournamentParticipantIds, normalizeTournamentParticipantGenerationMap, isTournamentParticipantGenerationCurrent, buildOlympicPairs } from '@/game/foundation/tournaments';
 import { FOUNDATION_COLLECTIONS } from '@/game/foundation/config';
 import { deterministicDailyEvent } from '@/game/foundation/events';
 import { isFoundationSkill } from '@/game/foundation/skills';
@@ -16,9 +16,39 @@ import { resolveTrainingFinishTimeMs } from '@/app/lib/player-training-guards';
 import { assertStagingSeasonOneResetNotInProgress } from '@/app/lib/staging-season-one-write-fence';
 import { readFoundationNonNegativeInteger, readFoundationRoster, readFoundationStaff } from '@/game/foundation/guards';
 import { assertFoundationDailyEventRecord } from '@/game/foundation/daily-cycle-integrity';
+import { timestampToMillis } from '@/app/lib/timestamp-utils';
 import type { FoundationRole } from '@/game/foundation/types';
 
 function errorOf(e: any) { return e?.message || 'FOUNDATION_ACTION_FAILED'; }
+
+function foundationClubGenerationMs(value: unknown): number | null {
+  const millis = timestampToMillis(value);
+  return Number.isSafeInteger(millis) && millis > 0 ? millis : null;
+}
+
+/** Fences tournament lifecycle operations against recycled Foundation manager identities. */
+async function assertFoundationTournamentGeneration(t: any, db: any, tournament: any, participants: string[]) {
+  const participantClubCreatedAtMs = normalizeTournamentParticipantGenerationMap(
+    tournament?.participantClubCreatedAtMs,
+    participants,
+  );
+  const generationCheckIds = [...participants];
+  const generationSnaps = await Promise.all(
+    generationCheckIds.map(participantId => t.get(getFoundationManagerRef(db, participantId))),
+  );
+  for (let index = 0; index < generationCheckIds.length; index += 1) {
+    const participantId = generationCheckIds[index];
+    const snap = generationSnaps[index];
+    const currentGeneration = snap.exists ? foundationClubGenerationMs(snap.data()?.createdAt) : null;
+    if (!snap.exists || !isTournamentParticipantGenerationCurrent(
+      participantClubCreatedAtMs[participantId],
+      currentGeneration,
+    )) {
+      throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_CHANGED');
+    }
+  }
+  return participantClubCreatedAtMs;
+}
 
 export async function setFoundationTrainingFocusAction(idToken: string, playerId: string, skill: string | null) {
   try {
@@ -136,6 +166,8 @@ export async function createFoundationTournamentAction(idToken: string, ruleId: 
       const manager = await t.get(managerRef);
       if (!manager.exists) throw new Error('PLAYER_NOT_FOUND');
       const managerData = manager.data() || {};
+      const participantGeneration = foundationClubGenerationMs(managerData.createdAt);
+      if (!participantGeneration) throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_MISSING');
       const associationId = managerData.associationId || null;
       if (rule.id === 'association-cup' || rule.id === 'open-olympic') {
         if (!associationId) throw new Error('NO_ASSOCIATION');
@@ -146,7 +178,7 @@ export async function createFoundationTournamentAction(idToken: string, ruleId: 
         if (rule.id === 'association-cup' && !qualifiesForAssociationCup(Array.isArray(assocData.memberIds) ? assocData.memberIds.length : 0)) throw new Error('ASSOCIATION_CUP_MIN_25');
         if (rule.id === 'open-olympic' && assocData.ownerId && assocData.ownerId !== uid) throw new Error('ASSOCIATION_LEADER_ONLY');
       }
-      t.create(ref, { id: ref.id, name: tournamentName || rule.name, ruleId: rule.id, rule, status: 'registration', participants: [uid], associationId, createdBy: uid, createdAt: FieldValue.serverTimestamp() });
+      t.create(ref, { id: ref.id, name: tournamentName || rule.name, ruleId: rule.id, rule, status: 'registration', participants: [uid], participantClubCreatedAtMs: { [uid]: participantGeneration }, associationId, createdBy: uid, createdAt: FieldValue.serverTimestamp() });
     });
     return { success: true, tournamentId: ref.id };
   } catch (e) { return { success: false, error: errorOf(e) }; }
@@ -168,10 +200,14 @@ export async function registerFoundationTournamentAction(idToken: string, tourna
       const managerData = manager.data() || {};
       if (data.associationId && managerData.associationId !== data.associationId) throw new Error('ASSOCIATION_MISMATCH');
       const participants = normalizeTournamentParticipantIds(data.participants);
+      await assertFoundationTournamentGeneration(t, db, data, participants);
       if (participants.includes(uid)) return;
+      const participantGeneration = foundationClubGenerationMs(managerData.createdAt);
+      if (!participantGeneration) throw new Error('TOURNAMENT_PARTICIPANT_GENERATION_MISSING');
+      const participantClubCreatedAtMs = { ...data.participantClubCreatedAtMs, [uid]: participantGeneration };
       const rule = data.rule || getTournamentRuleSet(data.ruleId);
       if (!canRegisterTournament(rule, participants.length + 1)) throw new Error('TOURNAMENT_FULL');
-      t.update(ref, { participants: [...participants, uid], updatedAt: FieldValue.serverTimestamp() });
+      t.update(ref, { participants: [...participants, uid], participantClubCreatedAtMs, updatedAt: FieldValue.serverTimestamp() });
     });
     return { success: true };
   } catch (e) { return { success: false, error: errorOf(e) }; }
@@ -207,6 +243,8 @@ export async function recordFoundationTournamentResultAction(idToken: string, to
           !data.participants.includes(winnerId) || !data.participants.includes(loserId)) {
         throw new Error('RESULT_PARTICIPANTS_NOT_IN_TOURNAMENT');
       }
+      const participants = normalizeTournamentParticipantIds(data.participants);
+      await assertFoundationTournamentGeneration(t, db, data, participants);
       const fixture = match.data() || {};
       if (String(fixture.tournamentId || '') !== tournamentId) throw new Error('TOURNAMENT_MATCH_MISMATCH');
       if (fixture.status === 'bye' || fixture.homeId === 'BYE' || fixture.awayId === 'BYE' ||
@@ -485,6 +523,7 @@ export async function startFoundationTournamentAction(idToken: string, tournamen
       if (data.createdBy !== uid) throw new Error('TOURNAMENT_OWNER_ONLY');
       if (data.status !== 'registration') throw new Error('TOURNAMENT_NOT_OPEN');
       const participants = normalizeTournamentParticipantIds(data.participants);
+      await assertFoundationTournamentGeneration(t, db, data, participants);
       const rule = data.rule || getTournamentRuleSet(data.ruleId);
       if (!canStartTournament(rule, participants.length)) throw new Error('TOURNAMENT_MIN_PARTICIPANTS');
       const pairs = buildOlympicPairs(participants, 1);

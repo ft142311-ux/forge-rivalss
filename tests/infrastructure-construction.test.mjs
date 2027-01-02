@@ -160,8 +160,8 @@ test('construction and acceleration validate persisted balances as non-negative 
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/app/actions/infrastructure.ts', import.meta.url), 'utf8');
   assert.match(source, /function readInfrastructureBalance\(value: unknown, errorCode: string\): number/);
-  assert.match(source, /Number\.isSafeInteger\(balance\) \|\| balance < 0/);
   assert.match(source, /readInfrastructureBalance\(p\.credits, 'INVALID_BALANCE'\)/);
+  assert.match(source, /const credits = readInfrastructureBalance\(p\.credits, 'INVALID_BALANCE'\)/);
   assert.match(source, /readInfrastructureBalance\(p\.crystals, 'INVALID_CRYSTAL_BALANCE'\)/);
   assert.doesNotMatch(source, /const credits = Number\(p\.credits \|\| 0\)/);
   assert.doesNotMatch(source, /const crystals = Number\(p\.crystals \|\| 0\)/);

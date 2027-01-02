@@ -118,7 +118,7 @@ test('tournament initialization rejects invalid capacities and over-capacity ros
   const initialization = source.slice(start, end);
   assert.ok(initialization.includes('getTournamentRegistrationCapacity(tournament.maxParticipants)'));
   assert.ok(initialization.includes('if (!maxParticipants) throw new Error(\'INVALID_TOURNAMENT_CAPACITY\')'));
-  assert.ok(initialization.includes('normalizeTournamentRegisteredIds(tournament.registeredIds)'));
+  assert.ok(initialization.includes('normalizeTournamentRegisteredIds(data.registeredIds)'));
   assert.ok(initialization.includes('if (registeredIds.length > maxParticipants)'));
   assert.doesNotMatch(initialization, /registeredIds\s*=.*\.slice\(0,\s*maxParticipants\)/);
 });

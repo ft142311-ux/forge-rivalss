@@ -17,6 +17,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { getMoscowTime, getGlobalSeasonInfo, isMatchLive } from './lib/time-utils';
 import { collection, query, where, doc } from 'firebase/firestore';
 import { getBotName, LEAGUES } from './lib/leagues-data';
+import { isMatchReportFinished } from './lib/match-report-utils';
+import { getManagerProgressDisplay } from './lib/manager-progression';
 import { PlaceHolderImages } from './lib/placeholder-images';
 
 export default function Home() {
@@ -25,10 +27,11 @@ export default function Home() {
   const { 
     language, isLoaded, isDataReady, matchHistory, 
     allSeasonMatches, lastSeenMatchDay, rank, selectedLeagueId,
-    leagueLevel, groupId, clubLogo: myClubLogo, numericId
+    leagueLevel, groupId, clubLogo: myClubLogo, numericId, managerLevel, experiencePoints
   } = useGameState();
 
   const [now, setNow] = useState(getMoscowTime());
+  const managerXpProgress = getManagerProgressDisplay(managerLevel, experiencePoints);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(getMoscowTime()), 1000);
@@ -192,14 +195,35 @@ export default function Home() {
   const nowMs = now.getTime();
   const isWithinCurrentSeasonWindow = nowMs >= seasonStartMs && nowMs < nextSeasonStartMs;
   const effectiveSeasonWindowIsActive = isWithinCurrentSeasonWindow || (!Number.isFinite(configSeasonStartMs) && !Number.isFinite(configNextSeasonStartMs));
-  // Canonical game rule: offseason begins after round 14 and the new season
-  // starts on Day 15 at 16:00 MSK. MSK is UTC+3, therefore +14d+13h UTC.
-  const offseasonTargetMs = seasonStartMs + 14 * 24 * 60 * 60 * 1000 + 13 * 60 * 60 * 1000;
+  // Season starts at 18:00 MSK; the next cycle's preparation boundary is
+  // Day 15 at 16:00 MSK, i.e. 14 days minus two hours after seasonStart.
+  const offseasonTargetMs = seasonStartMs + 14 * 24 * 60 * 60 * 1000 - 2 * 60 * 60 * 1000;
   const myCurrentSeasonMatches = (allSeasonMatches || []).filter((m: any) => {
     const mine = Number(m.homeRank) === Number(rank) || Number(m.awayRank) === Number(rank);
     const tour = Number(m.tour);
-    return mine && Number.isFinite(tour) && tour >= 1 && tour <= 14;
+    const mode = String(m.type || m.matchType || 'league').toLowerCase();
+    return mine && mode === 'league' && Number.isFinite(tour) && tour >= 1 && tour <= 14;
   });
+  const playedSeasonMatches = myCurrentSeasonMatches.filter((match: any) => isMatchReportFinished(match));
+  const remainingSeasonMatches = Math.max(0, 14 - playedSeasonMatches.length);
+  const seasonProgress = Math.min(100, Math.round((playedSeasonMatches.length / 14) * 100));
+  const seasonRecord = playedSeasonMatches.reduce((record: { wins: number; draws: number; losses: number }, match: any) => {
+    const isHome = Number(match.homeRank) === Number(rank);
+    const ownScore = Number(isHome
+      ? (match.scoreA ?? match.homeScore ?? match.score?.home)
+      : (match.scoreB ?? match.awayScore ?? match.score?.away));
+    const opponentScore = Number(isHome
+      ? (match.scoreB ?? match.awayScore ?? match.score?.away)
+      : (match.scoreA ?? match.homeScore ?? match.score?.home));
+    if (!Number.isFinite(ownScore) || !Number.isFinite(opponentScore)) return record;
+    if (ownScore > opponentScore) record.wins += 1;
+    else if (ownScore < opponentScore) record.losses += 1;
+    else record.draws += 1;
+    return record;
+  }, { wins: 0, draws: 0, losses: 0 });
+  const configuredSeason = Number((seasonConfig as any)?.activeSeasonNumber || 1);
+  const effectiveSeason = Number.isSafeInteger(configuredSeason) && configuredSeason > 0 ? configuredSeason : 1;
+  const effectiveLeagueId = selectedLeagueId || 'ALPHA';
   const regularSeasonFinished = myCurrentSeasonMatches.length > 0 && myCurrentSeasonMatches.every((m: any) => m.isFinished === true);
   const configPhase = String((seasonConfig as any)?.phase || '').toUpperCase();
   const offseasonPhases = ['FINALIZING','GENERATING_NEXT','OFFSEASON','PREPARING_NEXT_SEASON','PREPARATION','WORLD_BUILDING'];
@@ -274,6 +298,37 @@ export default function Home() {
                 {cardCountdown}
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="glass-card mb-3 shrink-0 border-white/10" data-league={effectiveLeagueId}>
+          <CardContent className="p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[9px] font-black uppercase tracking-widest text-primary">
+                {language === 'ru' ? `СЕЗОН ${effectiveSeason} · ЧЕМПИОНАТ` : `SEASON ${effectiveSeason} · LEAGUE`}
+              </p>
+              <span className="text-[9px] font-bold text-muted-foreground">{seasonProgress}%</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[8px] text-muted-foreground">
+              <span>{language === 'ru' ? `УРОВЕНЬ МЕНЕДЖЕРА ${managerLevel}` : `MANAGER LEVEL ${managerLevel}`}</span>
+              <span className="tabular-nums">{Math.round(managerXpProgress.percent)}% XP</span>
+            </div>
+            <div className="h-1 rounded-full bg-secondary overflow-hidden"><div className="h-full rounded-full bg-sky-400" style={{ width: `${managerXpProgress.percent}%` }} /></div>
+            <p className="text-[8px] uppercase tracking-wider text-muted-foreground">
+              {language === 'ru' ? `ДИВИЗИОН ${leagueLevel} · ГРУППА ${groupId}` : `DIVISION ${leagueLevel} · GROUP ${groupId}`}
+            </p>
+            <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
+              <div className="h-full rounded-full bg-primary" style={{ width: `${seasonProgress}%` }} />
+            </div>
+            <div className="grid grid-cols-4 gap-2 text-center">
+              <div><p className="text-sm font-black tabular-nums">{seasonRecord.wins}</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Победы' : 'Wins'}</p></div>
+              <div><p className="text-sm font-black tabular-nums">{seasonRecord.draws}</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Ничьи' : 'Draws'}</p></div>
+              <div><p className="text-sm font-black tabular-nums">{seasonRecord.losses}</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Поражения' : 'Losses'}</p></div>
+              <div><p className="text-sm font-black tabular-nums">{remainingSeasonMatches}</p><p className="text-[8px] uppercase text-muted-foreground">{language === 'ru' ? 'Осталось' : 'Remaining'}</p></div>
+            </div>
+            <p className="text-[8px] text-muted-foreground">
+              {language === 'ru' ? 'Кубковые и товарищеские игры не влияют на статистику чемпионата.' : 'Cup and friendly matches are excluded from league statistics.'}
+            </p>
           </CardContent>
         </Card>
 

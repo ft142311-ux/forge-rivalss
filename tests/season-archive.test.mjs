@@ -186,14 +186,14 @@ test('archive pruning fails closed for malformed, partial, and unmarked recovere
   const { resolveArchivePrunePlan } = await import('../src/app/actions/season-archive.ts');
   assert.equal(resolveArchivePrunePlan([
     { id: 'legacy', archive: {}, matches: [] },
-  ], 3, null).reason, 'ARCHIVE_PRUNE_IDENTITY_CONFLICT');
+  ], 3, null).reason, 'ARCHIVE_RETENTION_IDENTITY_CONFLICT');
 
   const incomplete = makeSeasonArchive(1);
   incomplete.archive.status = 'completed';
   incomplete.archive.completedAt = 'x';
   assert.equal(resolveArchivePrunePlan([
     { id: 'S1', archive: incomplete.archive, matches: incomplete.matches.slice(0, 10) },
-  ], 3, null).reason, 'OBSOLETE_COMPLETED_ARCHIVE_INVALID');
+  ], 3, null).reason, 'HISTORICAL_ARCHIVE_INVALID');
 
   const startingParticipants = Object.fromEntries(expectedRolloverGroups().map(group => [group,
     Array.from({ length: 8 }, (_, i) => ({ id: `${group}-S2-${i + 1}`, rank: i + 1 }))]));
@@ -275,7 +275,8 @@ test('matching legacy prune intent cannot delete completed archive history', asy
     { id: 'S1', archive: first.archive, matches: [] },
     { id: 'S2', archive: second.archive, matches: second.matches },
   ], 4, 2);
-  assert.equal(result.ready, true);
+  assert.equal(result.ready, false, 'a completed archive with missing match snapshots must block legacy cleanup');
+  assert.equal(result.reason, 'HISTORICAL_ARCHIVE_INVALID');
   assert.deepEqual(result.pruneIds, []);
 });
 

@@ -8,7 +8,7 @@ test('fan base loads persisted server-owned metrics before showing the page', ()
   assert.match(source, /getFoundationFansAction\(await user\.getIdToken\(true\)\)/);
   assert.match(source, /setFans\(result\.fans as any\)/);
   assert.match(source, /const \[isFansLoading, setIsFansLoading\] = useState\(true\)/);
-  assert.match(source, /if \(isFansLoading\)/);
+  assert.match(source, /if \(isFansLoading \|\| \(fansLoadedForUid !== user\.uid && !fanLoadError\)\)/);
   assert.match(source, /<Skeleton className=/);
   assert.match(source, /aria-busy="true"/);
   assert.match(source, /fansLoadedForUid !== user\.uid/);
