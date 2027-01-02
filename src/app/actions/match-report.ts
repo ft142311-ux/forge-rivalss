@@ -7,6 +7,7 @@ import { getCanonicalMatchReportCollection, getMatchReportCopyKey, isMatchReport
 import { hasValidClubCreatedAt, isMatchParticipantGenerationCurrent, isMatchReportFinished, isMatchReportWithinClubLifetimeForManager } from '@/app/lib/match-report-utils';
 import { countUnreadMatchReportRecords } from '@/app/lib/unread-match-report-count';
 import { serializeMatchReportValue } from '@/app/lib/match-report-serialization';
+import { getReportTimestamp } from '@/app/lib/report-unread-cutoff';
 
 /** A match may carry both legacy club IDs and explicit manager UID fields. */
 function isMatchReportParticipant(match: any, uid: string): boolean {
@@ -78,7 +79,7 @@ export async function getMatchReportAction(idToken: string, matchId: string, req
     const match: any = copy.snap.data() || {};
     if (getMatchReportCopyKey(copy.collectionName, id, match) === null) continue;
     if (!profile || !isMatchReportWithinClubLifetimeForManager(match, uid, profile.createdAt) ||
-        (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, true))) continue;
+        (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, hasValidClubCreatedAt(profile.createdAt)))) continue;
 
     const participant = isMatchReportParticipant(match, uid);
     const rankParticipant = !participant && hasValidClubCreatedAt(profile.createdAt)
@@ -282,11 +283,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
         (participant && !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt, true)) ||
         raw.seen === true || raw.reportStatus === 'viewed') return [];
     return [serializeMatchReportValue({ ...raw, id: doc.id, type: 'league' })];
-  }).sort((left: any, right: any) => {
-    const leftTime = new Date(left.playedAt || left.resolvedAt || left.finishedAt || left.startTime || 0).getTime();
-    const rightTime = new Date(right.playedAt || right.resolvedAt || right.finishedAt || right.startTime || 0).getTime();
-    return rightTime - leftTime;
-  });
+  }).sort((left: any, right: any) => getReportTimestamp(right) - getReportTimestamp(left));
   return { success: true, season, leagueId, level, groupId, rank, count: matches.length, matches };
 }
 
