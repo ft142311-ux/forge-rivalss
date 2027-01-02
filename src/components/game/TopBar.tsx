@@ -8,6 +8,8 @@ import { usePathname } from 'next/navigation';
 import { cn, formatCurrency } from '@/lib/utils';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { getMyUnreadMatchReportsCountAction } from '@/app/actions/match-report';
+import { getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
 import {
   getNotificationStorageKey,
   NOTIFICATIONS_UPDATED_EVENT,
@@ -18,7 +20,7 @@ export function TopBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const db = useFirestore();
-  const { credits, crystals, language, isPremium, clubName, displayName, clubLogo } = useGameState();
+  const { credits, crystals, language, isPremium, clubName, displayName, clubLogo, rank } = useGameState();
   const notificationQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
     return query(collection(db, 'notifications_v7'), where('userId', '==', user.uid), limit(100));
@@ -26,6 +28,31 @@ export function TopBar() {
   const { data: serverNotifications } = useCollection(notificationQuery);
   const notificationStorageKey = getNotificationStorageKey(user?.uid || '');
   const [localNotificationState, setLocalNotificationState] = useState({ read: [] as string[], dismissed: [] as string[] });
+  const [unreadReportsCount, setUnreadReportsCount] = useState(0);
+
+  useEffect(() => {
+    if (!user || !rank) {
+      setUnreadReportsCount(0);
+      return;
+    }
+    let active = true;
+    const refreshUnreadReports = async () => {
+      try {
+        let viewedIds: string[] = [];
+        try {
+          const saved = JSON.parse(localStorage.getItem('lote_game_state_v245:viewed-match-ids') || '[]');
+          if (Array.isArray(saved)) viewedIds = saved.map(String).slice(-2000);
+        } catch { /* Local storage is optional; the server remains authoritative. */ }
+        const unreadCutoff = getReportUnreadCutoff(user.uid);
+        const result = await getMyUnreadMatchReportsCountAction(await user.getIdToken(), viewedIds, unreadCutoff);
+        if (active && result.success) setUnreadReportsCount(Number(result.count) || 0);
+      } catch {
+        if (active) setUnreadReportsCount(0);
+      }
+    };
+    void refreshUnreadReports();
+    return () => { active = false; };
+  }, [user, rank]);
 
   useEffect(() => {
     const syncLocalNotificationState = () => {
@@ -80,6 +107,16 @@ export function TopBar() {
             <div className={cn(navBtnClass, pathname === '/' && "border-primary/40 bg-primary/10 text-primary")}>
               <Home className="w-4 h-4" />
             </div>
+          </Link>
+          <Link href="/reports" className="relative">
+            <div className={cn(navBtnClass, pathname === '/reports' && "border-primary/40 bg-primary/10 text-primary")}>
+              <Mail className="w-4 h-4 text-muted-foreground" />
+            </div>
+            {unreadReportsCount > 0 && (
+              <span className="absolute -right-1 -top-1 min-w-4 h-4 rounded-full bg-primary px-1 text-center text-[8px] font-black leading-4 text-white shadow-lg">
+                {unreadReportsCount > 99 ? '99+' : unreadReportsCount}
+              </span>
+            )}
           </Link>
           <Link href="/chats/private">
             <div className={navBtnClass}>
