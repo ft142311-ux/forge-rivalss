@@ -280,7 +280,7 @@ export async function getMyLeagueMatchReportsAction(idToken: string) {
     const finished = isMatchReportFinished(raw);
     if ((!participant && !rankParticipant) || !finished ||
         !isMatchReportWithinClubLifetimeForManager(raw, uid, profile.createdAt) ||
-        (participant && !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt, true)) ||
+        (participant && !isMatchParticipantGenerationCurrent(raw, uid, profile.createdAt, hasValidClubCreatedAt(profile.createdAt))) ||
         raw.seen === true || raw.reportStatus === 'viewed') return [];
     return [serializeMatchReportValue({ ...raw, id: doc.id, type: 'league' })];
   }).sort((left: any, right: any) => getReportTimestamp(right) - getReportTimestamp(left));
