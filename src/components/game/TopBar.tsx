@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getMyUnreadMatchReportsCountAction } from '@/app/actions/match-report';
 import { getReportUnreadCutoff } from '@/app/lib/report-unread-cutoff';
+import { getManagerProgressDisplay } from '@/app/lib/manager-progression';
 import {
   getNotificationStorageKey,
   NOTIFICATIONS_UPDATED_EVENT,
@@ -20,7 +21,7 @@ export function TopBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const db = useFirestore();
-  const { credits, crystals, language, isPremium, clubName, displayName, clubLogo, rank } = useGameState();
+  const { credits, crystals, language, isPremium, clubName, displayName, clubLogo, rank, managerLevel, experiencePoints } = useGameState();
   const notificationQuery = useMemoFirebase(() => {
     if (!db || !user?.uid) return null;
     return query(collection(db, 'notifications_v7'), where('userId', '==', user.uid), limit(100));
@@ -29,6 +30,7 @@ export function TopBar() {
   const notificationStorageKey = getNotificationStorageKey(user?.uid || '');
   const [localNotificationState, setLocalNotificationState] = useState({ read: [] as string[], dismissed: [] as string[] });
   const [unreadReportsCount, setUnreadReportsCount] = useState(0);
+  const managerXpProgress = getManagerProgressDisplay(managerLevel, experiencePoints);
 
   useEffect(() => {
     if (!user || !rank) {
@@ -95,9 +97,14 @@ export function TopBar() {
             ) : (
               <Rocket className="w-4 h-4 text-primary" />
             )}
-            <span className="text-[10px] font-black uppercase tracking-widest text-white/90 truncate max-w-[80px]">
-              {clubName || displayName || 'COMMANDER'}
-            </span>
+            <div className="min-w-0 flex flex-col gap-0.5">
+              <span className="text-[10px] font-black uppercase tracking-widest text-white/90 truncate max-w-[80px]">
+                {clubName || displayName || 'COMMANDER'}
+              </span>
+              <div className="h-0.5 w-full rounded-full bg-white/10 overflow-hidden" title={`Manager XP ${experiencePoints} / ${managerXpProgress.threshold}`}>
+                <div className="h-full bg-primary" style={{ width: `${managerXpProgress.percent}%` }} />
+              </div>
+            </div>
           </div>
         </div>
 
