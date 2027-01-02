@@ -38,7 +38,12 @@ export async function POST(request: NextRequest) {
     }
     const activeSeason = Math.max(1, Number(configSnap.data()?.activeSeasonNumber || 1));
     if (season !== activeSeason) return respond(409, { success: false, error: 'SEASON_SCOPE_MISMATCH', activeSeason });
-    const snapshot = await db.collection('matches_v2').where('season', '==', season).get();
+    const snapshot = await db.collection('matches_v2')
+      .where('season', '==', season)
+      .where('leagueId', '==', leagueId)
+      .where('level', '==', level)
+      .where('groupId', '==', group)
+      .get();
     const matches = snapshot.docs.filter((doc: any) => {
       const raw = doc.data() || {};
       return String(raw.leagueId || '') === leagueId && Number(raw.level) === level && Number(raw.groupId) === group;
