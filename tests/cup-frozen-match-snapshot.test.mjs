@@ -16,8 +16,11 @@ function makeSnapshot(prefix) {
 }
 
 function makeCupFixture(patch = {}) {
+  const id = String(patch.id ?? '1001');
   return {
-    id: 'cup_S1_R1_M01',
+    id,
+    matchId: id,
+    fixtureKey: 'S1:CUP:R1:001',
     type: 'cup',
     matchType: 'cup',
     source: 'pyramid-cup',
@@ -46,10 +49,10 @@ test('Cup Match Core validates the canonical match contract and both frozen rost
 });
 
 test('canonical Pyramid Cup fixture contract pins collection identity, source, division and BO format', () => {
-  assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture(), 'cup_S1_R1_M01'), true);
+  assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture(), '1001'), true);
   assert.equal(isCanonicalPyramidCupMatchContract(
-    makeCupFixture({ id: 'cup_S1_R7_M01', cupRound: 7, bestOf: 3 }),
-    'cup_S1_R7_M01',
+    makeCupFixture({ id: '1007', cupRound: 7, bestOf: 3 }),
+    '1007',
   ), true);
 
   const invalidPatches = [
@@ -66,15 +69,15 @@ test('canonical Pyramid Cup fixture contract pins collection identity, source, d
     assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture(patch), 'cup_S1_R1_M01'), false);
   }
   assert.equal(isCanonicalPyramidCupMatchContract(
-    makeCupFixture({ id: 'cup_S1_R7_M01', cupRound: 7, bestOf: 1 }),
-    'cup_S1_R7_M01',
+    makeCupFixture({ id: '1007', cupRound: 7, bestOf: 1 }),
+    '1007',
   ), false);
   assert.equal(isCanonicalPyramidCupMatchContract(
-    makeCupFixture({ id: 'cup_S1_R1_M57' }),
-    'cup_S1_R1_M57',
+    makeCupFixture({ id: '1057' }),
+    '1057',
   ), false);
-  assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture({ matchType: undefined }), 'cup_S1_R1_M01'), false);
-  assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture({ source: undefined }), 'cup_S1_R1_M01'), false);
+  assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture({ matchType: undefined }), '1001'), false);
+  assert.equal(isCanonicalPyramidCupMatchContract(makeCupFixture({ source: undefined }), '1001'), false);
 });
 
 test('Cup frozen roster validation requires five unique player identities', () => {
