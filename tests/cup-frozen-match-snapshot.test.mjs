@@ -35,6 +35,8 @@ function makeCupFixture(patch = {}) {
     bestOf: 1,
     affectsLeagueStandings: false,
     ...patch,
+    id,
+    matchId: id,
   };
 }
 
