@@ -16,7 +16,7 @@ test('Foundation post-match visibility requires the authoritative player profile
   const start = source.indexOf('export async function calculateFoundationPostMatchRatings');
   const end = source.indexOf('\nexport async function castGoldenJacketVoteAction', start);
   const action = source.slice(start, end);
-  assert.match(action, /players_v14/);
+  assert.match(action, /getFoundationManagerRef\\(db, uid\\)\\.get\\(\\)/);
   assert.match(action, /resolveClubEntitlements\(profileSnap\.data\(\) \|\| \{\}\)\.isVip/);
   assert.match(action, /if \(!manager\.exists \|\| !profileSnap\.exists\) throw new Error\('PLAYER_NOT_FOUND'\)/);
 });
