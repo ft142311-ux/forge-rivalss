@@ -165,7 +165,7 @@ export async function markMatchViewedAction(idToken: string, matchId: string, re
         const match = snap.data() || {};
         if (getMatchReportCopyKey(candidates[index].collectionName, id, match) === null) continue;
         if (!isMatchReportWithinClubLifetimeForManager(match, uid, profile.createdAt) ||
-            (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, true))) continue;
+            (isMatchReportParticipant(match, uid) && !isMatchParticipantGenerationCurrent(match, uid, profile.createdAt, hasValidClubCreatedAt(profile.createdAt)))) continue;
 
         const participant = isMatchReportParticipant(match, uid);
         const rankParticipant = !participant && hasValidClubCreatedAt(profile.createdAt)
