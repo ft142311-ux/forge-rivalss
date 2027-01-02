@@ -204,9 +204,7 @@ test('promotion/relegation mapping blocks a missing parent or child champion', (
   standings['D2-G1'] = standings['D2-G1'].slice(0, 7);
   const result = buildPromotionRelegationGroups(standings);
   assert.equal(result.ready, false);
-  assert.equal(result.ready, false);
-  assert.equal(result.group, 'D2-G1');
-  assert.equal(result.group, 'D3-G2');
+  assert.ok(['D2-G1', 'D3-G2'].includes(result.group));
 });
 
 test('cron controlled failures use a non-success HTTP status', () => {
