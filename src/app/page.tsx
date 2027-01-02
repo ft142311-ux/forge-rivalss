@@ -192,9 +192,9 @@ export default function Home() {
   const nowMs = now.getTime();
   const isWithinCurrentSeasonWindow = nowMs >= seasonStartMs && nowMs < nextSeasonStartMs;
   const effectiveSeasonWindowIsActive = isWithinCurrentSeasonWindow || (!Number.isFinite(configSeasonStartMs) && !Number.isFinite(configNextSeasonStartMs));
-  // Canonical game rule: offseason begins after round 14 and the new season
-  // starts on Day 15 at 16:00 MSK. MSK is UTC+3, therefore +14d+13h UTC.
-  const offseasonTargetMs = seasonStartMs + 14 * 24 * 60 * 60 * 1000 + 13 * 60 * 60 * 1000;
+  // Season starts at 18:00 MSK; the next cycle's preparation boundary is
+  // Day 15 at 16:00 MSK, i.e. 14 days minus two hours after seasonStart.
+  const offseasonTargetMs = seasonStartMs + 14 * 24 * 60 * 60 * 1000 - 2 * 60 * 60 * 1000;
   const myCurrentSeasonMatches = (allSeasonMatches || []).filter((m: any) => {
     const mine = Number(m.homeRank) === Number(rank) || Number(m.awayRank) === Number(rank);
     const tour = Number(m.tour);
