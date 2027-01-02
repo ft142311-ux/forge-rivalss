@@ -124,8 +124,7 @@ export async function startCapacityExpansionAction(idToken: string, seats: numbe
       const startBlocker = getConstructionStartBlocker(finishes, now);
       if (startBlocker) throw new Error(startBlocker);
 
-      const credits = Number(p.credits ?? 0);
-      if (!Number.isSafeInteger(credits) || credits < 0) throw new Error('INVALID_BALANCE');
+      const credits = readInfrastructureBalance(p.credits, 'INVALID_BALANCE');
       const cost = applyInfrastructureCostDiscount(quote.cost, p);
       if (credits < cost) throw new Error('INSUFFICIENT_FUNDS');
 
