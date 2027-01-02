@@ -18,6 +18,7 @@ import { getMoscowTime, getGlobalSeasonInfo, isMatchLive } from './lib/time-util
 import { collection, query, where, doc } from 'firebase/firestore';
 import { getBotName, LEAGUES } from './lib/leagues-data';
 import { isMatchReportFinished } from './lib/match-report-utils';
+import { getManagerProgressDisplay } from './lib/manager-progression';
 import { PlaceHolderImages } from './lib/placeholder-images';
 
 export default function Home() {
@@ -26,10 +27,11 @@ export default function Home() {
   const { 
     language, isLoaded, isDataReady, matchHistory, 
     allSeasonMatches, lastSeenMatchDay, rank, selectedLeagueId,
-    leagueLevel, groupId, clubLogo: myClubLogo, numericId
+    leagueLevel, groupId, clubLogo: myClubLogo, numericId, managerLevel, experiencePoints
   } = useGameState();
 
   const [now, setNow] = useState(getMoscowTime());
+  const managerXpProgress = getManagerProgressDisplay(managerLevel, experiencePoints);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(getMoscowTime()), 1000);
@@ -307,6 +309,11 @@ export default function Home() {
               </p>
               <span className="text-[9px] font-bold text-muted-foreground">{seasonProgress}%</span>
             </div>
+            <div className="flex items-center justify-between gap-2 text-[8px] text-muted-foreground">
+              <span>{language === 'ru' ? `УРОВЕНЬ МЕНЕДЖЕРА ${managerLevel}` : `MANAGER LEVEL ${managerLevel}`}</span>
+              <span className="tabular-nums">{Math.round(managerXpProgress.percent)}% XP</span>
+            </div>
+            <div className="h-1 rounded-full bg-secondary overflow-hidden"><div className="h-full rounded-full bg-sky-400" style={{ width: `${managerXpProgress.percent}%` }} /></div>
             <p className="text-[8px] uppercase tracking-wider text-muted-foreground">
               {language === 'ru' ? `ДИВИЗИОН ${leagueLevel} · ГРУППА ${groupId}` : `DIVISION ${leagueLevel} · GROUP ${groupId}`}
             </p>
